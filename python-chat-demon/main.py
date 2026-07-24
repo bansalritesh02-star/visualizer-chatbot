@@ -1,0 +1,53 @@
+import traceback
+import uvicorn
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+#from ask import invoke_model, invoke_model_stream
+#from ask_langraph import invoke_model_stream
+from ask_agent import create_my_agent, invoke_model_stream_websocket,invoke_model_websocket
+from ask_githubcopilot import create_gh_agent, invoke_gh_model_websocket
+app = FastAPI()
+
+@app.websocket("/chat/{session_id}")
+async def chat(websocket: WebSocket, session_id: str):
+    await websocket.accept()
+    print("WebSocket connection accepted for session:", session_id)
+    lm_type = (websocket.query_params.get("lm_type") or "github copilot").strip().lower()
+    use_dvt_llm = lm_type == "dvt llms"
+
+    if use_dvt_llm:
+        print(f"Session {session_id} using DVT LLMs")
+        agent = await create_my_agent()
+    else:
+        print(f"Session {session_id} using GitHub Copilot")
+        agent = await create_gh_agent()
+
+    while True:
+        try:
+            user_message = await websocket.receive_text()
+            if user_message == 'bye':
+                print(f"Session {session_id} sent 'bye'. Closing connection.")
+                await websocket.close()
+                break
+            print(f"Received from session {session_id}: {user_message}")
+            #await invoke_model_stream(websocket, user_message, session_id)
+            if use_dvt_llm:
+                await invoke_model_websocket(websocket, agent, user_message, session_id)
+            else:
+                await invoke_gh_model_websocket(websocket, agent, user_message, session_id)
+        except WebSocketDisconnect:
+            print(f"WebSocket disconnected for session: {session_id}")
+            break
+        except Exception as e:
+            print(f"Connection error or closed: {e}")
+            print(traceback.format_exc())
+            try:
+                await websocket.send_json({"type": "error", "content": str(e)})
+            except Exception:
+                pass
+            break
+
+def run():
+    uvicorn.run(app, host="0.0.0.0", port=8765)
+
+if __name__ == "__main__":
+    run()

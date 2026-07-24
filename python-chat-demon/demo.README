@@ -1,0 +1,164 @@
+# Server-Sent Events (SSE) Streaming Demo
+
+This demo showcases a FastAPI server that streams responses word-by-word using Server-Sent Events (SSE).
+
+## Prerequisites
+
+- Python 3.11 or higher
+- Virtual environment with FastAPI and uvicorn installed
+
+## Setup
+
+1. Navigate to the demo directory:
+```bash
+cd /home/rbansal/sandboxes/2026.x_vis_agentic/src/hdlclient/python-chat-demon
+```
+
+2. Activate the virtual environment:
+```bash
+source .venv/bin/activate
+```
+
+3. Verify required packages are installed:
+```bash
+pip list | grep -E "fastapi|uvicorn"
+```
+
+## Running the Server
+
+Start the SSE streaming server:
+```bash
+uvicorn demo_sse:app --host 127.0.0.1 --port 8000
+```
+
+You should see output like:
+```
+INFO:     Started server process [xxxxx]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+```
+
+## Testing with CURL
+
+### Basic Test
+
+Send a message and watch the streaming response:
+```bash
+curl -N -X POST http://127.0.0.1:8000/chat \
+  -H "Content-Type: application/json" \
+  -d '{"message":"hello"}'
+```
+
+### What You'll See
+
+The server will stream back tokens (words) one at a time in SSE format:
+```
+data: {"token": "You"}
+
+data: {"token": "said:"}
+
+data: {"token": "hello"}
+
+data: {"token": "This"}
+
+data: {"token": "is"}
+
+data: {"token": "a"}
+
+data: {"token": "comprehensive"}
+
+... (continues with the rest of the sentence)
+
+data: {"done": true}
+```
+
+### Understanding the Response
+
+- Each line starting with `data:` contains one word/token
+- Tokens are sent with 0.08 second delay between them (simulating LLM streaming)
+- The final message `{"done": true}` indicates the stream is complete
+- The `-N` flag in curl disables buffering so you see tokens as they arrive
+
+### Health Check
+
+Verify the server is running:
+```bash
+curl http://127.0.0.1:8000/health
+```
+
+Expected response:
+```json
+{"status":"ok"}
+```
+
+## Testing with Different Messages
+
+Try various messages to see the echo behavior:
+```bash
+# Short message
+curl -N -X POST http://127.0.0.1:8000/chat \
+  -H "Content-Type: application/json" \
+  -d '{"message":"test"}'
+
+# Longer message
+curl -N -X POST http://127.0.0.1:8000/chat \
+  -H "Content-Type: application/json" \
+  -d '{"message":"How does streaming work?"}'
+
+# Empty message
+curl -N -X POST http://127.0.0.1:8000/chat \
+  -H "Content-Type: application/json" \
+  -d '{"message":""}'
+```
+
+## Stopping the Server
+
+Press `CTRL+C` in the terminal where the server is running.
+
+## Troubleshooting
+
+### Port Already in Use
+If port 8000 is already in use, you can run on a different port:
+```bash
+uvicorn demo_sse:app --host 127.0.0.1 --port 8080
+```
+Then update the curl commands to use port 8080.
+
+### Connection Issues
+If curl shows connection refused:
+1. Verify the server is running
+2. Check the server logs for errors
+3. Ensure you're using the correct host and port
+
+### No Streaming Visible
+Make sure you're using the `-N` flag with curl to disable buffering:
+```bash
+curl -N -X POST ...  # Correct
+curl -X POST ...     # Won't show streaming
+```
+
+## How It Works
+
+1. **FastAPI Endpoint**: `/chat` accepts POST requests with JSON payload
+2. **Token Stream**: The `token_stream()` function splits the response into words
+3. **SSE Format**: Each word is sent as a Server-Sent Event (`data: {...}`)
+4. **Async Streaming**: Words are sent with a delay to simulate real-time generation
+5. **StreamingResponse**: FastAPI's StreamingResponse handles the SSE protocol
+
+## Code Overview
+
+- `demo_sse.py` - The main server implementation
+- Port: 8000 (default)
+- Endpoint: POST `/chat`
+- Content-Type: `text/event-stream`
+- Response Format: Server-Sent Events (SSE)
+
+## Next Steps
+
+This demo can be extended to:
+- Integrate with actual LLM APIs (OpenAI, Anthropic, etc.)
+- Add authentication and session management
+- Implement conversation history
+- Add error handling and retry logic
+- Support multiple concurrent streams
