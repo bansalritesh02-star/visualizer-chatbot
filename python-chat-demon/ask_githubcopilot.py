@@ -27,7 +27,7 @@ async def create_gh_agent():
         on_permission_request=PermissionHandler.approve_all,
         model="claude-sonnet-4.6",
         streaming=True,
-        mcp_servers=mcpServers,
+        #mcp_servers=mcpServers,
         skill_directories=[str(skills_dir)],)
 
     # Filter by event type in your handler

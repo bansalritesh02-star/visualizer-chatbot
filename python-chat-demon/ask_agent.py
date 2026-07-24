@@ -50,7 +50,7 @@ async def create_my_agent():
     tools = await create_tool_list()
     backend = FilesystemBackend(virtual_mode=False)
     agent = create_agent(model=model, 
-                        tools=tools,
+                        #tools=tools,
                         system_prompt='''
                         You are an agent—keep going until the user's query is completely resolved before ending your turn. ONLY stop if solved or genuinely blocked.
                         Take action when possible; the user expects you to do useful work without unnecessary questions.
