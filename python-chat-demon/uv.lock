@@ -1958,6 +1958,7 @@ name = "python-chat-demon"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "anthropic" },
     { name = "deepagents" },
     { name = "fastapi" },
     { name = "github-copilot-sdk" },
@@ -1975,6 +1976,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "anthropic", specifier = ">=0.49.0" },
     { name = "deepagents", specifier = ">=0.6.7" },
     { name = "fastapi", specifier = ">=0.136.1" },
     { name = "github-copilot-sdk", specifier = ">=1.0.7" },
