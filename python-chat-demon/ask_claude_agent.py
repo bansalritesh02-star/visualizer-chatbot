@@ -207,65 +207,89 @@ async def _invoke_model_stream(client, prompt: str, session_id: str):
     cancel_event = asyncio.Event()
     _cancel_events[session_id] = cancel_event
 
+    # Offload the entire streaming loop into a background task so that the
+    # Anthropic/httpx AnyIO cancel scopes are always entered and exited within
+    # the same asyncio Task.
+    queue: asyncio.Queue[dict | None] = asyncio.Queue()
+
+    async def _run() -> None:
+        try:
+            while True:
+                if cancel_event.is_set():
+                    print(f"[claude] Stream interrupted for session '{session_id}'", flush=True)
+                    await queue.put({"type": "interrupted", "content": ""})
+                    break
+
+                # Refresh tools/session each iteration so a reconnect in _run_tool is
+                # visible here — avoids using a stale local reference after a reset.
+                tools, mcp_session = await _get_mcp_session()
+
+                async with client.messages.stream(
+                    model=MODEL,
+                    max_tokens=16000,
+                    system=SYSTEM_PROMPT,
+                    tools=tools,
+                    messages=history,
+                ) as stream:
+                    async for event in stream:
+                        if cancel_event.is_set():
+                            print(f"[claude] Stream interrupted mid-response for session '{session_id}'", flush=True)
+                            await queue.put({"type": "interrupted", "content": ""})
+                            return
+                        if event.type == "content_block_delta":
+                            if event.delta.type == "text_delta":
+                                await queue.put({"type": "text", "content": event.delta.text})
+
+                    final = await stream.get_final_message()
+
+                # Collect tool_use blocks from final message
+                tool_use_blocks = [b for b in final.content if b.type == "tool_use"]
+
+                if final.stop_reason != "tool_use" or not tool_use_blocks:
+                    history.append({"role": "assistant", "content": final.content})
+                    break
+
+                # Announce each tool call to the UI
+                for block in tool_use_blocks:
+                    await queue.put({"type": "tool_call", "content": block.name})
+
+                # Append assistant turn (with tool_use blocks)
+                history.append({"role": "assistant", "content": final.content})
+
+                # Execute all tool calls and collect results
+                tool_results = []
+                for block in tool_use_blocks:
+                    try:
+                        result_text = await _run_tool(mcp_session, block.name, block.input)
+                    except Exception as e:
+                        result_text = f"Error: {e}"
+                    tool_results.append({
+                        "type": "tool_result",
+                        "tool_use_id": block.id,
+                        "content": result_text,
+                    })
+
+                history.append({"role": "user", "content": tool_results})
+        except Exception as e:
+            await queue.put({"type": "error", "content": str(e)})
+        finally:
+            await queue.put(None)  # sentinel — signals the generator to stop
+
+    task = asyncio.create_task(_run())
     try:
         while True:
-            if cancel_event.is_set():
-                print(f"[claude] Stream interrupted for session '{session_id}'", flush=True)
-                yield {"type": "interrupted", "content": ""}
+            item = await queue.get()
+            if item is None:
                 break
-
-            # Refresh tools/session each iteration so a reconnect in _run_tool is
-            # visible here — avoids using a stale local reference after a reset.
-            tools, mcp_session = await _get_mcp_session()
-
-            async with client.messages.stream(
-                model=MODEL,
-                max_tokens=16000,
-                system=SYSTEM_PROMPT,
-                tools=tools,
-                messages=history,
-            ) as stream:
-                async for event in stream:
-                    if cancel_event.is_set():
-                        print(f"[claude] Stream interrupted mid-response for session '{session_id}'", flush=True)
-                        yield {"type": "interrupted", "content": ""}
-                        return
-                    if event.type == "content_block_delta":
-                        if event.delta.type == "text_delta":
-                            yield {"type": "text", "content": event.delta.text}
-
-                final = await stream.get_final_message()
-
-            # Collect tool_use blocks from final message
-            tool_use_blocks = [b for b in final.content if b.type == "tool_use"]
-
-            if final.stop_reason != "tool_use" or not tool_use_blocks:
-                history.append({"role": "assistant", "content": final.content})
-                break
-
-            # Announce each tool call to the UI
-            for block in tool_use_blocks:
-                yield {"type": "tool_call", "content": block.name}
-
-            # Append assistant turn (with tool_use blocks)
-            history.append({"role": "assistant", "content": final.content})
-
-            # Execute all tool calls and collect results
-            tool_results = []
-            for block in tool_use_blocks:
-                try:
-                    result_text = await _run_tool(mcp_session, block.name, block.input)
-                except Exception as e:
-                    result_text = f"Error: {e}"
-                tool_results.append({
-                    "type": "tool_result",
-                    "tool_use_id": block.id,
-                    "content": result_text,
-                })
-
-            history.append({"role": "user", "content": tool_results})
+            yield item
     finally:
         _cancel_events.pop(session_id, None)
+        if not task.done():
+            task.cancel()
+            try:
+                await task
+            except (asyncio.CancelledError, Exception):
+                pass
 
 
 async def _invoke_model(client, prompt: str, session_id: str) -> str:

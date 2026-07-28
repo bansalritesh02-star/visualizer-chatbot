@@ -6,6 +6,7 @@ import type { HealthStatus } from '../hooks/useHealthCheck'
 type ChatHeaderProps = {
   connectionState: ConnectionState
   onClearChat: () => void
+  onRefresh: () => void
   selectedAgent: AgentOption
   onSelectAgent: (agent: AgentOption) => void
   isWaiting: boolean
@@ -20,6 +21,7 @@ const HEALTH_LABEL: Record<HealthStatus, string> = {
 
 export function ChatHeader({
   onClearChat,
+  onRefresh,
   selectedAgent,
   onSelectAgent,
   isWaiting,
@@ -27,7 +29,12 @@ export function ChatHeader({
 }: ChatHeaderProps) {
   return (
     <div className="chat-header">
-      <span>Visualizer Chatbot</span>
+      <div className="chat-header-title">
+        <button className="refresh-btn" onClick={onRefresh} title="Refresh page" aria-label="Refresh">
+          ↻
+        </button>
+        <span>Visualizer Chatbot</span>
+      </div>
       <div className="chat-header-controls">
         <span
           className={`health-dot health-dot--${healthStatus}`}

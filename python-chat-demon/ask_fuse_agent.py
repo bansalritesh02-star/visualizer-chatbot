@@ -229,54 +229,82 @@ async def _invoke_fuse_stream(model, prompt: str, session_id: str):
     cancel_event = asyncio.Event()
     _cancel_events[session_id] = cancel_event
 
+    # Offload the entire streaming loop into a background task so that the
+    # LangChain/httpx AnyIO cancel scopes are always entered and exited within
+    # the same asyncio Task.  If we yield inside model.astream() directly,
+    # Starlette's StreamingResponse task-group machinery resumes the generator
+    # in a different context, causing a cancel-scope mismatch:
+    #   RuntimeError: Attempted to exit a cancel scope that isn't the
+    #                 current tasks's current cancel scope
+    queue: asyncio.Queue[dict | None] = asyncio.Queue()
+
+    async def _run() -> None:
+        try:
+            while True:
+                if cancel_event.is_set():
+                    print(f"[fuse] Stream interrupted for session '{session_id}'", flush=True)
+                    await queue.put({"type": "interrupted", "content": ""})
+                    break
+
+                # Refresh each iteration so reconnects in _run_tool are picked up.
+                tools, mcp_session = await _get_mcp_session()
+                invoke_kwargs = {"tools": tools} if tools else {}
+                gathered = None
+                async for chunk in model.astream(history, **invoke_kwargs):
+                    if cancel_event.is_set():
+                        print(f"[fuse] Stream interrupted mid-response for session '{session_id}'", flush=True)
+                        await queue.put({"type": "interrupted", "content": ""})
+                        return
+                    gathered = chunk if gathered is None else (gathered + chunk)
+                    if chunk.content:
+                        await queue.put({"type": "text", "content": chunk.content})
+
+                if gathered is None:
+                    await queue.put({"type": "error", "content": "FuSe AI returned no response. Please try again."})
+                    break
+
+                # Check for tool calls in the accumulated response
+                tool_calls = getattr(gathered, "tool_calls", None)
+                if not tool_calls:
+                    history.append(gathered)
+                    break
+
+                # Announce tool calls to UI
+                for tc in tool_calls:
+                    await queue.put({"type": "tool_call", "content": tc["name"]})
+
+                history.append(gathered)
+
+                # Execute each tool call and collect results
+                for tc in tool_calls:
+                    try:
+                        args = tc.get("args", {})
+                        if isinstance(args, str):
+                            args = json.loads(args)
+                        result_text = await _run_tool(mcp_session, tc["name"], args)
+                    except Exception as e:
+                        result_text = f"Error: {e}"
+                    history.append(ToolMessage(content=result_text, tool_call_id=tc["id"]))
+        except Exception as e:
+            await queue.put({"type": "error", "content": str(e)})
+        finally:
+            await queue.put(None)  # sentinel — signals the generator to stop
+
+    task = asyncio.create_task(_run())
     try:
         while True:
-            if cancel_event.is_set():
-                print(f"[fuse] Stream interrupted for session '{session_id}'", flush=True)
-                yield {"type": "interrupted", "content": ""}
+            item = await queue.get()
+            if item is None:
                 break
-
-            # Refresh each iteration so reconnects in _run_tool are picked up.
-            tools, mcp_session = await _get_mcp_session()
-            invoke_kwargs = {"tools": tools} if tools else {}
-            gathered = None
-            async for chunk in model.astream(history, **invoke_kwargs):
-                if cancel_event.is_set():
-                    print(f"[fuse] Stream interrupted mid-response for session '{session_id}'", flush=True)
-                    yield {"type": "interrupted", "content": ""}
-                    return
-                gathered = chunk if gathered is None else (gathered + chunk)
-                if chunk.content:
-                    yield {"type": "text", "content": chunk.content}
-
-            if gathered is None:
-                yield {"type": "error", "content": "FuSe AI returned no response. Please try again."}
-                break
-
-            # Check for tool calls in the accumulated response
-            tool_calls = getattr(gathered, "tool_calls", None)
-            if not tool_calls:
-                history.append(gathered)
-                break
-
-            # Announce tool calls to UI
-            for tc in tool_calls:
-                yield {"type": "tool_call", "content": tc["name"]}
-
-            history.append(gathered)
-
-            # Execute each tool call and collect results
-            for tc in tool_calls:
-                try:
-                    args = tc.get("args", {})
-                    if isinstance(args, str):
-                        args = json.loads(args)
-                    result_text = await _run_tool(mcp_session, tc["name"], args)
-                except Exception as e:
-                    result_text = f"Error: {e}"
-                history.append(ToolMessage(content=result_text, tool_call_id=tc["id"]))
+            yield item
     finally:
         _cancel_events.pop(session_id, None)
+        if not task.done():
+            task.cancel()
+            try:
+                await task
+            except (asyncio.CancelledError, Exception):
+                pass
 
 
 async def _invoke_fuse(model, prompt: str, session_id: str) -> str:

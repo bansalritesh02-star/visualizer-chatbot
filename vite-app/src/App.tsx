@@ -152,6 +152,7 @@ function App() {
       <ChatHeader
         connectionState={connectionState}
         onClearChat={handleClearChat}
+        onRefresh={() => window.location.reload()}
         selectedAgent={selectedAgent}
         onSelectAgent={setSelectedAgent}
         isWaiting={isWaiting}
