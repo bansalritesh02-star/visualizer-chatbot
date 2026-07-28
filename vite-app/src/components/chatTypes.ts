@@ -7,7 +7,7 @@ export type UserMessage = {
 }
 
 export type MessageSegment = {
-  type: 'text' | 'reasoning' | 'tool_call'
+  type: 'text' | 'reasoning' | 'tool_call' | 'error'
   content: string
 }
 

@@ -4,6 +4,7 @@ import type { StreamEvent } from '../components/chatTypes'
 type UseChatStreamArgs = {
   onEvent: (event: StreamEvent) => void
   modelType: string
+  sessionId: string
 }
 
 type SsePayload = {
@@ -12,14 +13,6 @@ type SsePayload = {
   content?: unknown
   done?: unknown
   error?: unknown
-}
-
-function generateSessionId(): string {
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (character) => {
-    const random = Math.floor(Math.random() * 16)
-    const value = character === 'x' ? random : (random & 0x3) | 0x8
-    return value.toString(16)
-  })
 }
 
 function parseSsePayload(rawPayload: string): StreamEvent | null {
@@ -65,10 +58,10 @@ function splitSseEvents(chunk: string): { events: string[]; remainder: string } 
   return { events, remainder }
 }
 
-export function useChatStream({ onEvent, modelType }: UseChatStreamArgs) {
+export function useChatStream({ onEvent, modelType, sessionId }: UseChatStreamArgs) {
   const [isWaiting, setIsWaiting] = useState(false)
   const controllerRef = useRef<AbortController | null>(null)
-  const sessionIdRef = useRef(generateSessionId())
+  const sessionIdRef = useRef(sessionId)
   const onEventRef = useRef(onEvent)
   const modelTypeRef = useRef(modelType)
 
@@ -76,6 +69,14 @@ export function useChatStream({ onEvent, modelType }: UseChatStreamArgs) {
   modelTypeRef.current = modelType
 
   const cancel = useCallback(() => {
+    // Tell the server to stop generating before dropping the HTTP connection.
+    // Fire-and-forget: we don't await so the fetch abort can happen immediately.
+    fetch(`/interrupt/${sessionIdRef.current}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lm_type: modelTypeRef.current }),
+    }).catch(() => { /* best-effort — ignore network errors */ })
+
     controllerRef.current?.abort()
     controllerRef.current = null
     setIsWaiting(false)
@@ -92,7 +93,7 @@ export function useChatStream({ onEvent, modelType }: UseChatStreamArgs) {
       setIsWaiting(true)
 
       try {
-        const response = await fetch(`http://localhost:8765/chat/${sessionIdRef.current}`, {
+        const response = await fetch(`/chat/${sessionIdRef.current}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
           body: JSON.stringify({ message: text, lm_type: modelTypeRef.current }),

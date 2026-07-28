@@ -1,0 +1,342 @@
+import os
+import asyncio
+import json
+import httpx
+from collections import OrderedDict
+from pathlib import Path
+from fastapi import WebSocket
+from langchain.chat_models import init_chat_model
+from langchain_core.messages import SystemMessage, HumanMessage, AIMessage, ToolMessage
+from dotenv import load_dotenv
+from mcp.client.sse import sse_client
+from mcp import ClientSession
+
+load_dotenv(dotenv_path=Path(__file__).parent / ".env")
+
+FUSE_API_URL = os.getenv("FUSE_API_URL", "")
+FUSE_APP_KEY = os.getenv("FUSE_APP_KEY", "")
+FUSE_MODEL   = os.getenv("FUSE_MODEL", "Qwen/Qwen3.5-35B")
+
+MCP_URL = "http://localhost:8080/sse/"
+
+_SIEMENS_CA = "/etc/pki/tls/certs/ca-bundle.crt"
+_SKILLS_DIR = (Path.cwd().parent / "skills").resolve()
+
+
+def _load_skills(skills_dir: Path) -> str:
+    if not skills_dir.is_dir():
+        return ""
+    sections = []
+    for skill_dir in sorted(skills_dir.iterdir()):
+        if not skill_dir.is_dir():
+            continue
+        parts = []
+        skill_md = skill_dir / "SKILL.md"
+        if skill_md.exists():
+            parts.append(skill_md.read_text(encoding="utf-8"))
+        for md_file in sorted(skill_dir.glob("*.md")):
+            if md_file.name == "SKILL.md":
+                continue
+            parts.append(md_file.read_text(encoding="utf-8"))
+        if parts:
+            sections.append(f"### Skill: {skill_dir.name}\n\n" + "\n\n".join(parts))
+    return "\n\n---\n\n".join(sections)
+
+
+_skills_content = _load_skills(_SKILLS_DIR)
+_SKILLS_SECTION = (
+    "\n\n## Skills & Reference Documentation\n\n"
+    "The following skills provide detailed reference for Visualizer Tcl commands and workflows. "
+    "Use them to answer questions accurately and to choose the right Tcl commands when executing tools.\n\n"
+    + _skills_content
+) if _skills_content else ""
+
+SYSTEM_PROMPT = SystemMessage(content=(
+    "You are FuSe AI, a Siemens EDA assistant integrated into the Visualizer waveform viewer. "
+    "You have access to tools that let you interact with the Questa/ModelSim Visualizer waveform viewer. "
+    "Use those tools to help users inspect signals, waveforms, design hierarchy, and run Tcl commands in the Visualizer. "
+    "Help users with HDL debugging, signal analysis, and waveform inspection. "
+    "Format responses in Markdown where appropriate."
+    + _SKILLS_SECTION
+))
+
+# Maximum number of concurrent session histories to keep in memory.
+# When the cap is exceeded the oldest session is evicted (LRU policy).
+_MAX_SESSIONS = int(os.getenv("CHAT_MAX_SESSIONS", "500"))
+
+
+class _LRUHistoryDict:
+    """Dict-like container that evicts the least-recently-used entry when full.
+
+    Backed by an OrderedDict so move-to-end on access and popitem(last=False)
+    for eviction are both O(1).
+    """
+
+    def __init__(self, maxsize: int) -> None:
+        self._maxsize = maxsize
+        self._store: OrderedDict[str, list] = OrderedDict()
+
+    def setdefault(self, key: str, default: list) -> list:
+        if key in self._store:
+            self._store.move_to_end(key)
+            return self._store[key]
+        if len(self._store) >= self._maxsize:
+            evicted_key, _ = self._store.popitem(last=False)
+            print(f"[fuse] Evicted history for session '{evicted_key}' (LRU cap={self._maxsize})")
+        self._store[key] = default
+        return default
+
+    def __contains__(self, key: str) -> bool:
+        return key in self._store
+
+    def pop(self, key: str, *args):
+        return self._store.pop(key, *args)
+
+
+_histories: _LRUHistoryDict = _LRUHistoryDict(_MAX_SESSIONS)
+
+# --- Persistent MCP session ---------------------------------------------------
+# We keep a single ClientSession alive for the process lifetime instead of
+# opening a new SSE connection + MCP handshake (two round-trips) on every
+# user message.  _mcp_session is initialised lazily on the first request and
+# reused for all subsequent ones; if the connection drops we transparently
+# reconnect via _get_mcp_session().
+# -----------------------------------------------------------------------------
+_mcp_session: ClientSession | None = None
+_mcp_ctx_stack: tuple | None = None  # (sse_ctx, session_ctx) kept alive
+_mcp_tools: list = []                # cached once after connect; never rebuilt unless we reconnect
+_mcp_reconnect_lock = asyncio.Lock()  # prevents concurrent reconnect storms
+
+# Per-session cancel events — set by cancel_fuse_stream() to interrupt an
+# in-flight _invoke_fuse_stream() call gracefully.
+_cancel_events: dict[str, asyncio.Event] = {}
+
+
+def cancel_fuse_stream(session_id: str) -> None:
+    """Signal the running stream for session_id to stop after the current chunk."""
+    event = _cancel_events.get(session_id)
+    if event:
+        event.set()
+        print(f"[fuse] Interrupt requested for session '{session_id}'", flush=True)
+
+
+async def create_fuse_agent():
+    if not FUSE_API_URL:
+        raise RuntimeError(
+            "FUSE_API_URL is not set in .env. "
+            "Add FUSE_API_URL=<endpoint> and FUSE_APP_KEY=<key> to enable FuSe AI."
+        )
+    ca_bundle = _SIEMENS_CA if Path(_SIEMENS_CA).exists() else True
+    http_client = httpx.AsyncClient(verify=ca_bundle)
+    model = init_chat_model(
+        model=FUSE_MODEL,
+        model_provider="openai",
+        temperature=0.0,
+        base_url=FUSE_API_URL,
+        api_key=FUSE_APP_KEY or "fuse-key",
+        http_async_client=http_client,
+    )
+    return model
+
+
+async def _connect_mcp() -> tuple[list, ClientSession | None]:
+    """Open a fresh SSE connection, initialise the MCP session, and cache both.
+
+    The tool list is fetched here and stored in _mcp_tools so that
+    _get_mcp_session() can return it in O(1) on every subsequent request
+    with zero additional network calls.  Returns ([], None) if the MCP
+    server is unavailable so callers can proceed without tools.
+    """
+    global _mcp_session, _mcp_ctx_stack, _mcp_tools
+    try:
+        ctx = sse_client(MCP_URL)
+        read, write = await ctx.__aenter__()
+        session_ctx = ClientSession(read, write)
+        session = await session_ctx.__aenter__()
+        await session.initialize()
+        tools_result = await session.list_tools()
+
+        # Build and cache the tool list once; reused until the next reconnect.
+        _mcp_tools = [
+            {
+                "type": "function",
+                "function": {
+                    "name": t.name,
+                    "description": t.description or "",
+                    "parameters": t.inputSchema if t.inputSchema else {"type": "object", "properties": {}},
+                },
+            }
+            for t in tools_result.tools
+        ]
+
+        # Persist the session and context managers so the connection stays open.
+        _mcp_session = session
+        _mcp_ctx_stack = (ctx, session_ctx)
+        return _mcp_tools, session
+    except Exception as e:
+        print(f"[FuSe] MCP unavailable, proceeding without tools: {e}")
+        return [], None
+
+
+async def _get_mcp_session() -> tuple[list, ClientSession | None]:
+    """Return the cached tool list and MCP session — no network call on hot path.
+
+    _mcp_tools was populated once by _connect_mcp() and is reused for every
+    request.  When _run_tool() detects a broken session it clears _mcp_session;
+    the next call here will reconnect and refresh _mcp_tools as a side-effect.
+    Serialised through _mcp_reconnect_lock so only one coroutine reconnects at a time.
+    """
+    if _mcp_session is not None:
+        return _mcp_tools, _mcp_session
+    async with _mcp_reconnect_lock:
+        if _mcp_session is not None:
+            return _mcp_tools, _mcp_session
+        return await _connect_mcp()
+
+
+async def _run_tool(session: ClientSession, tool_name: str, tool_input: dict) -> str:
+    """Call a tool, transparently reconnecting and retrying once on session failure."""
+    global _mcp_session
+
+    async def _call(s: ClientSession) -> str:
+        result = await s.call_tool(tool_name, tool_input)
+        parts = []
+        for c in result.content:
+            if hasattr(c, "text"):
+                parts.append(c.text)
+            else:
+                parts.append(str(c))
+        return "\n".join(parts) if parts else "(no output)"
+
+    try:
+        return await _call(session)
+    except Exception as first_err:
+        print(f"[fuse] MCP tool '{tool_name}' failed ({first_err}); reconnecting …")
+        _mcp_session = None
+        try:
+            _, new_session = await _get_mcp_session()
+            if new_session is None:
+                raise RuntimeError("MCP unavailable after reconnect attempt")
+            return await _call(new_session)
+        except Exception as retry_err:
+            raise RuntimeError(f"MCP tool '{tool_name}' failed after reconnect: {retry_err}") from retry_err
+
+
+async def _invoke_fuse_stream(model, prompt: str, session_id: str):
+    history = _histories.setdefault(session_id, [SYSTEM_PROMPT])
+    history.append(HumanMessage(content=prompt))
+
+    cancel_event = asyncio.Event()
+    _cancel_events[session_id] = cancel_event
+
+    try:
+        while True:
+            if cancel_event.is_set():
+                print(f"[fuse] Stream interrupted for session '{session_id}'", flush=True)
+                yield {"type": "interrupted", "content": ""}
+                break
+
+            # Refresh each iteration so reconnects in _run_tool are picked up.
+            tools, mcp_session = await _get_mcp_session()
+            invoke_kwargs = {"tools": tools} if tools else {}
+            gathered = None
+            async for chunk in model.astream(history, **invoke_kwargs):
+                if cancel_event.is_set():
+                    print(f"[fuse] Stream interrupted mid-response for session '{session_id}'", flush=True)
+                    yield {"type": "interrupted", "content": ""}
+                    return
+                gathered = chunk if gathered is None else (gathered + chunk)
+                if chunk.content:
+                    yield {"type": "text", "content": chunk.content}
+
+            if gathered is None:
+                yield {"type": "error", "content": "FuSe AI returned no response. Please try again."}
+                break
+
+            # Check for tool calls in the accumulated response
+            tool_calls = getattr(gathered, "tool_calls", None)
+            if not tool_calls:
+                history.append(gathered)
+                break
+
+            # Announce tool calls to UI
+            for tc in tool_calls:
+                yield {"type": "tool_call", "content": tc["name"]}
+
+            history.append(gathered)
+
+            # Execute each tool call and collect results
+            for tc in tool_calls:
+                try:
+                    args = tc.get("args", {})
+                    if isinstance(args, str):
+                        args = json.loads(args)
+                    result_text = await _run_tool(mcp_session, tc["name"], args)
+                except Exception as e:
+                    result_text = f"Error: {e}"
+                history.append(ToolMessage(content=result_text, tool_call_id=tc["id"]))
+    finally:
+        _cancel_events.pop(session_id, None)
+
+
+async def _invoke_fuse(model, prompt: str, session_id: str) -> str:
+    history = _histories.setdefault(session_id, [SYSTEM_PROMPT])
+    history.append(HumanMessage(content=prompt))
+
+    while True:
+        # Refresh each iteration so reconnects in _run_tool are picked up.
+        tools, mcp_session = await _get_mcp_session()
+        invoke_kwargs = {"tools": tools} if tools else {}
+        response = await model.ainvoke(history, **invoke_kwargs)
+        tool_calls = getattr(response, "tool_calls", None)
+
+        if not tool_calls:
+            history.append(response)
+            break
+
+        history.append(response)
+
+        for tc in tool_calls:
+            try:
+                args = tc.get("args", {})
+                if isinstance(args, str):
+                    args = json.loads(args)
+                result_text = await _run_tool(mcp_session, tc["name"], args)
+            except Exception as e:
+                result_text = f"Error: {e}"
+            history.append(ToolMessage(content=result_text, tool_call_id=tc["id"]))
+
+    return response.content
+
+
+async def invoke_fuse_model_stream(model, prompt: str, session_id: str):
+    async for event in _invoke_fuse_stream(model, prompt, session_id):
+        yield event
+
+
+async def invoke_fuse_model_websocket(websocket: WebSocket, model, prompt: str, session_id: str):
+    result = await _invoke_fuse(model, prompt, session_id)
+    await websocket.send_json({"type": "text", "content": result})
+
+
+async def main():
+    model = await create_fuse_agent()
+    session_id = "cli-session"
+    print("FuSe AI agent with MCP tools. Type 'exit' to quit.")
+    while True:
+        prompt = input("You: ").strip()
+        if not prompt:
+            continue
+        if prompt.lower() in {"exit", "quit"}:
+            break
+        print("FuSe: ", end="", flush=True)
+        async for event in invoke_fuse_model_stream(model, prompt, session_id):
+            if event["type"] == "text":
+                print(event["content"], end="", flush=True)
+            elif event["type"] == "tool_call":
+                print(f"\n[calling tool: {event['content']}]", flush=True)
+        print()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

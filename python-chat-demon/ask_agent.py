@@ -16,7 +16,19 @@ import asyncio
 from tools import create_tool_list
 from dotenv import load_dotenv
 from pathlib import Path
-import os 
+import os
+
+# Per-session cancel events.  Set by cancel_stream() to interrupt an
+# in-flight _invoke_model_stream() call gracefully.
+_cancel_events: dict[str, asyncio.Event] = {}
+
+
+def cancel_stream(session_id: str) -> None:
+    """Signal the running stream for session_id to stop after the current chunk."""
+    event = _cancel_events.get(session_id)
+    if event:
+        event.set()
+        print(f"[{session_id}] Interrupt requested", flush=True)
 
 # Explicitly load .env from the script's directory
 env_path = Path(__file__).parent / '.env'
@@ -50,7 +62,7 @@ async def create_my_agent():
     tools = await create_tool_list()
     backend = FilesystemBackend(virtual_mode=False)
     agent = create_agent(model=model, 
-                        #tools=tools,
+                        tools=tools,
                         system_prompt='''
                         You are an agent—keep going until the user's query is completely resolved before ending your turn. ONLY stop if solved or genuinely blocked.
                         Take action when possible; the user expects you to do useful work without unnecessary questions.
@@ -69,19 +81,87 @@ async def create_my_agent():
 
 
 async def _invoke_model_stream(agent, prompt: str, session_id: str):
-    async for chunk, _metadata in agent.astream(
+    print(f"\n[User]: {prompt}", flush=True)
+
+    cancel_event = asyncio.Event()
+    _cancel_events[session_id] = cancel_event
+
+    # Tracks whether we have already printed the "[Assistant]: " prefix for the
+    # current assistant turn so that streaming text tokens run on one line.
+    in_assistant_turn = False
+
+    stream = agent.astream(
         {"messages": [HumanMessage(content=prompt)]},
         config={"configurable": {"thread_id": session_id}},
         context=Context(user_id="user-123"),
         stream_mode="messages",
-    ):
-        content = getattr(chunk, "content", None)
-        if isinstance(content, str) and content:
-            yield content
-        elif isinstance(content, list):
-            for block in content:
-                if isinstance(block, dict) and block.get("type") == "text" and block.get("text"):
-                    yield block["text"]
+    )
+    try:
+        async for chunk, _metadata in stream:
+            if cancel_event.is_set():
+                print(f"\n[{session_id}] Stream interrupted", flush=True)
+                yield {"type": "interrupted", "content": ""}
+                break
+
+            content = getattr(chunk, "content", None)
+
+            # --- text / thinking blocks ---------------------------------------
+            text_tokens: list[str] = []
+            thinking_tokens: list[str] = []
+
+            if isinstance(content, str) and content:
+                text_tokens.append(content)
+            elif isinstance(content, list):
+                for block in content:
+                    if not isinstance(block, dict):
+                        continue
+                    if block.get("type") == "thinking" and block.get("thinking"):
+                        thinking_tokens.append(block["thinking"])
+                    elif block.get("type") == "text" and block.get("text"):
+                        text_tokens.append(block["text"])
+
+            if thinking_tokens:
+                if in_assistant_turn:
+                    print()  # close previous assistant line
+                    in_assistant_turn = False
+                for t in thinking_tokens:
+                    print(f"[Reasoning]: {t}", flush=True)
+                yield {"type": "reasoning", "content": "".join(thinking_tokens)}
+
+            if text_tokens:
+                if not in_assistant_turn:
+                    print("[Assistant]: ", end="", flush=True)
+                    in_assistant_turn = True
+                for t in text_tokens:
+                    print(t, end="", flush=True)
+                yield {"type": "text", "content": "".join(text_tokens)}
+
+            # --- tool calls ---------------------------------------------------
+            tool_calls = getattr(chunk, "tool_calls", None)
+            if tool_calls:
+                if in_assistant_turn:
+                    print()  # close current assistant line before tool label
+                    in_assistant_turn = False
+                for tc in tool_calls:
+                    name = tc.get("name") if isinstance(tc, dict) else getattr(tc, "name", None)
+                    if name:
+                        print(f"[Tool call]: {name}", flush=True)
+                        yield {"type": "tool_call", "content": name}
+
+        # Close the last assistant line if still open
+        if in_assistant_turn:
+            print(flush=True)
+
+    except asyncio.CancelledError:
+        print(f"\n[{session_id}] Stream task cancelled", flush=True)
+        yield {"type": "interrupted", "content": ""}
+        # Don't re-raise here to avoid cancel scope conflicts with StreamingResponse
+    finally:
+        try:
+            await stream.aclose()
+        except Exception:
+            pass  # Suppress exceptions during cleanup
+        _cancel_events.pop(session_id, None)
 
 async def _invoke_model(agent, prompt: str, session_id: str):
     result = await agent.ainvoke(
@@ -117,12 +197,8 @@ async def main():
             print("Bye")
             break
 
-        print("Assistant: ", end="", flush=True)
-        result = await _invoke_model(agent, prompt, session_id)
-        print(result)
-        #async for token in invoke_model_stream(agent, prompt, session_id):
-        #    print(token, end="", flush=True)
-        print()
+        async for _ in invoke_model_stream(agent, prompt, session_id):
+            pass
 
 if __name__ == "__main__":
     asyncio.run(main())

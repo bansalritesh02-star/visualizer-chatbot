@@ -1,14 +1,23 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ChatHeader } from './components/ChatHeader'
 import { MessageComposer } from './components/MessageComposer.tsx'
 import { MessageList } from './components/MessageList.tsx'
 import type { AssistantMessage, Message, MessageSegment, StreamEvent } from './components/chatTypes'
-import type { ModelOption } from './components/ModelSelection'
+import type { AgentOption } from './components/AgentSelection'
 import { useChatStream } from './hooks/useChatStream'
 import { useChatSocket } from './hooks/useChatSocket'
+import { useHealthCheck } from './hooks/useHealthCheck'
 import './App.css'
 
 let nextMessageId = 0
+
+function generateSessionId(): string {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => {
+    const random = Math.floor(Math.random() * 16)
+    const value = ch === 'x' ? random : (random & 0x3) | 0x8
+    return value.toString(16)
+  })
+}
 
 function createUserMessage(text: string): Message {
   nextMessageId += 1
@@ -50,14 +59,18 @@ function App() {
   const [messages, setMessages] = useState<Message[]>([
     createAssistantMessage({ segments: [createTextSegment('Hello! I am the Visualizer assistant. How can I help you today?')] }),
   ])
-  const [selectedModel, setSelectedModel] = useState<ModelOption>('github copilot')
-  const [streamMode, setStreamMode] = useState(false)
+  const [selectedAgent, setSelectedAgent] = useState<AgentOption>('github copilot')
+  const [streamMode, setStreamMode] = useState(true)
+  // Single session ID shared by both SSE and WebSocket hooks so the server
+  // sees the same session regardless of which transport is active.
+  const sessionIdRef = useRef(generateSessionId())
 
   const { connectionState, isWaiting: socketWaiting, progressText, connect, disconnect, sendMessage: sendSocketMessage } = useChatSocket({
     onBotMessage: (text) => {
       setMessages((prev) => [...prev, createAssistantMessage({ segments: [createTextSegment(text)] })])
     },
-    modelType: selectedModel,
+    modelType: selectedAgent,
+    sessionId: sessionIdRef.current,
   })
 
   const handleStreamEvent = (event: StreamEvent) => {
@@ -99,8 +112,12 @@ function App() {
 
   const { isWaiting: streamWaiting, sendMessage: sendStreamMessage, cancel: cancelStream } = useChatStream({
     onEvent: handleStreamEvent,
-    modelType: selectedModel,
+    modelType: selectedAgent,
+    sessionId: sessionIdRef.current,
   })
+
+  // Exposed to MessageComposer so the user can abort a hung or slow request.
+  const handleStop = () => cancelStream()
 
   useEffect(() => {
     if (streamMode) {
@@ -126,23 +143,22 @@ function App() {
     }
   }
 
+  const healthStatus = useHealthCheck()
+
   const isWaiting = streamMode ? streamWaiting : socketWaiting
 
   return (
     <div className="chat-container">
       <ChatHeader
         connectionState={connectionState}
-        onConnect={connect}
-        onDisconnect={disconnect}
         onClearChat={handleClearChat}
-        selectedModel={selectedModel}
-        onSelectModel={setSelectedModel}
-        streamMode={streamMode}
-        onStreamModeChange={setStreamMode}
+        selectedAgent={selectedAgent}
+        onSelectAgent={setSelectedAgent}
         isWaiting={isWaiting}
+        healthStatus={healthStatus}
       />
       <MessageList messages={messages} isWaiting={isWaiting} progressText={progressText} />
-      <MessageComposer onSend={handleSend} disabled={isWaiting} />
+      <MessageComposer onSend={handleSend} disabled={isWaiting} onStop={streamMode ? handleStop : undefined} isStopping={streamWaiting} />
     </div>
   )
 }

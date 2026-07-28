@@ -89,13 +89,13 @@
   font-weight: 600;
 }
 
-.chat-header-controls .model-selection {
+.chat-header-controls .agent-selection {
   flex: 0 0 auto;
   min-width: 180px;
   max-width: 220px;
 }
 
-.chat-header-controls .model-selection-trigger {
+.chat-header-controls .agent-selection-trigger {
   border: 1px solid rgba(255, 255, 255, 0.2);
   border-radius: 999px;
   background: linear-gradient(135deg, rgba(99, 102, 241, 0.45), rgba(56, 189, 248, 0.35));
@@ -105,19 +105,19 @@
   transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
 
-.chat-header-controls .model-selection-trigger:hover {
+.chat-header-controls .agent-selection-trigger:hover {
   transform: translateY(-1px);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 8px 18px rgba(0, 0, 0, 0.26);
 }
 
-.chat-header-controls .model-selection-trigger:disabled {
+.chat-header-controls .agent-selection-trigger:disabled {
   cursor: not-allowed;
   opacity: 0.6;
   transform: none;
   box-shadow: none;
 }
 
-.chat-header-controls .model-selection-popup {
+.chat-header-controls .agent-selection-popup {
   top: calc(100% + 8px);
   bottom: auto;
   border: 1px solid rgba(255, 255, 255, 0.16);
@@ -126,12 +126,12 @@
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
 }
 
-.chat-header-controls .model-selection-option {
+.chat-header-controls .agent-selection-option {
   background: transparent;
   color: #e8edf3;
 }
 
-.chat-header-controls .model-selection-option:hover {
+.chat-header-controls .agent-selection-option:hover {
   background: rgba(255, 255, 255, 0.12);
 }
 
@@ -269,20 +269,20 @@
   flex-shrink: 0;
 }
 
-.model-selection-row {
+.agent-selection-row {
   display: flex;
   padding: 8px 12px;
   background: #fff;
   border-top: 1px solid #e0e0e0;
 }
 
-.model-selection {
+.agent-selection {
   flex: 1;
   position: relative;
   max-width: 260px;
 }
 
-.model-selection-trigger {
+.agent-selection-trigger {
   width: 100%;
   padding: 8px 12px;
   border: 1px solid #ddd;
@@ -294,7 +294,7 @@
   cursor: pointer;
 }
 
-.model-selection-popup {
+.agent-selection-popup {
   position: absolute;
   bottom: calc(100% + 6px);
   left: 0;
@@ -308,7 +308,7 @@
   flex-direction: column;
 }
 
-.model-selection-option {
+.agent-selection-option {
   padding: 8px 12px;
   border: none;
   background: #fff;
@@ -318,7 +318,7 @@
   cursor: pointer;
 }
 
-.model-selection-option:hover {
+.agent-selection-option:hover {
   background: #f3f4f6;
 }
 
@@ -329,17 +329,23 @@
   width: 100%;
 }
 
-.message-input-row input {
+.message-input-row textarea {
   flex: 1;
   padding: 10px 14px;
   border: 1px solid #ddd;
-  border-radius: 20px;
+  border-radius: 16px;
   font-size: 13px;
+  font-family: inherit;
   outline: none;
   width: 100%;
+  resize: none;
+  overflow-y: auto;
+  max-height: 130px; /* ~6 lines before scroll */
+  line-height: 1.4;
+  box-sizing: border-box;
 }
 
-.message-input-row input:focus {
+.message-input-row textarea:focus {
   border-color: #0084ff;
 }
 
@@ -361,6 +367,30 @@
 .message-input-row button:disabled {
   background: #ccc;
   cursor: default;
+}
+
+/* Stop button — replaces Send while a stream is in-flight */
+.stop-btn {
+  padding: 10px 18px;
+  background: #e74c3c;
+  color: #fff;
+  border: none;
+  border-radius: 20px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease, box-shadow 0.15s ease;
+  animation: stop-btn-pulse 1.4s infinite ease-in-out;
+}
+
+.stop-btn:hover {
+  background: #c0392b;
+}
+
+@keyframes stop-btn-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(231, 76, 60, 0.0); }
+  50%       { box-shadow: 0 0 0 5px rgba(231, 76, 60, 0.25); }
 }
 
 .mic-btn {
@@ -395,6 +425,24 @@
 .mic-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+.clear-input-btn {
+  padding: 6px 10px;
+  background: transparent;
+  color: #999;
+  border: 1px solid #ddd;
+  border-radius: 50%;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.clear-input-btn:hover {
+  background: #f0f0f0;
+  color: #555;
 }
 
 .review-toggle-btn {
@@ -454,10 +502,17 @@
   50% { opacity: 0; }
 }
 
-.message-input-row input:disabled {
+.message-input-row textarea:disabled {
   background: #f5f5f5;
   color: #999;
   cursor: not-allowed;
+}
+
+.message-input-row textarea[readonly] {
+  background: #fff;
+  color: #333;
+  font-style: italic;
+  cursor: default;
 }
 
 .typing-indicator .progress-text {
@@ -470,6 +525,20 @@
   max-width: 240px;
   animation: none;
 }
+
+/* Health status dot */
+.health-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  transition: background-color 0.3s ease;
+}
+
+.health-dot--ok      { background: #2ecc71; box-shadow: 0 0 4px rgba(46, 204, 113, 0.6); }
+.health-dot--error   { background: #e74c3c; box-shadow: 0 0 4px rgba(231, 76, 60, 0.6); }
+.health-dot--checking { background: #f39c12; }
 
 .clear-chat-btn {
   padding: 4px 12px;
@@ -513,4 +582,41 @@
   background: #f39c12;
   color: #fff;
   cursor: default;
+}
+
+/* Error segment — visually distinct from normal bot text */
+.message-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 10px;
+  margin: 4px 0;
+  background: #fff5f5;
+  border: 1px solid #f5c6cb;
+  border-left: 3px solid #e74c3c;
+  border-radius: 6px;
+  color: #922b21;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* Copy-to-clipboard button — appears below completed bot messages */
+.copy-btn {
+  display: block;
+  margin-top: 6px;
+  padding: 2px 8px;
+  background: transparent;
+  border: 1px solid #d0d0d0;
+  border-radius: 6px;
+  font-size: 12px;
+  color: #888;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+  user-select: none;
+}
+
+.copy-btn:hover {
+  color: #333;
+  border-color: #aaa;
+  background: #f5f5f5;
 }

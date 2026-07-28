@@ -5,6 +5,7 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "anthropic>=0.49.0",
     "deepagents>=0.6.7",
     "fastapi>=0.136.1",
     "github-copilot-sdk>=1.0.7",
@@ -30,6 +31,8 @@ py-modules = [
 "main_sse",
 "ask_agent",
 "ask_githubcopilot",
+"ask_claude_agent",
+"ask_fuse_agent",
 "tools"
 ]
 

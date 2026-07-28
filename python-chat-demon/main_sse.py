@@ -8,20 +8,58 @@ from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
-from ask_agent import create_my_agent, invoke_model_stream, invoke_model_websocket
-from ask_githubcopilot import create_gh_agent, invoke_gh_model_stream, invoke_gh_model_websocket
+from ask_agent import create_my_agent, invoke_model_stream, invoke_model_websocket, cancel_stream as cancel_agent_stream
+from ask_githubcopilot import create_gh_agent, invoke_gh_model_stream, invoke_gh_model_websocket, cancel_gh_stream
+from ask_claude_agent import create_claude_agent, invoke_claude_model_stream, invoke_claude_model_websocket, cancel_claude_stream
+from ask_fuse_agent import create_fuse_agent, invoke_fuse_model_stream, invoke_fuse_model_websocket, cancel_fuse_stream
 
 app = FastAPI()
-agents: dict[tuple[bool, str], Any] = {}
-agent_lock = asyncio.Lock()
+agents: dict[tuple[str, str], Any] = {}
+
+# --- Per-key agent creation locks --------------------------------------------
+# A single global asyncio.Lock() would serialize ALL agent creation requests,
+# meaning two unrelated sessions (e.g. "claude agent"+"session-A" and
+# "fuse ai"+"session-B") would block each other even though they are
+# completely independent.  Using a defaultdict of per-key locks means only
+# requests for the *same* (lm_type, session_id) pair serialize; different
+# pairs proceed concurrently.
+# -----------------------------------------------------------------------------
+_agent_key_locks: dict[tuple[str, str], asyncio.Lock] = {}
+_agent_key_locks_lock = asyncio.Lock()  # guards the dict itself
 
 
-async def get_agent(use_dvt_llm: bool, session_id: str) -> Any:
-    agent_key = (use_dvt_llm, session_id)
-    async with agent_lock:
+async def _get_key_lock(key: tuple[str, str]) -> asyncio.Lock:
+    """Return the per-key lock for *key*, creating it if necessary."""
+    async with _agent_key_locks_lock:
+        if key not in _agent_key_locks:
+            _agent_key_locks[key] = asyncio.Lock()
+        return _agent_key_locks[key]
+
+
+async def get_agent(lm_type: str, session_id: str) -> Any:
+    agent_key = (lm_type, session_id)
+
+    # Fast path: agent already exists — no locking needed.
+    agent = agents.get(agent_key)
+    if agent is not None:
+        return agent
+
+    # Slow path: first request for this key — acquire only the per-key lock so
+    # concurrent requests for *other* keys are not blocked.
+    key_lock = await _get_key_lock(agent_key)
+    async with key_lock:
+        # Re-check after acquiring the lock (another coroutine may have created
+        # the agent while we were waiting).
         agent = agents.get(agent_key)
         if agent is None:
-            agent = await (create_my_agent() if use_dvt_llm else create_gh_agent())
+            if lm_type == "dvt llms":
+                agent = await create_my_agent()
+            elif lm_type == "claude agent":
+                agent = await create_claude_agent()
+            elif lm_type == "fuse ai":
+                agent = await create_fuse_agent()
+            else:
+                agent = await create_gh_agent()
             agents[agent_key] = agent
         return agent
 
@@ -34,14 +72,26 @@ app.add_middleware(
 )
 
 
-async def sse_token_stream(request: Request, agent, user_message: str, use_dvt_llm: bool, session_id: str):
+async def sse_token_stream(request: Request, agent, user_message: str, lm_type: str, session_id: str):
     try:
-        if use_dvt_llm:
-            async for token in invoke_model_stream(agent, user_message, session_id):
+        if lm_type == "dvt llms":
+            async for event in invoke_model_stream(agent, user_message, session_id):
                 if await request.is_disconnected():
                     print(f"Client disconnected - stopping stream for message: {user_message}")
                     break
-                yield f"data: {json.dumps({'token': token})}\n\n"
+                yield f"data: {json.dumps(event)}\n\n"
+        elif lm_type == "claude agent":
+            async for event in invoke_claude_model_stream(agent, user_message, session_id):
+                if await request.is_disconnected():
+                    print(f"Client disconnected - stopping stream for message: {user_message}")
+                    break
+                yield f"data: {json.dumps(event)}\n\n"
+        elif lm_type == "fuse ai":
+            async for event in invoke_fuse_model_stream(agent, user_message, session_id):
+                if await request.is_disconnected():
+                    print(f"Client disconnected - stopping stream for message: {user_message}")
+                    break
+                yield f"data: {json.dumps(event)}\n\n"
         else:
             async for event in invoke_gh_model_stream(agent, user_message, session_id):
                 if await request.is_disconnected():
@@ -59,49 +109,30 @@ async def chat_sse(request: Request, session_id: str):
     body = await request.json()
     user_message = body.get("message", "")
     lm_type = body.get("lm_type", "github copilot").strip().lower()
-    use_dvt_llm = lm_type == "dvt llms"
 
-    agent = await get_agent(use_dvt_llm, session_id)
+    agent = await get_agent(lm_type, session_id)
 
     return StreamingResponse(
-        sse_token_stream(request, agent, user_message, use_dvt_llm, session_id),
+        sse_token_stream(request, agent, user_message, lm_type, session_id),
         media_type="text/event-stream"
     )
 
-
-@app.websocket("/ws/{session_id}")
-async def chat_ws(websocket: WebSocket, session_id: str):
-    await websocket.accept()
-    print("WebSocket connection accepted for session:", session_id)
-    lm_type = (websocket.query_params.get("lm_type") or "github copilot").strip().lower()
-    use_dvt_llm = lm_type == "dvt llms"
-
-    print(f"Session {session_id} using {'DVT LLMs' if use_dvt_llm else 'GitHub Copilot'}")
-    agent = await get_agent(use_dvt_llm, session_id)
-
-    while True:
-        try:
-            user_message = await websocket.receive_text()
-            if user_message == "bye":
-                print(f"Session {session_id} sent 'bye'. Closing connection.")
-                await websocket.close()
-                break
-            print(f"Received from session {session_id}: {user_message}")
-            if use_dvt_llm:
-                await invoke_model_websocket(websocket, agent, user_message, session_id)
-            else:
-                await invoke_gh_model_websocket(websocket, agent, user_message, session_id)
-        except WebSocketDisconnect:
-            print(f"WebSocket disconnected for session: {session_id}")
-            break
-        except Exception as e:
-            print(f"Connection error or closed: {e}")
-            print(traceback.format_exc())
-            try:
-                await websocket.send_json({"type": "error", "content": str(e)})
-            except Exception:
-                pass
-            break
+@app.post("/interrupt/{session_id}")
+async def interrupt(session_id: str, request: Request):
+    body = await request.json()
+    print(f"Interrupt received for session: {session_id}", flush=True)
+    lm_type = body.get("lm_type", "dvt llms").strip().lower()
+    if lm_type == "dvt llms":
+        cancel_agent_stream(session_id)
+    elif lm_type == "claude agent":
+        cancel_claude_stream(session_id)
+    elif lm_type == "fuse ai":
+        cancel_fuse_stream(session_id)
+    elif lm_type == "github copilot":
+        agent = agents.get(("github copilot", session_id))
+        if agent:
+            await cancel_gh_stream(agent)
+    return {"status": "interrupted", "session_id": session_id}
 
 
 @app.get("/health")

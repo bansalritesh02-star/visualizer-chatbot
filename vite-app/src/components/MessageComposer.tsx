@@ -1,8 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 type MessageComposerProps = {
   onSend: (text: string) => void
   disabled?: boolean
+  /** Called when the user clicks Stop to abort an in-flight request. Only provided in SSE stream mode. */
+  onStop?: () => void
+  /** True while a stream is in flight — used to show the Stop button. */
+  isStopping?: boolean
 }
 
 declare global {
@@ -14,12 +18,21 @@ declare global {
 
 type RecordingState = 'idle' | 'recording' | 'unsupported'
 
-export function MessageComposer({ onSend, disabled = false }: MessageComposerProps) {
+export function MessageComposer({ onSend, disabled = false, onStop, isStopping = false }: MessageComposerProps) {
   const [text, setText] = useState('')
   const [recordingState, setRecordingState] = useState<RecordingState>('idle')
-  // false = auto-send after speech, true = populate input for editing first
-  const [reviewMode, setReviewMode] = useState(false)
   const recognitionRef = useRef<SpeechRecognition | null>(null)
+  const accumulatedTranscriptRef = useRef('')
+  const [liveTranscript, setLiveTranscript] = useState('')
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+
+  // Auto-resize the textarea to fit content, capped at ~6 lines via CSS max-height.
+  useLayoutEffect(() => {
+    const el = textareaRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight}px`
+  }, [text])
 
   useEffect(() => {
     const SpeechRecognitionCtor = window.SpeechRecognition ?? window.webkitSpeechRecognition
@@ -29,32 +42,46 @@ export function MessageComposer({ onSend, disabled = false }: MessageComposerPro
     }
 
     const recognition = new SpeechRecognitionCtor()
-    recognition.continuous = false
-    recognition.interimResults = false
+    recognition.continuous = true
+    recognition.interimResults = true
     recognition.lang = 'en-US'
 
     recognition.onresult = (event) => {
-      const transcript = event.results[0]?.[0]?.transcript?.trim()
-      if (transcript) {
-        if (reviewModeRef.current) {
-          setText(transcript)
+      let interim = ''
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const segment = event.results[i][0]?.transcript ?? ''
+        if (event.results[i].isFinal) {
+          accumulatedTranscriptRef.current =
+            (accumulatedTranscriptRef.current + ' ' + segment).trim()
         } else {
-          onSend(transcript)
+          interim = segment
         }
+      }
+      setLiveTranscript(
+        interim
+          ? (accumulatedTranscriptRef.current + ' ' + interim).trim()
+          : accumulatedTranscriptRef.current
+      )
+    }
+
+    recognition.onerror = () => {
+      accumulatedTranscriptRef.current = ''
+      setLiveTranscript('')
+      setRecordingState('idle')
+    }
+    recognition.onend = () => {
+      const transcript = accumulatedTranscriptRef.current
+      accumulatedTranscriptRef.current = ''
+      setLiveTranscript('')
+      if (transcript) {
+        setText(transcript)
       }
       setRecordingState('idle')
     }
 
-    recognition.onerror = () => setRecordingState('idle')
-    recognition.onend = () => setRecordingState('idle')
-
     recognitionRef.current = recognition
     return () => { recognition.abort() }
   }, [onSend])
-
-  // Keep a ref so the onresult closure always sees the latest value
-  const reviewModeRef = useRef(reviewMode)
-  useEffect(() => { reviewModeRef.current = reviewMode }, [reviewMode])
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -62,6 +89,17 @@ export function MessageComposer({ onSend, disabled = false }: MessageComposerPro
     if (!trimmed || disabled) return
     onSend(trimmed)
     setText('')
+  }
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    // Enter alone submits; Shift+Enter inserts a newline.
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault()
+      const trimmed = text.trim()
+      if (!trimmed || disabled) return
+      onSend(trimmed)
+      setText('')
+    }
   }
 
   const handleMicClick = () => {
@@ -84,26 +122,36 @@ export function MessageComposer({ onSend, disabled = false }: MessageComposerPro
         ? 'Stop recording'
         : 'Speak a message'
 
-  const reviewToggleTitle = reviewMode
-    ? 'Review mode: speech goes to text box (click to switch to auto-send)'
-    : 'Auto-send mode: speech sends immediately (click to switch to review mode)'
-
   return (
     <form className="message-input-container" onSubmit={handleSubmit}>
       <div className="message-input-row">
-        <input
-          type="text"
-          value={text}
+        <textarea
+          ref={textareaRef}
+          rows={1}
+          value={recordingState === 'recording' ? liveTranscript : text}
           onChange={(event) => setText(event.target.value)}
+          onKeyDown={handleKeyDown}
           placeholder={
             recordingState === 'recording'
-              ? reviewMode ? 'Listening — transcript will appear here...' : 'Listening...'
+              ? 'Listening...'
               : disabled
                 ? 'Waiting for response...'
-                : 'Type a message...'
+                : 'Type a message… (Shift+Enter for newline)'
           }
-          disabled={disabled || (recordingState === 'recording' && !reviewMode)}
+          readOnly={recordingState === 'recording'}
+          disabled={disabled}
         />
+        {text && (
+          <button
+            type="button"
+            className="clear-input-btn"
+            onClick={() => setText('')}
+            title="Clear input"
+            aria-label="Clear input"
+          >
+            ✕
+          </button>
+        )}
         {recordingState !== 'unsupported' && (
           <>
             <button
@@ -116,21 +164,24 @@ export function MessageComposer({ onSend, disabled = false }: MessageComposerPro
             >
               {recordingState === 'recording' ? '⏹' : '🎤'}
             </button>
-            <button
-              type="button"
-              className={`review-toggle-btn${reviewMode ? ' active' : ''}`}
-              onClick={() => setReviewMode((v) => !v)}
-              title={reviewToggleTitle}
-              aria-label={reviewToggleTitle}
-              aria-pressed={reviewMode}
-            >
-              {reviewMode ? '✏️' : '⚡'}
-            </button>
           </>
         )}
-        <button type="submit" disabled={disabled || !text.trim() || recordingState === 'recording'}>
-          {disabled ? 'Waiting…' : 'Send'}
-        </button>
+        {/* Show Stop button while a stream is in-flight so the user can abort a hung request. */}
+        {isStopping && onStop ? (
+          <button
+            type="button"
+            className="stop-btn"
+            onClick={onStop}
+            title="Stop response"
+            aria-label="Stop response"
+          >
+            ⏹ Stop
+          </button>
+        ) : (
+          <button type="submit" disabled={disabled || !text.trim() || recordingState === 'recording'}>
+            Send
+          </button>
+        )}
       </div>
     </form>
   )

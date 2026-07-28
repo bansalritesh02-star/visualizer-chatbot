@@ -1,7 +1,11 @@
-import { useEffect, useRef } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import type { Message } from './chatTypes'
+import type { AssistantMessage, Message } from './chatTypes'
+
+const MemoizedMarkdown = memo(function MemoizedMarkdown({ content }: { content: string }) {
+  return <Markdown remarkPlugins={[remarkGfm]}>{content}</Markdown>
+})
 
 type MessageListProps = {
   messages: Message[]
@@ -9,31 +13,35 @@ type MessageListProps = {
   progressText?: string
 }
 
-type SocketTextPayload = {
-  type?: unknown
-  content?: unknown
+function extractPlainText(message: AssistantMessage): string {
+  return message.segments
+    .filter((s) => s.type === 'text' || s.type === 'error')
+    .map((s) => s.content)
+    .join('\n')
 }
 
-function normalizeSocketText(rawText: string): string {
-  const trimmed = rawText.trim()
-  if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) {
-    return rawText
+function CopyButton({ message }: { message: AssistantMessage }) {
+  const [copied, setCopied] = useState(false)
+
+  const handleCopy = () => {
+    const text = extractPlainText(message)
+    navigator.clipboard.writeText(text).then(() => {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    }).catch(() => { /* clipboard unavailable */ })
   }
 
-  try {
-    const parsed = JSON.parse(trimmed) as SocketTextPayload
-    if (parsed.type !== 'text') {
-      return rawText
-    }
-
-    if (typeof parsed.content === 'string') {
-      return parsed.content.replace(/\n?<tool_call>\s*$/, '')
-    }
-
-    return rawText
-  } catch {
-    return rawText
-  }
+  return (
+    <button
+      type="button"
+      className="copy-btn"
+      onClick={handleCopy}
+      title="Copy response"
+      aria-label="Copy response"
+    >
+      {copied ? '✓' : '⎘'}
+    </button>
+  )
 }
 
 export function MessageList({ messages, isWaiting = false, progressText = '' }: MessageListProps) {
@@ -41,14 +49,11 @@ export function MessageList({ messages, isWaiting = false, progressText = '' }: 
 
   useEffect(() => {
     const list = messageListRef.current
-    if (!list) {
-      return
-    }
-
-    list.scrollTo({
-      top: list.scrollHeight,
-      behavior: 'smooth',
-    })
+    if (!list) return
+    const id = setTimeout(() => {
+      list.scrollTo({ top: list.scrollHeight, behavior: 'smooth' })
+    }, 80)
+    return () => clearTimeout(id)
   }, [messages, isWaiting])
 
   return (
@@ -74,14 +79,20 @@ export function MessageList({ messages, isWaiting = false, progressText = '' }: 
                       </div>
                     )
                   }
+                  if (segment.type === 'error') {
+                    return (
+                      <div key={`${message.id}-segment-${index}`} className="message-error">
+                        ⚠ {segment.content}
+                      </div>
+                    )
+                  }
 
                   return (
-                    <Markdown key={`${message.id}-segment-${index}`} remarkPlugins={[remarkGfm]}>
-                      {normalizeSocketText(segment.content)}
-                    </Markdown>
+                    <MemoizedMarkdown key={`${message.id}-segment-${index}`} content={segment.content} />
                   )
                 })}
                 {message.isStreaming && <span className="streaming-cursor" aria-label="Assistant is responding" />}
+                {!message.isStreaming && <CopyButton message={message} />}
               </div>
             ) : (
               message.text

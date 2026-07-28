@@ -118,6 +118,18 @@ async def _invoke_model(agent, prompt: str, session_id: str):
         case _:
             raise RuntimeError("Unexpected response type from Copilot session.")
 
+async def cancel_gh_stream(agent) -> None:
+    """Abort the currently processing message in the Copilot session.
+
+    The session stays alive and can be reused for subsequent messages.
+    """
+    try:
+        await agent.abort()
+        print("[copilot] Session aborted", flush=True)
+    except Exception as e:
+        print(f"[copilot] abort() failed: {e}", flush=True)
+
+
 #This function can be called with SSE only
 async def invoke_gh_model_stream(agent, prompt: str, session_id: str):
     async for token in _invoke_model_stream(agent, prompt, session_id):

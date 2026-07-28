@@ -5,23 +5,31 @@ type UseChatSocketArgs = {
   onBotMessage: (text: string) => void
   onProgressMessage?: (text: string) => void
   modelType: string
+  sessionId: string
   onWaitingChange?: (waiting: boolean) => void
 }
 
-function generateSessionId(): string {
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => {
-    const random = Math.floor(Math.random() * 16)
-    const value = ch === 'x' ? random : (random & 0x3) | 0x8
-    return value.toString(16)
-  })
+// Normalizes raw WebSocket text that may arrive as a JSON envelope
+// `{"type":"text","content":"..."}` from some server paths, stripping any
+// trailing <tool_call> marker that leaks through.
+function normalizeSocketText(raw: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) return raw
+  try {
+    const parsed = JSON.parse(trimmed) as { type?: unknown; content?: unknown }
+    if (parsed.type === 'text' && typeof parsed.content === 'string') {
+      return parsed.content.replace(/\n?<tool_call>\s*$/, '')
+    }
+  } catch { /* not JSON — use raw */ }
+  return raw
 }
 
-export function useChatSocket({ onBotMessage, onProgressMessage, modelType, onWaitingChange }: UseChatSocketArgs) {
+export function useChatSocket({ onBotMessage, onProgressMessage, modelType, sessionId, onWaitingChange }: UseChatSocketArgs) {
   const [connectionState, setConnectionState] = useState<ConnectionState>('disconnected')
   const [isWaiting, setIsWaiting] = useState(false)
   const [progressText, setProgressText] = useState<string>('')
   const wsRef = useRef<WebSocket | null>(null)
-  const sessionIdRef = useRef<string>(generateSessionId())
+  const sessionIdRef = useRef<string>(sessionId)
   const onBotMessageRef = useRef(onBotMessage)
   const onProgressMessageRef = useRef(onProgressMessage)
   const modelTypeRef = useRef(modelType)
@@ -76,11 +84,10 @@ export function useChatSocket({ onBotMessage, onProgressMessage, modelType, onWa
           onProgressMessageRef.current?.(parsed.content)
           return
         }
-      } catch {
-        // not JSON — fall through as a plain text bot message
-      }
+      } catch { /* not JSON — fall through */ }
       setWaiting(false)
-      onBotMessageRef.current(raw)
+      // Normalize at the boundary so consumers always receive plain text.
+      onBotMessageRef.current(normalizeSocketText(raw))
     }
 
     socket.onerror = () => {

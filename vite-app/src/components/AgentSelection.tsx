@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 
-export const modelOptions = ['github copilot', 'DVT LLMs'] as const
-export type ModelOption = (typeof modelOptions)[number]
+export const agentOptions = ['github copilot', 'DVT LLMs', 'claude agent', 'fuse ai'] as const
+export type AgentOption = (typeof agentOptions)[number]
 
-type ModelSelectionProps = {
-  selectedModel: ModelOption
-  onSelectModel: (model: ModelOption) => void
+type AgentSelectionProps = {
+  selectedAgent: AgentOption
+  onSelectAgent: (agent: AgentOption) => void
   disabled?: boolean
 }
 
-export function ModelSelection({ selectedModel, onSelectModel, disabled = false }: ModelSelectionProps) {
+export function AgentSelection({ selectedAgent, onSelectAgent, disabled = false }: AgentSelectionProps) {
   const [isOpen, setIsOpen] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
 
@@ -32,26 +32,26 @@ export function ModelSelection({ selectedModel, onSelectModel, disabled = false 
     }
   }, [disabled])
 
-  const handleSelect = (model: ModelOption) => {
-    onSelectModel(model)
+  const handleSelect = (agent: AgentOption) => {
+    onSelectAgent(agent)
     setIsOpen(false)
   }
 
   return (
-    <div ref={containerRef} className="model-selection">
+    <div ref={containerRef} className="agent-selection">
       <button
         type="button"
-        className="model-selection-trigger"
+        className="agent-selection-trigger"
         onClick={() => setIsOpen((prev) => !prev)}
         disabled={disabled}
       >
-        {selectedModel}
+        {selectedAgent}
       </button>
       {isOpen ? (
-        <div className="model-selection-popup">
-          {modelOptions.map((model) => (
-            <button key={model} type="button" className="model-selection-option" onClick={() => handleSelect(model)}>
-              {model}
+        <div className="agent-selection-popup">
+          {agentOptions.map((agent) => (
+            <button key={agent} type="button" className="agent-selection-option" onClick={() => handleSelect(agent)}>
+              {agent}
             </button>
           ))}
         </div>

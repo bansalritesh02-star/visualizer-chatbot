@@ -11,9 +11,15 @@ export default defineConfig({
     hmr: true,
     proxy: {
       '/chat': {
-        target: 'ws://127.0.0.1:8765',
+        target: 'http://127.0.0.1:8765',
         ws: true,
         rewriteWsOrigin: true,
+      },
+      '/interrupt': {
+        target: 'http://127.0.0.1:8765',
+      },
+      '/health': {
+        target: 'http://127.0.0.1:8765',
       },
     },
     watch: {
