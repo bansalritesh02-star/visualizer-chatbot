@@ -10,11 +10,12 @@ from copilot.session_events import (
     AssistantMessageData,
 )
 
+from config import MCP_SSE_URL
 #get skills directory. This is in the parent directory of the current working directory, named "skills".
 skills_dir = (Path.cwd().parent / "skills").resolve()
 mcpServers = {
     "questa-visualizer-service": {
-        "url": "http://localhost:8080/sse/",
+        "url": MCP_SSE_URL,
         "type": "sse",
         "tools":["*"]
     }
@@ -29,24 +30,7 @@ async def create_gh_agent():
         streaming=True,
         mcp_servers=mcpServers,
         skill_directories=[str(skills_dir)],)
-
-    # Filter by event type in your handler
-    def handle_event(event: SessionEvent) -> None:
-        if event.type == SessionEventType.SESSION_IDLE:
-            print("Session is idle")
-        elif event.type == SessionEventType.ASSISTANT_MESSAGE:
-            print(f"Message: {event.data.content}")
-        elif event.type == SessionEventType.ASSISTANT_REASONING:
-            print(f"Assistant reasoning: {event.data.content}")
-        elif event.type == SessionEventType.TOOL_EXECUTION_START:
-            print(f"Tool execution started: {event.data.tool_name}, args: {event.data.arguments}")
-        #elif event.type == SessionEventType.TOOL_EXECUTION_COMPLETE:
-        #    print(f"Tool execution completed: {event.data.tool_call_id}, result: {event.data.result}")
-        elif event.type == SessionEventType.SESSION_ERROR:
-            print(f"Error: {event.data.message}")
-
-    unsubscribe = session.on(handle_event)
-    #unsubscribe = session.on(lambda event: print(f"GitHub Copilot Event: {event.type}"))
+    
     return session
 
 async def _invoke_model_stream(agent, prompt: str, session_id: str):
@@ -56,30 +40,72 @@ async def _invoke_model_stream(agent, prompt: str, session_id: str):
     saw_delta = False
     saw_reasoning_delta = False
 
+    # Tracks whether we have already printed the "[Assistant]: " prefix for the
+    # current assistant turn so that streaming text tokens run on one line.
+    in_assistant_turn = False
+    # Tracks whether we are mid-reasoning-stream so deltas continue on the same line.
+    in_reasoning_turn = False
+
+    print(f"\n\033[33m[User]:\033[0m {prompt}", flush=True)
+
     def handler(event):
-        nonlocal error_event, saw_delta, saw_reasoning_delta
+        nonlocal error_event, saw_delta, saw_reasoning_delta, in_assistant_turn, in_reasoning_turn
         if event.type == SessionEventType.ASSISTANT_MESSAGE_DELTA:
             if event.data.delta_content:
                 saw_delta = True
+                if in_reasoning_turn:
+                    print(flush=True)
+                    in_reasoning_turn = False
+                if not in_assistant_turn:
+                    print("\033[33m[Assistant]:\033[0m ", end="", flush=True)
+                    in_assistant_turn = True
+                print(event.data.delta_content, end="", flush=True)
                 token_queue.put_nowait({"type": "text", "content": event.data.delta_content})
         elif event.type == SessionEventType.ASSISTANT_MESSAGE:
             # Fallback for providers/sessions that don't emit delta events.
             if (not saw_delta) and event.data.content:
+                if in_reasoning_turn:
+                    print(flush=True)
+                    in_reasoning_turn = False
+                if not in_assistant_turn:
+                    print("\033[33m[Assistant]:\033[0m ", end="", flush=True)
+                    in_assistant_turn = True
+                print(event.data.content, end="", flush=True)
                 token_queue.put_nowait({"type": "text", "content": event.data.content})
         elif event.type == SessionEventType.ASSISTANT_REASONING_DELTA:
             if event.data.delta_content:
                 saw_reasoning_delta = True
+                if in_assistant_turn:
+                    print()
+                    in_assistant_turn = False
+                if not in_reasoning_turn:
+                    print("\033[33m[Reasoning]:\033[0m ", end="", flush=True)
+                    in_reasoning_turn = True
+                print(event.data.delta_content, end="", flush=True)
                 token_queue.put_nowait({"type": "reasoning", "content": event.data.delta_content})
         elif event.type == SessionEventType.ASSISTANT_REASONING:
             # Fallback for providers/sessions that don't emit reasoning deltas.
             if (not saw_reasoning_delta) and event.data.content:
+                if in_assistant_turn:
+                    print()
+                    in_assistant_turn = False
+                print(f"\033[33m[Reasoning]:\033[0m {event.data.content}", flush=True)
                 token_queue.put_nowait({"type": "reasoning", "content": event.data.content})
         elif event.type == SessionEventType.TOOL_EXECUTION_START:
+            if in_assistant_turn:
+                print()
+                in_assistant_turn = False
+            if in_reasoning_turn:
+                print(flush=True)
+                in_reasoning_turn = False
+            print(f"\033[33m[Tool call]:\033[0m {event.data.tool_name}", flush=True)
             token_queue.put_nowait({"type": "tool_call", "content": event.data.tool_name})
         elif event.type == SessionEventType.SESSION_ERROR:
             error_event = Exception(f"Session error: {event.data.message or str(event.data)}")
             idle_event.set()
         elif event.type == SessionEventType.SESSION_IDLE:
+            if in_assistant_turn or in_reasoning_turn:
+                print(flush=True)
             idle_event.set()
 
     unsubscribe = agent.on(handler)

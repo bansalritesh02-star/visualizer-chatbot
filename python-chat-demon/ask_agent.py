@@ -155,12 +155,9 @@ async def _invoke_model_stream(agent, prompt: str, session_id: str):
     except asyncio.CancelledError:
         print(f"\n[{session_id}] Stream task cancelled", flush=True)
         yield {"type": "interrupted", "content": ""}
-        # Don't re-raise here to avoid cancel scope conflicts with StreamingResponse
+        raise
     finally:
-        try:
-            await stream.aclose()
-        except Exception:
-            pass  # Suppress exceptions during cleanup
+        await stream.aclose()
         _cancel_events.pop(session_id, None)
 
 async def _invoke_model(agent, prompt: str, session_id: str):

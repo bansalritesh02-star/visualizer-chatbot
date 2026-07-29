@@ -1,6 +1,8 @@
 from langchain_core.tools import tool
 from langchain_mcp_adapters.client import MultiServerMCPClient
 
+from config import MCP_SSE_URL
+
 @tool
 def addition(first: int, second: int) -> str:
     """Add two numbers."""
@@ -31,7 +33,7 @@ def division(first: int, second: int) -> str:
 
 MCP_CONFIG = {
     "questa-visualizer-service": {
-        "url": "http://localhost:8080/sse/",
+        "url": MCP_SSE_URL,
         "transport": "sse",
     }
 }
@@ -57,7 +59,7 @@ def _unwrap_exception(exc: Exception) -> Exception:
 async def create_tool_list ()-> list:
     """Create a list of tools for the agent."""
     #local tools.
-    local_tools = [addition, subtraction, multiplication, division]
+    #local_tools = [addition, subtraction, multiplication, division]
 
     #mcp tools.
     global _mcp_client
@@ -65,7 +67,7 @@ async def create_tool_list ()-> list:
         _mcp_client = MultiServerMCPClient(MCP_CONFIG)
     mcp_tools = await _mcp_client.get_tools()
 
-    all_tools = local_tools + mcp_tools
+    all_tools = mcp_tools
     return all_tools
 
 

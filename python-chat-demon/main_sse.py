@@ -67,7 +67,7 @@ async def get_agent(lm_type: str, session_id: str) -> Any:
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://127.0.0.1:5173", "http://localhost:5173"],
-    allow_methods=["POST"],
+    allow_methods=["GET", "POST"],
     allow_headers=["Content-Type", "Accept"],
 )
 
@@ -109,6 +109,7 @@ async def chat_sse(request: Request, session_id: str):
     body = await request.json()
     user_message = body.get("message", "")
     lm_type = body.get("lm_type", "github copilot").strip().lower()
+    print(f"\033[32mChat Request received - session:\033[0m {session_id} \033[32m- lm_type:\033[0m {lm_type} \033[32m- message:\033[0m {user_message}", flush=True)
 
     agent = await get_agent(lm_type, session_id)
 
@@ -120,7 +121,7 @@ async def chat_sse(request: Request, session_id: str):
 @app.post("/interrupt/{session_id}")
 async def interrupt(session_id: str, request: Request):
     body = await request.json()
-    print(f"Interrupt received for session: {session_id}", flush=True)
+    print(f"\033[32mInterrupt received for session:\033[0m {session_id}", flush=True)
     lm_type = body.get("lm_type", "dvt llms").strip().lower()
     if lm_type == "dvt llms":
         cancel_agent_stream(session_id)
@@ -145,7 +146,7 @@ def run():
 
 
 def start_sse():
-    uvicorn.run(app, host="0.0.0.0", port=8765)
+    uvicorn.run(app, host="0.0.0.0", port=8765, log_level="warning")
 
 
 if __name__ == "__main__":
