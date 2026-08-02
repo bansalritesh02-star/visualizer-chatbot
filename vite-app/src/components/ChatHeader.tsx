@@ -11,6 +11,8 @@ type ChatHeaderProps = {
   onSelectAgent: (agent: AgentOption) => void
   isWaiting: boolean
   healthStatus: HealthStatus
+  theme: 'light' | 'dark'
+  onToggleTheme: () => void
 }
 
 const HEALTH_LABEL: Record<HealthStatus, string> = {
@@ -26,6 +28,8 @@ export function ChatHeader({
   onSelectAgent,
   isWaiting,
   healthStatus,
+  theme,
+  onToggleTheme,
 }: ChatHeaderProps) {
   return (
     <div className="chat-header">
@@ -47,6 +51,9 @@ export function ChatHeader({
         />
         <button className="clear-chat-btn" onClick={onClearChat} title="Clear chat">
           Clear
+        </button>
+        <button className="theme-toggle-btn" onClick={onToggleTheme} title={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}>
+          {theme === 'light' ? '🌙' : '☀️'}
         </button>
       </div>
     </div>

@@ -1,3 +1,69 @@
+/* ── Theme tokens ─────────────────────────────────────────────────────────── */
+
+[data-theme="light"] {
+  --bg-app:              #f5f5f5;
+  --bg-header:           #2c3e50;
+  --bg-input:            #fff;
+  --bg-message-bot:      #fff;
+  --bg-message-user:     #0084ff;
+  --bg-code-inline:      #f3f4f6;
+  --bg-code-block:       #111827;
+  --bg-tool-call:        #f1f7ff;
+  --bg-mic-btn:          #f0f0f0;
+  --bg-review-btn:       #f0f0f0;
+  --bg-review-btn-active:#eaf4ff;
+  --bg-error-segment:    #fff5f5;
+  --color-text:          #333;
+  --color-text-bot:      #333;
+  --color-text-muted:    #888;
+  --color-text-reasoning:#5b6470;
+  --color-text-tool-call:#2d4c70;
+  --color-text-error:    #922b21;
+  --color-code-block:    #f9fafb;
+  --color-link:          #0056b3;
+  --color-cursor:        #333;
+  --border:              #e0e0e0;
+  --border-tool-call:    #0084ff;
+  --border-error:        #f5c6cb;
+  --border-error-left:   #e74c3c;
+  --border-review-active:#0084ff;
+  --accent:              #0084ff;
+  --accent-hover:        #0073e6;
+}
+
+[data-theme="dark"] {
+  --bg-app:              #121212;
+  --bg-header:           #1a1a1a;
+  --bg-input:            #1e1e1e;
+  --bg-message-bot:      #252525;
+  --bg-message-user:     #1a6fd4;
+  --bg-code-inline:      #2a2a2a;
+  --bg-code-block:       #0d0d0d;
+  --bg-tool-call:        #1a2535;
+  --bg-mic-btn:          #2a2a2a;
+  --bg-review-btn:       #2a2a2a;
+  --bg-review-btn-active:#0d2340;
+  --bg-error-segment:    #2a1212;
+  --color-text:          #e8e8e8;
+  --color-text-bot:      #e8e8e8;
+  --color-text-muted:    #777;
+  --color-text-reasoning:#8a95a0;
+  --color-text-tool-call:#7aaddd;
+  --color-text-error:    #e07070;
+  --color-code-block:    #f9fafb;
+  --color-link:          #5aacf5;
+  --color-cursor:        #e8e8e8;
+  --border:              #333;
+  --border-tool-call:    #1a6fd4;
+  --border-error:        #5c2525;
+  --border-error-left:   #c0392b;
+  --border-review-active:#1a6fd4;
+  --accent:              #4da3ff;
+  --accent-hover:        #3a8fe0;
+}
+
+/* ── Layout ───────────────────────────────────────────────────────────────── */
+
 .chat-container {
   display: flex;
   flex-direction: column;
@@ -5,12 +71,14 @@
   height: 100%;
   max-height: 100vh;
   max-height: 100svh;
-  background: #f5f5f5;
+  background: var(--bg-app);
   overflow: hidden;
 }
 
+/* ── Header ───────────────────────────────────────────────────────────────── */
+
 .chat-header {
-  background: #2c3e50;
+  background: var(--bg-header);
   color: #fff;
   padding: 12px 16px;
   font-size: 14px;
@@ -162,6 +230,8 @@
   background: rgba(255, 255, 255, 0.12);
 }
 
+/* ── Message list ─────────────────────────────────────────────────────────── */
+
 .message-list {
   flex: 1 1 auto;
   min-height: 0;
@@ -179,22 +249,26 @@
   font-size: 13px;
   line-height: 1.4;
   word-wrap: break-word;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .message.user {
   align-self: flex-end;
-  background: #0084ff;
+  background: var(--bg-message-user);
   color: #fff;
   border-bottom-right-radius: 4px;
 }
 
 .message.bot {
   align-self: flex-start;
-  background: #fff;
-  color: #333;
-  border: 1px solid #e0e0e0;
+  background: var(--bg-message-bot);
+  color: var(--color-text-bot);
+  border: 1px solid var(--border);
   border-bottom-left-radius: 4px;
 }
+
+/* ── Markdown ─────────────────────────────────────────────────────────────── */
 
 .markdown-content > :first-child {
   margin-top: 0;
@@ -223,14 +297,14 @@
 
 .markdown-content code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
-  background: #f3f4f6;
+  background: var(--bg-code-inline);
   border-radius: 4px;
   padding: 1px 4px;
 }
 
 .markdown-content pre {
-  background: #111827;
-  color: #f9fafb;
+  background: var(--bg-code-block);
+  color: var(--color-code-block);
   border-radius: 8px;
   padding: 10px;
   overflow-x: auto;
@@ -243,13 +317,15 @@
 }
 
 .markdown-content a {
-  color: #0056b3;
+  color: var(--color-link);
   text-decoration: underline;
 }
 
+/* ── Reasoning & tool calls ───────────────────────────────────────────────── */
+
 .reasoning-message {
   margin-bottom: 8px;
-  color: #5b6470;
+  color: var(--color-text-reasoning);
   font-size: 12px;
   white-space: pre-wrap;
 }
@@ -270,14 +346,16 @@
 }
 
 .tool-call-message {
-  border-left: 3px solid #0084ff;
-  background: #f1f7ff;
-  color: #2d4c70;
+  border-left: 3px solid var(--border-tool-call);
+  background: var(--bg-tool-call);
+  color: var(--color-text-tool-call);
   padding: 4px 8px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
   font-size: 12px;
   white-space: pre-wrap;
 }
+
+/* ── Streaming cursor ─────────────────────────────────────────────────────── */
 
 .streaming-cursor {
   display: inline-block;
@@ -285,22 +363,24 @@
   height: 1em;
   margin-left: 2px;
   vertical-align: text-bottom;
-  background: #333;
+  background: var(--color-cursor);
   animation: cursor-blink 0.8s step-end infinite;
 }
+
+/* ── Input area ───────────────────────────────────────────────────────────── */
 
 .message-input-container {
   display: flex;
   padding: 12px;
-  background: #fff;
+  background: var(--bg-input);
   flex-shrink: 0;
 }
 
 .agent-selection-row {
   display: flex;
   padding: 8px 12px;
-  background: #fff;
-  border-top: 1px solid #e0e0e0;
+  background: var(--bg-input);
+  border-top: 1px solid var(--border);
 }
 
 .agent-selection {
@@ -312,10 +392,10 @@
 .agent-selection-trigger {
   width: 100%;
   padding: 8px 12px;
-  border: 1px solid #ddd;
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: #fff;
-  color: #333;
+  background: var(--bg-input);
+  color: var(--color-text);
   text-align: left;
   font-size: 13px;
   cursor: pointer;
@@ -326,8 +406,8 @@
   bottom: calc(100% + 6px);
   left: 0;
   width: 100%;
-  background: #fff;
-  border: 1px solid #ddd;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
   border-radius: 8px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15);
   z-index: 20;
@@ -338,15 +418,15 @@
 .agent-selection-option {
   padding: 8px 12px;
   border: none;
-  background: #fff;
+  background: var(--bg-input);
   text-align: left;
   font-size: 13px;
-  color: #333;
+  color: var(--color-text);
   cursor: pointer;
 }
 
 .agent-selection-option:hover {
-  background: #f3f4f6;
+  background: var(--bg-code-inline);
 }
 
 .message-input-row {
@@ -359,7 +439,7 @@
 .message-input-row textarea {
   flex: 1;
   padding: 10px 14px;
-  border: 1px solid #ddd;
+  border: 1px solid var(--border);
   border-radius: 16px;
   font-size: 13px;
   font-family: inherit;
@@ -367,18 +447,38 @@
   width: 100%;
   resize: none;
   overflow-y: auto;
-  max-height: 130px; /* ~6 lines before scroll */
+  max-height: 130px;
   line-height: 1.4;
   box-sizing: border-box;
+  background: var(--bg-input);
+  color: var(--color-text);
 }
 
 .message-input-row textarea:focus {
-  border-color: #0084ff;
+  border-color: var(--accent);
+}
+
+.message-input-row textarea:disabled {
+  background: var(--bg-app);
+  color: var(--color-text-muted);
+  cursor: not-allowed;
+}
+
+.message-input-row textarea[readonly] {
+  background: var(--bg-input);
+  color: var(--color-text);
+  font-style: italic;
+  cursor: default;
+}
+
+.message-input-row textarea {
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .message-input-row button {
   padding: 10px 18px;
-  background: #0084ff;
+  background: var(--accent);
   color: #fff;
   border: none;
   border-radius: 20px;
@@ -388,7 +488,7 @@
 }
 
 .message-input-row button:hover {
-  background: #0073e6;
+  background: var(--accent-hover);
 }
 
 .message-input-row button:disabled {
@@ -396,7 +496,8 @@
   cursor: default;
 }
 
-/* Stop button — replaces Send while a stream is in-flight */
+/* ── Stop / mic / clear / review buttons ──────────────────────────────────── */
+
 .stop-btn {
   padding: 10px 18px;
   background: #e74c3c;
@@ -422,9 +523,9 @@
 
 .mic-btn {
   padding: 10px 14px;
-  background: #f0f0f0;
-  color: #333;
-  border: 1px solid #ddd;
+  background: var(--bg-mic-btn);
+  color: var(--color-text);
+  border: 1px solid var(--border);
   border-radius: 20px;
   font-size: 15px;
   cursor: pointer;
@@ -433,7 +534,7 @@
 }
 
 .mic-btn:hover:not(:disabled) {
-  background: #e0e0e0;
+  background: var(--bg-code-inline);
 }
 
 .mic-btn.recording {
@@ -457,8 +558,8 @@
 .clear-input-btn {
   padding: 6px 10px;
   background: transparent;
-  color: #999;
-  border: 1px solid #ddd;
+  color: var(--color-text-muted);
+  border: 1px solid var(--border);
   border-radius: 50%;
   font-size: 12px;
   line-height: 1;
@@ -468,32 +569,33 @@
 }
 
 .clear-input-btn:hover {
-  background: #f0f0f0;
-  color: #555;
+  background: var(--bg-mic-btn);
+  color: var(--color-text);
 }
 
 .review-toggle-btn {
   padding: 10px 14px;
-  background: #f0f0f0;
-  color: #333;
-  border: 1px solid #ddd;
+  background: var(--bg-review-btn);
+  color: var(--color-text);
+  border: 1px solid var(--border);
   border-radius: 20px;
   font-size: 15px;
   cursor: pointer;
   flex-shrink: 0;
   transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
-  title: '';
 }
 
 .review-toggle-btn:hover:not(:disabled) {
-  background: #e0e0e0;
+  background: var(--bg-code-inline);
 }
 
 .review-toggle-btn.active {
-  background: #eaf4ff;
-  border-color: #0084ff;
+  background: var(--bg-review-btn-active);
+  border-color: var(--border-review-active);
   box-shadow: 0 0 0 2px rgba(0, 132, 255, 0.2);
 }
+
+/* ── Typing indicator ─────────────────────────────────────────────────────── */
 
 .typing-indicator {
   display: flex;
@@ -529,22 +631,9 @@
   50% { opacity: 0; }
 }
 
-.message-input-row textarea:disabled {
-  background: #f5f5f5;
-  color: #999;
-  cursor: not-allowed;
-}
-
-.message-input-row textarea[readonly] {
-  background: #fff;
-  color: #333;
-  font-style: italic;
-  cursor: default;
-}
-
 .typing-indicator .progress-text {
   font-size: 12px;
-  color: #666;
+  color: var(--color-text-muted);
   font-style: italic;
   white-space: nowrap;
   overflow: hidden;
@@ -553,7 +642,8 @@
   animation: none;
 }
 
-/* Health status dot */
+/* ── Health dot ───────────────────────────────────────────────────────────── */
+
 .health-dot {
   display: inline-block;
   width: 10px;
@@ -563,9 +653,28 @@
   transition: background-color 0.3s ease;
 }
 
-.health-dot--ok      { background: #2ecc71; box-shadow: 0 0 4px rgba(46, 204, 113, 0.6); }
-.health-dot--error   { background: #e74c3c; box-shadow: 0 0 4px rgba(231, 76, 60, 0.6); }
+.health-dot--ok       { background: #2ecc71; box-shadow: 0 0 4px rgba(46, 204, 113, 0.6); }
+.health-dot--error    { background: #e74c3c; box-shadow: 0 0 4px rgba(231, 76, 60, 0.6); }
 .health-dot--checking { background: #f39c12; }
+
+/* ── Header action buttons ────────────────────────────────────────────────── */
+
+.theme-toggle-btn {
+  padding: 4px 8px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  background: transparent;
+  color: #fff;
+  font-size: 14px;
+  cursor: pointer;
+  opacity: 0.8;
+  transition: opacity 0.15s ease;
+}
+
+.theme-toggle-btn:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.1);
+}
 
 .clear-chat-btn {
   padding: 4px 12px;
@@ -611,39 +720,41 @@
   cursor: default;
 }
 
-/* Error segment — visually distinct from normal bot text */
+/* ── Error segment ────────────────────────────────────────────────────────── */
+
 .message-error {
   display: flex;
   align-items: flex-start;
   gap: 6px;
   padding: 6px 10px;
   margin: 4px 0;
-  background: #fff5f5;
-  border: 1px solid #f5c6cb;
-  border-left: 3px solid #e74c3c;
+  background: var(--bg-error-segment);
+  border: 1px solid var(--border-error);
+  border-left: 3px solid var(--border-error-left);
   border-radius: 6px;
-  color: #922b21;
+  color: var(--color-text-error);
   font-size: 12px;
   line-height: 1.4;
 }
 
-/* Copy-to-clipboard button — appears below completed bot messages */
+/* ── Copy button ──────────────────────────────────────────────────────────── */
+
 .copy-btn {
   display: block;
   margin-top: 6px;
   padding: 2px 8px;
   background: transparent;
-  border: 1px solid #d0d0d0;
+  border: 1px solid var(--border);
   border-radius: 6px;
   font-size: 12px;
-  color: #888;
+  color: var(--color-text-muted);
   cursor: pointer;
   transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
   user-select: none;
 }
 
 .copy-btn:hover {
-  color: #333;
+  color: var(--color-text);
   border-color: #aaa;
-  background: #f5f5f5;
+  background: var(--bg-mic-btn);
 }

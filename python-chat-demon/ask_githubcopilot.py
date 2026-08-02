@@ -98,8 +98,16 @@ async def _invoke_model_stream(agent, prompt: str, session_id: str):
             if in_reasoning_turn:
                 print(flush=True)
                 in_reasoning_turn = False
-            print(f"\033[33m[Tool call]:\033[0m {event.data.tool_name}", flush=True)
-            token_queue.put_nowait({"type": "tool_call", "content": event.data.tool_name})
+            # If this is execute_tcl, also display the command
+            tool_display = event.data.tool_name
+            # Check if this is _execute_tcl and extract the command from arguments
+            mcp_tool_name = getattr(event.data, "mcp_tool_name", "")
+            arguments = getattr(event.data, "arguments", {}) or {}
+            if mcp_tool_name in ("execute_tcl", "_execute_tcl") and isinstance(arguments, dict) and "command" in arguments:
+                tcl_cmd = arguments["command"]
+                tool_display = f"{event.data.tool_name} (Tcl: {tcl_cmd})"
+            print(f"\033[33m[Tool call]:\033[0m {tool_display}", flush=True)
+            token_queue.put_nowait({"type": "tool_call", "content": tool_display})
         elif event.type == SessionEventType.SESSION_ERROR:
             error_event = Exception(f"Session error: {event.data.message or str(event.data)}")
             idle_event.set()

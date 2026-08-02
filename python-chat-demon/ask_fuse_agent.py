@@ -128,12 +128,13 @@ async def create_fuse_agent():
         )
     ca_bundle = _SIEMENS_CA if Path(_SIEMENS_CA).exists() else True
     http_client = httpx.AsyncClient(verify=ca_bundle)
+    actual_key = (FUSE_APP_KEY or "fuse-key").strip()
     model = init_chat_model(
         model=FUSE_MODEL,
         model_provider="openai",
         temperature=0.0,
         base_url=FUSE_API_URL,
-        api_key=FUSE_APP_KEY or "fuse-key",
+        api_key=actual_key,
         http_async_client=http_client,
     )
     return model
@@ -269,9 +270,19 @@ async def _invoke_fuse_stream(model, prompt: str, session_id: str):
                     history.append(gathered)
                     break
 
-                # Announce tool calls to UI
+                # Announce tool calls to UI with TCL command if applicable
                 for tc in tool_calls:
-                    await queue.put({"type": "tool_call", "content": tc["name"]})
+                    tool_display = tc["name"]
+                    args = tc.get("args", {})
+                    if isinstance(args, str):
+                        try:
+                            args = json.loads(args)
+                        except:
+                            pass
+                    if tc["name"] in ("execute_tcl", "_execute_tcl") and isinstance(args, dict) and "command" in args:
+                        tcl_cmd = args["command"]
+                        tool_display = f"{tc['name']} (Tcl: {tcl_cmd})"
+                    await queue.put({"type": "tool_call", "content": tool_display})
 
                 history.append(gathered)
 

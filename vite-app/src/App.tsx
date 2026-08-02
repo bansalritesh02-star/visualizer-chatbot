@@ -55,12 +55,35 @@ function appendSegment(message: AssistantMessage, segment: MessageSegment): Assi
   return { ...message, segments: [...message.segments, segment] }
 }
 
+// Qt WebEngine intercepts Ctrl+C before the browser clipboard API fires.
+// This handler runs first in the capture phase and uses execCommand('copy')
+// which Qt WebEngine honours for selected text.
+function useQtCopyFix() {
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'c' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+        const selection = window.getSelection()
+        if (selection && selection.toString().length > 0) {
+          // execCommand is synchronous and works in Qt WebEngine contexts where
+          // the async Clipboard API is blocked or unavailable.
+          document.execCommand('copy')
+          e.stopPropagation()
+        }
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown, true)
+    return () => document.removeEventListener('keydown', handleKeyDown, true)
+  }, [])
+}
+
 function App() {
+  useQtCopyFix()
   const [messages, setMessages] = useState<Message[]>([
     createAssistantMessage({ segments: [createTextSegment('Hello! I am the Visualizer assistant. How can I help you today?')] }),
   ])
   const [selectedAgent, setSelectedAgent] = useState<AgentOption>('github copilot')
   const [streamMode, setStreamMode] = useState(true)
+  const [theme, setTheme] = useState<'light' | 'dark'>('light')
   // Single session ID shared by both SSE and WebSocket hooks so the server
   // sees the same session regardless of which transport is active.
   const sessionIdRef = useRef(generateSessionId())
@@ -148,7 +171,7 @@ function App() {
   const isWaiting = streamMode ? streamWaiting : socketWaiting
 
   return (
-    <div className="chat-container">
+    <div className="chat-container" data-theme={theme}>
       <ChatHeader
         connectionState={connectionState}
         onClearChat={handleClearChat}
@@ -157,6 +180,8 @@ function App() {
         onSelectAgent={setSelectedAgent}
         isWaiting={isWaiting}
         healthStatus={healthStatus}
+        theme={theme}
+        onToggleTheme={() => setTheme(t => t === 'light' ? 'dark' : 'light')}
       />
       <MessageList messages={messages} isWaiting={isWaiting} progressText={progressText} />
       <MessageComposer onSend={handleSend} disabled={isWaiting} onStop={streamMode ? handleStop : undefined} isStopping={streamWaiting} />

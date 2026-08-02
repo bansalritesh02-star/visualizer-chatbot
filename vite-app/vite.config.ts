@@ -31,13 +31,8 @@ export default defineConfig({
     target: 'chrome87',
   },
   optimizeDeps: {
-    esbuildOptions: {
-      target: 'chrome87',
-    },
     rolldownOptions: {
-      output: {
-        format: 'es',
-      },
+      target: 'chrome87',
     },
   },
 })

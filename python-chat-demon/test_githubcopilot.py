@@ -8,6 +8,7 @@ from copilot.session_events import SessionEventType
 from pydantic import BaseModel, Field
 
 from config import MCP_SSE_URL
+
 class GetWeatherParams(BaseModel):
     city: str = Field(description="The name of the city to get weather for")
 

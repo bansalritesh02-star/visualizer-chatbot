@@ -251,7 +251,12 @@ async def _invoke_model_stream(client, prompt: str, session_id: str):
 
                 # Announce each tool call to the UI
                 for block in tool_use_blocks:
-                    await queue.put({"type": "tool_call", "content": block.name})
+                    # If this is execute_tcl, also display the command
+                    tool_display = block.name
+                    if block.name in ("execute_tcl", "_execute_tcl") and "command" in block.input:
+                        tcl_cmd = block.input["command"]
+                        tool_display = f"{block.name} (Tcl: {tcl_cmd})"
+                    await queue.put({"type": "tool_call", "content": tool_display})
 
                 # Append assistant turn (with tool_use blocks)
                 history.append({"role": "assistant", "content": final.content})
