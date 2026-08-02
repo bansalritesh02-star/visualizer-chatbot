@@ -27,12 +27,16 @@ export default defineConfig({
       interval: 1000,
     },
   },
-  esbuild: {
+  // Vite 8 uses Oxc/Rolldown; set target via build + optimizeDeps.transform
+  // instead of the deprecated top-level `esbuild` option.
+  build: {
     target: 'chrome87',
   },
   optimizeDeps: {
     rolldownOptions: {
+      transform: {
       target: 'chrome87',
+      },
     },
   },
 })

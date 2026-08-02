@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
-export const agentOptions = ['github copilot', 'DVT LLMs', 'claude agent', 'fuse ai'] as const
+export const agentOptions = ['github copilot', 'DVT LLMs', 'claude agent', 'claude sdk agent', 'fuse ai'] as const
 export type AgentOption = (typeof agentOptions)[number]
 
 type AgentSelectionProps = {

@@ -11,6 +11,12 @@ from fastapi.responses import StreamingResponse
 from ask_agent import create_my_agent, invoke_model_stream, invoke_model_websocket, cancel_stream as cancel_agent_stream
 from ask_githubcopilot import create_gh_agent, invoke_gh_model_stream, invoke_gh_model_websocket, cancel_gh_stream
 from ask_claude_agent import create_claude_agent, invoke_claude_model_stream, invoke_claude_model_websocket, cancel_claude_stream
+from ask_claude_sdk_agent import (
+    create_claude_sdk_agent,
+    invoke_claude_sdk_model_stream,
+    invoke_claude_sdk_model_websocket,
+    cancel_claude_sdk_stream,
+)
 from ask_fuse_agent import create_fuse_agent, invoke_fuse_model_stream, invoke_fuse_model_websocket, cancel_fuse_stream
 
 app = FastAPI()
@@ -56,6 +62,8 @@ async def get_agent(lm_type: str, session_id: str) -> Any:
                 agent = await create_my_agent()
             elif lm_type == "claude agent":
                 agent = await create_claude_agent()
+            elif lm_type == "claude sdk agent":
+                agent = await create_claude_sdk_agent()
             elif lm_type == "fuse ai":
                 agent = await create_fuse_agent()
             else:
@@ -82,6 +90,12 @@ async def sse_token_stream(request: Request, agent, user_message: str, lm_type: 
                 yield f"data: {json.dumps(event)}\n\n"
         elif lm_type == "claude agent":
             async for event in invoke_claude_model_stream(agent, user_message, session_id):
+                if await request.is_disconnected():
+                    print(f"Client disconnected - stopping stream for message: {user_message}")
+                    break
+                yield f"data: {json.dumps(event)}\n\n"
+        elif lm_type == "claude sdk agent":
+            async for event in invoke_claude_sdk_model_stream(agent, user_message, session_id):
                 if await request.is_disconnected():
                     print(f"Client disconnected - stopping stream for message: {user_message}")
                     break
@@ -127,6 +141,14 @@ async def interrupt(session_id: str, request: Request):
         cancel_agent_stream(session_id)
     elif lm_type == "claude agent":
         cancel_claude_stream(session_id)
+    elif lm_type == "claude sdk agent":
+        agent = agents.get(("claude sdk agent", session_id))
+        cancel_claude_sdk_stream(session_id)
+        if agent is not None:
+            try:
+                await agent.interrupt()
+            except Exception as e:
+                print(f"[claude-sdk] interrupt() failed: {e}", flush=True)
     elif lm_type == "fuse ai":
         cancel_fuse_stream(session_id)
     elif lm_type == "github copilot":
