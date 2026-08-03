@@ -32,9 +32,13 @@ fi
 
 #EDIT these  settings
 #Start
-VISUALIZER_PATH="/bata/rbansal/2026.x_vis_agentic"  # Base path for visualizer
-#VISUALIZER_PATH="/bata/asingh/2026x_visualizer_agentic_07_15_2026"  # Base path for visualizer
-VISUALIZER_CHAT_APP_PATH="/home/rbansal/visualizer-chatbot"
+if [ -z "$MTI_HOME" ]; then
+    echo "❌ MTI_HOME is not set. Please export MTI_HOME before running this script."
+    exit 1
+fi
+VISUALIZER_PATH="$(dirname "$MTI_HOME")"  # Base path for visualizer (derived from MTI_HOME)
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+VISUALIZER_CHAT_APP_PATH="$(dirname "$SCRIPT_DIR")"  # Parent folder of this script's directory
 ARTERIS_DEMO_PATH="/bata/rbansal/ks3_debug/Arteries_debug_demo_Daily_use"
 #TEST="cd /bata/rbansal/ks3_debug/Arteries_debug_demo_Daily_use ; rm -rf .qsim/ ~/.qsim/ ; qsim design.bin faults_dir/wavefiles/qwave.db -do chatbot.do"
 TEST="cd /bata/rbansal/ks3_debug/Arteries_debug_demo_Daily_use ; rm -rf ~/.qsim .qsim; qsim +designfile+design.bin +fusadebugdb=faults_dir/arteris.fdb::questa_session -do chatbot.do"
