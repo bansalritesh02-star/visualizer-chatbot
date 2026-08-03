@@ -34,10 +34,9 @@ This will:
 
 ## Running
 
-Before running, edit the path variables (`VISUALIZER_PATH`, etc.) at the top of
-`agentic_scripts/open_terminals.sh` to match your environment. Then start all
-services (Visualizer/QSIM, MCP server, chat daemon, Vite app) in separate
-terminal tabs:
+Before running, make sure `MTI_HOME` is set in your environment to match your
+setup. Then start all services (Visualizer/QSIM, MCP server, chat daemon,
+Vite app) in separate terminal tabs:
 
 ```bash
 ./agentic_scripts/open_terminals.sh
