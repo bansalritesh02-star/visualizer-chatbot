@@ -3,7 +3,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-
+#frontend still uses the vite-app folder.
 def setup_frontend(app: FastAPI):
     """Configure FastAPI app to serve Vite frontend and static assets."""
     
