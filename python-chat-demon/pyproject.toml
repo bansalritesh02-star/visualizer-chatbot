@@ -37,9 +37,12 @@ py-modules = [
 "ask_claude_agent",
 "ask_claude_sdk_agent",
 "ask_fuse_agent",
+"frontend",
+"bundle",
 "tools"
 ]
 
 [project.scripts]
 start = "main:run"
 start-sse = "main_sse:start_sse"
+start-bundle = "bundle:start_sse_bundle"

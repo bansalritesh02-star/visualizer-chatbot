@@ -9,10 +9,27 @@ type MessageComposerProps = {
   isStopping?: boolean
 }
 
+interface SpeechRecognitionEvent extends Event {
+  resultIndex: number
+  results: SpeechRecognitionResultList
+}
+
+interface SpeechRecognition extends EventTarget {
+  continuous: boolean
+  interimResults: boolean
+  lang: string
+  onresult: ((event: SpeechRecognitionEvent) => void) | null
+  onerror: (() => void) | null
+  onend: (() => void) | null
+  start: () => void
+  stop: () => void
+  abort: () => void
+}
+
 declare global {
   interface Window {
-    SpeechRecognition: typeof SpeechRecognition
-    webkitSpeechRecognition: typeof SpeechRecognition
+    SpeechRecognition: { new (): SpeechRecognition }
+    webkitSpeechRecognition: { new (): SpeechRecognition }
   }
 }
 
@@ -46,7 +63,7 @@ export function MessageComposer({ onSend, disabled = false, onStop, isStopping =
     recognition.interimResults = true
     recognition.lang = 'en-US'
 
-    recognition.onresult = (event) => {
+    recognition.onresult = (event: SpeechRecognitionEvent) => {
       let interim = ''
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const segment = event.results[i][0]?.transcript ?? ''

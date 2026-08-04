@@ -82,7 +82,7 @@ function App() {
     createAssistantMessage({ segments: [createTextSegment('Hello! I am the Visualizer assistant. How can I help you today?')] }),
   ])
   const [selectedAgent, setSelectedAgent] = useState<AgentOption>('github copilot')
-  const [streamMode, setStreamMode] = useState(true)
+  const [streamMode] = useState(true)
   const [theme, setTheme] = useState<'light' | 'dark'>('light')
   // Single session ID shared by both SSE and WebSocket hooks so the server
   // sees the same session regardless of which transport is active.
