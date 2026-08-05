@@ -1,9 +1,11 @@
 import os
 import asyncio
 import json
+import argparse
 import httpx
 from collections import OrderedDict
 from pathlib import Path
+from urllib.parse import urlsplit
 from fastapi import WebSocket
 from langchain.chat_models import init_chat_model
 from langchain_core.messages import SystemMessage, HumanMessage, AIMessage, ToolMessage
@@ -16,11 +18,72 @@ load_dotenv(dotenv_path=Path(__file__).parent / ".env")
 FUSE_API_URL = os.getenv("FUSE_API_URL", "")
 FUSE_APP_KEY = os.getenv("FUSE_APP_KEY", "")
 FUSE_MODEL   = os.getenv("FUSE_MODEL", "Qwen/Qwen3.5-35B")
+FUSE_CLIENT_ID = os.getenv("FUSE_CLIENT_ID", "")
+FUSE_CLIENT_SECRET = os.getenv("FUSE_CLIENT_SECRET", "")
+FUSE_PAT_FILE = Path(os.getenv("FUSE_PAT_FILE", Path(__file__).parent / ".fuse_pat.json"))
 
 MCP_URL = "http://localhost:8080/sse/"
 
 _SIEMENS_CA = "/etc/pki/tls/certs/ca-bundle.crt"
 _SKILLS_DIR = (Path.cwd().parent / "skills").resolve()
+
+
+def _fuse_token_endpoint() -> str:
+    configured_url = os.getenv("FUSE_AUTH_TOKEN_URL", "")
+    if configured_url:
+        return configured_url
+    parts = urlsplit(FUSE_API_URL)
+    if not parts.scheme or not parts.netloc:
+        raise RuntimeError("Set FUSE_AUTH_TOKEN_URL or a valid FUSE_API_URL before creating a PAT.")
+    return f"{parts.scheme}://{parts.netloc}/auth/api/signin/v1/token"
+
+
+def _load_personal_access_token() -> str:
+    try:
+        payload = json.loads(FUSE_PAT_FILE.read_text(encoding="utf-8"))
+        token = payload.get("access_token", "").strip()
+        if token:
+            return token
+    except FileNotFoundError:
+        pass
+    except (OSError, json.JSONDecodeError) as error:
+        print(f"[fuse] Cannot load PAT from '{FUSE_PAT_FILE}': {error}", flush=True)
+    return ""
+
+
+async def create_personal_access_token(lifetime_days: int) -> dict:
+    """Exchange the configured access token for a Fuse personal access token."""
+    if not 1 <= lifetime_days <= 180:
+        raise ValueError("PAT lifetime must be between 1 and 180 days.")
+    if not FUSE_APP_KEY or not FUSE_CLIENT_ID or not FUSE_CLIENT_SECRET:
+        raise RuntimeError(
+            "Creating a PAT requires FUSE_APP_KEY (current access token), "
+            "FUSE_CLIENT_ID, and FUSE_CLIENT_SECRET (registered app key)."
+        )
+
+    async with httpx.AsyncClient() as client:
+        response = await client.post(
+            _fuse_token_endpoint(),
+            data={
+                "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+                "client_id": FUSE_CLIENT_ID,
+                "client_secret": FUSE_CLIENT_SECRET,
+                "subject_token": FUSE_APP_KEY.strip(),
+                "subject_token_type": "urn:ietf:params:oauth:token-type:access_token",
+                "requested_token_type": "urn:ietf:params:oauth:token-type:access_token",
+                "scope": os.getenv("FUSE_SCOPE", "all"),
+                "expires_in": str(lifetime_days * 86400),
+            },
+        )
+    response.raise_for_status()
+    token_response = response.json()
+    if not token_response.get("access_token"):
+        raise RuntimeError("Fuse token exchange succeeded without returning an access_token.")
+
+    FUSE_PAT_FILE.parent.mkdir(parents=True, exist_ok=True)
+    FUSE_PAT_FILE.write_text(json.dumps(token_response, indent=2) + "\n", encoding="utf-8")
+    FUSE_PAT_FILE.chmod(0o600)
+    return token_response
 
 
 def _load_skills(skills_dir: Path) -> str:
@@ -128,7 +191,15 @@ async def create_fuse_agent():
         )
     ca_bundle = _SIEMENS_CA if Path(_SIEMENS_CA).exists() else True
     http_client = httpx.AsyncClient(verify=ca_bundle)
-    actual_key = (FUSE_APP_KEY or "fuse-key").strip()
+    personal_access_token = _load_personal_access_token()
+    actual_key = personal_access_token or FUSE_APP_KEY.strip()
+    if not actual_key:
+        raise RuntimeError(
+            "No Fuse access token found. Set FUSE_APP_KEY or create a PAT with "
+            "'python ask_fuse_agent.py --create-pat'."
+        )
+    credential_source = f"stored PAT ({FUSE_PAT_FILE})" if personal_access_token else "FUSE_APP_KEY"
+    print(f"[fuse] Using {credential_source}.", flush=True)
     model = init_chat_model(
         model=FUSE_MODEL,
         model_provider="openai",
@@ -378,4 +449,24 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    parser = argparse.ArgumentParser(description="FuSe AI chat agent")
+    parser.add_argument(
+        "--create-pat",
+        action="store_true",
+        help="exchange FUSE_APP_KEY for a stored personal access token",
+    )
+    parser.add_argument(
+        "--pat-lifetime-days",
+        type=int,
+        default=int(os.getenv("FUSE_PAT_LIFETIME_DAYS", "90")),
+        help="PAT lifetime in days (1-180; default: 90)",
+    )
+    args = parser.parse_args()
+    if args.create_pat:
+        token_response = asyncio.run(create_personal_access_token(args.pat_lifetime_days))
+        print(
+            f"Stored Fuse PAT in {FUSE_PAT_FILE} "
+            f"(expires in {token_response.get('expires_in', 'unknown')} seconds)."
+        )
+    else:
+        asyncio.run(main())
