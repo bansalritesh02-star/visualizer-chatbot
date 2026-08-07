@@ -13,6 +13,8 @@ from dotenv import load_dotenv
 from mcp.client.sse import sse_client
 from mcp import ClientSession
 
+from config import load_mcp_servers
+
 load_dotenv(dotenv_path=Path(__file__).parent / ".env")
 
 FUSE_API_URL = os.getenv("FUSE_API_URL", "")
@@ -22,7 +24,8 @@ FUSE_CLIENT_ID = os.getenv("FUSE_CLIENT_ID", "")
 FUSE_CLIENT_SECRET = os.getenv("FUSE_CLIENT_SECRET", "")
 FUSE_PAT_FILE = Path(os.getenv("FUSE_PAT_FILE", Path(__file__).parent / ".fuse_pat.json"))
 
-MCP_URL = "http://localhost:8080/sse/"
+MCP_SERVERS = load_mcp_servers()
+MCP_URL = MCP_SERVERS["questa-visualizer-service"]["url"]
 
 _SIEMENS_CA = "/etc/pki/tls/certs/ca-bundle.crt"
 _SKILLS_DIR = (Path.cwd().parent / "skills").resolve()

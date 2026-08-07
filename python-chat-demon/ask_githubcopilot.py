@@ -10,16 +10,10 @@ from copilot.session_events import (
     AssistantMessageData,
 )
 
-from config import MCP_SSE_URL
+from config import load_mcp_servers
 #get skills directory. This is in the parent directory of the current working directory, named "skills".
 skills_dir = (Path.cwd().parent / "skills").resolve()
-mcpServers = {
-    "questa-visualizer-service": {
-        "url": MCP_SSE_URL,
-        "type": "sse",
-        "tools":["*"]
-    }
-}
+mcpServers = load_mcp_servers(include_tools=True)
 
 async def create_gh_agent():
     client = CopilotClient()

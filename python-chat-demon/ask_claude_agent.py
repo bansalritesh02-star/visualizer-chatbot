@@ -9,12 +9,12 @@ from pathlib import Path
 from mcp.client.sse import sse_client
 from mcp import ClientSession
 
-from config import DEFAULT_CLAUDE_MODEL, MCP_SSE_URL
+from config import DEFAULT_CLAUDE_MODEL, load_mcp_url
 
 load_dotenv(dotenv_path=Path(__file__).parent / ".env")
 
 MODEL = os.getenv("CLAUDE_MODEL", DEFAULT_CLAUDE_MODEL)
-MCP_URL = MCP_SSE_URL
+MCP_URL = load_mcp_url()
 
 _SKILLS_DIR = (Path(__file__).resolve().parent.parent / "skills").resolve()
 
@@ -29,6 +29,7 @@ _mcp_session: ClientSession | None = None
 _mcp_ctx_stack: tuple | None = None  # (sse_ctx, session_ctx) kept alive
 _mcp_tools: list[dict] = []          # cached once after connect; never rebuilt unless we reconnect
 _mcp_reconnect_lock = asyncio.Lock()  # prevents concurrent reconnect storms
+_mcp_disabled = False
 
 # Per-session cancel events — set by cancel_claude_stream() to interrupt an
 # in-flight _invoke_model_stream() call gracefully.
@@ -249,6 +250,11 @@ async def create_claude_agent():
     return anthropic.AsyncAnthropic(**kwargs)
 
 
+def _local_tools() -> list[dict]:
+    """Tools that remain available when MCP is down."""
+    return [READ_SKILL_TOOL]
+
+
 async def _connect_mcp() -> tuple[list[dict], ClientSession]:
     """Open a fresh SSE connection, initialise the MCP session, and cache both.
 
@@ -282,31 +288,36 @@ async def _connect_mcp() -> tuple[list[dict], ClientSession]:
     return _mcp_tools, session
 
 
-async def _get_mcp_session() -> tuple[list[dict], ClientSession]:
-    """Return the cached tool list and MCP session — no network call on hot path.
+async def _get_mcp_session() -> tuple[list[dict], ClientSession | None]:
+    """Return MCP tools when available, otherwise fall back to local tools."""
+    global _mcp_disabled
 
-    _mcp_tools was populated once by _connect_mcp() and is reused for every
-    request.  When _run_tool() detects a broken session it clears _mcp_session;
-    the next call here will reconnect and refresh _mcp_tools as a side-effect.
-    Serialised through _mcp_reconnect_lock so only one coroutine reconnects at a time.
-    """
-    if _mcp_session is not None:
-        return _mcp_tools, _mcp_session
-    async with _mcp_reconnect_lock:
-        # Re-check after acquiring the lock — another coroutine may have reconnected.
+    if _mcp_disabled:
+        return _local_tools(), None
+
+    try:
         if _mcp_session is not None:
             return _mcp_tools, _mcp_session
-        return await _connect_mcp()
+        async with _mcp_reconnect_lock:
+            if _mcp_session is not None:
+                return _mcp_tools, _mcp_session
+            return await _connect_mcp()
+    except Exception as exc:
+        print(f"[claude] MCP unavailable, using local tools only: {exc}", flush=True)
+        _mcp_disabled = True
+        return _local_tools(), None
 
 
-async def _run_tool(session: ClientSession, tool_name: str, tool_input: dict) -> str:
-    """Dispatch local tools or MCP tools (with one reconnect retry)."""
-    global _mcp_session
+async def _run_tool(session: ClientSession | None, tool_name: str, tool_input: dict) -> str:
+    """Dispatch local tools or MCP tools."""
 
     if tool_name == "read_skill":
         skill_name = str(tool_input.get("skill_name", "")).strip()
         include_references = bool(tool_input.get("include_references", False))
         return _read_skill(skill_name, include_references=include_references)
+
+    if session is None:
+        return "Claude-agent: MCP unavailable: tool execution is disabled."
 
     async def _call(s: ClientSession) -> str:
         result = await s.call_tool(tool_name, tool_input)
@@ -318,17 +329,7 @@ async def _run_tool(session: ClientSession, tool_name: str, tool_input: dict) ->
                 parts.append(str(c))
         return "\n".join(parts) if parts else "(no output)"
 
-    try:
-        return await _call(session)
-    except Exception as first_err:
-        # Session is broken — mark it dead and reconnect once before giving up.
-        print(f"[claude] MCP tool '{tool_name}' failed ({first_err}); reconnecting …")
-        _mcp_session = None
-        try:
-            _, new_session = await _get_mcp_session()
-            return await _call(new_session)
-        except Exception as retry_err:
-            raise RuntimeError(f"MCP tool '{tool_name}' failed after reconnect: {retry_err}") from retry_err
+    return await _call(session)
 
 
 def _tool_display_name(name: str, tool_input: dict) -> str:

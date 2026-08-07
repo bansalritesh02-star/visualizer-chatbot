@@ -1,22 +1,25 @@
+import os
+import asyncio
+from typing import Literal
+from dotenv import load_dotenv
+from pathlib import Path
+
+from dataclasses import dataclass
+from collections import defaultdict
+
 from langchain.agents import create_agent
 from langchain.chat_models import init_chat_model
 from langchain_core.messages import SystemMessage, HumanMessage
 from langgraph.checkpoint.memory import InMemorySaver
+from langchain_core.tools import tool
+from langchain_mcp_adapters.client import MultiServerMCPClient
 
 from deepagents.backends import FilesystemBackend
 from deepagents.middleware import SkillsMiddleware
 
-from dataclasses import dataclass
-from collections import defaultdict
-from typing import Literal
-from fastapi import Path, WebSocket
+from fastapi import WebSocket
 
-import asyncio
-
-from tools import create_tool_list
-from dotenv import load_dotenv
-from pathlib import Path
-import os
+from config import load_mcp_servers
 
 # Per-session cancel events.  Set by cancel_stream() to interrupt an
 # in-flight _invoke_model_stream() call gracefully.
@@ -167,6 +170,47 @@ model_gpt_oss = "gpt-oss:120b"
 @dataclass
 class Context:
     user_id: str
+
+
+MCP_CONFIG = load_mcp_servers()
+
+# ── MCP client singleton ──
+_mcp_client = None
+_mcp_agent = None
+
+def _unwrap_exception(exc: Exception) -> Exception:
+    """Return the first nested exception from ExceptionGroup-like wrappers."""
+    current: Exception = exc
+    while hasattr(current, "exceptions"):
+        exceptions = getattr(current, "exceptions")
+        if not exceptions:
+            break
+        first = exceptions[0]
+        if not isinstance(first, Exception):
+            break
+        current = first
+    return current
+
+async def create_tool_list ()-> list:
+    """Create a list of tools for the agent."""
+    #local tools.
+    #local_tools = [addition, subtraction, multiplication, division]
+
+    #mcp tools.
+    global _mcp_client
+    try:
+        if _mcp_client is None:
+            _mcp_client = MultiServerMCPClient(MCP_CONFIG)
+        mcp_tools = await _mcp_client.get_tools()
+        return mcp_tools or []
+    except Exception as exc:
+        root_exc = _unwrap_exception(exc)
+        print(
+            f"[MCP] unavailable, skipping MCP tools: {type(root_exc).__name__}: {root_exc}",
+            flush=True,
+        )
+        _mcp_client = None
+        return []
 
 async def create_my_agent():
     model = init_chat_model(

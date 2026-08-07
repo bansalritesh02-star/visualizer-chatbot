@@ -24,12 +24,11 @@ from claude_agent_sdk import (
 )
 from claude_agent_sdk.types import StreamEvent
 
-from config import DEFAULT_CLAUDE_MODEL, MCP_SSE_URL
+from config import DEFAULT_CLAUDE_MODEL, load_mcp_servers
 
 load_dotenv(dotenv_path=Path(__file__).parent / ".env")
 
 MODEL = os.getenv("CLAUDE_SDK_MODEL", os.getenv("CLAUDE_MODEL", DEFAULT_CLAUDE_MODEL))
-MCP_URL = MCP_SSE_URL
 
 # Existing Visualizer skills live at ../skills (sibling of this package).
 _SKILLS_DIR = (Path(__file__).resolve().parent.parent / "skills").resolve()
@@ -129,12 +128,7 @@ async def create_claude_sdk_agent() -> ClaudeSDKClient:
         setting_sources=[],
         skills="all",
         plugins=[{"type": "local", "path": str(plugin_root)}],
-        mcp_servers={
-            "questa-visualizer-service": {
-                "type": "sse",
-                "url": MCP_URL,
-            }
-        },
+        mcp_servers=load_mcp_servers(),
         strict_mcp_config=True,
         # Skill tool is auto-added when skills is set; Read lets the model pull
         # linked reference files from a skill on demand.
