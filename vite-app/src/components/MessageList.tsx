@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useLayoutEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { AssistantMessage, Message } from './chatTypes'
@@ -46,18 +46,29 @@ function CopyButton({ message }: { message: AssistantMessage }) {
 
 export function MessageList({ messages, isWaiting = false, progressText = '' }: MessageListProps) {
   const messageListRef = useRef<HTMLDivElement>(null)
+  const followLatestRef = useRef(true)
+  const scrollFrameRef = useRef<number | null>(null)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const list = messageListRef.current
-    if (!list) return
-    const id = setTimeout(() => {
-      list.scrollTo({ top: list.scrollHeight, behavior: 'smooth' })
-    }, 80)
-    return () => clearTimeout(id)
+    if (!list || !followLatestRef.current) return
+    if (scrollFrameRef.current !== null) {
+      cancelAnimationFrame(scrollFrameRef.current)
+    }
+    scrollFrameRef.current = requestAnimationFrame(() => {
+      list.scrollTop = list.scrollHeight
+      scrollFrameRef.current = null
+    })
   }, [messages, isWaiting])
 
+  const handleScroll = () => {
+    const list = messageListRef.current
+    if (!list) return
+    followLatestRef.current = list.scrollHeight - list.scrollTop - list.clientHeight < 32
+  }
+
   return (
-    <div ref={messageListRef} className="message-list">
+    <div ref={messageListRef} className="message-list" onScroll={handleScroll}>
       {messages.map((message) => {
         return (
           <div key={message.id} className={`message ${message.type === 'assistant' ? 'bot' : 'user'}`}>

@@ -55,6 +55,40 @@ function appendSegment(message: AssistantMessage, segment: MessageSegment): Assi
   return { ...message, segments: [...message.segments, segment] }
 }
 
+function applyStreamEvent(messages: Message[], event: StreamEvent): Message[] {
+  const messagesToUpdate = [...messages]
+  const lastMessage = messagesToUpdate[messagesToUpdate.length - 1]
+  const activeMessage =
+    lastMessage?.type === 'assistant' && lastMessage.isStreaming
+      ? lastMessage
+      : createAssistantMessage({ isStreaming: true })
+
+  if (event.type === 'done') {
+    if (lastMessage?.type === 'assistant' && lastMessage.isStreaming) {
+      messagesToUpdate[messagesToUpdate.length - 1] = { ...lastMessage, isStreaming: false }
+    }
+    return messagesToUpdate
+  }
+
+  if (event.type === 'error') {
+    const failedMessage = { ...appendSegment(activeMessage, createTextSegment(event.content)), isStreaming: false }
+    if (activeMessage === lastMessage) {
+      messagesToUpdate[messagesToUpdate.length - 1] = failedMessage
+    } else {
+      messagesToUpdate.push(failedMessage)
+    }
+    return messagesToUpdate
+  }
+
+  const updatedMessage = appendSegment(activeMessage, event)
+  if (activeMessage === lastMessage) {
+    messagesToUpdate[messagesToUpdate.length - 1] = updatedMessage
+  } else {
+    messagesToUpdate.push(updatedMessage)
+  }
+  return messagesToUpdate
+}
+
 // Qt WebEngine intercepts Ctrl+C before the browser clipboard API fires.
 // This handler runs first in the capture phase and uses execCommand('copy')
 // which Qt WebEngine honours for selected text.
@@ -87,6 +121,8 @@ function App() {
   // Single session ID shared by both SSE and WebSocket hooks so the server
   // sees the same session regardless of which transport is active.
   const sessionIdRef = useRef(generateSessionId())
+  const pendingStreamEventsRef = useRef<StreamEvent[]>([])
+  const streamFrameRef = useRef<number | null>(null)
 
   const { connectionState, isWaiting: socketWaiting, progressText, connect, disconnect, sendMessage: sendSocketMessage } = useChatSocket({
     onBotMessage: (text) => {
@@ -96,41 +132,28 @@ function App() {
     sessionId: sessionIdRef.current,
   })
 
+  const clearPendingStreamEvents = () => {
+    pendingStreamEventsRef.current = []
+    if (streamFrameRef.current !== null) {
+      cancelAnimationFrame(streamFrameRef.current)
+      streamFrameRef.current = null
+    }
+  }
+
+  const flushStreamEvents = () => {
+    streamFrameRef.current = null
+    const events = pendingStreamEventsRef.current
+    pendingStreamEventsRef.current = []
+    if (events.length > 0) {
+      setMessages((previousMessages) => events.reduce(applyStreamEvent, previousMessages))
+    }
+  }
+
   const handleStreamEvent = (event: StreamEvent) => {
-    setMessages((previousMessages) => {
-      const messagesToUpdate = [...previousMessages]
-      const lastMessage = messagesToUpdate[messagesToUpdate.length - 1]
-      const activeMessage =
-        lastMessage?.type === 'assistant' && lastMessage.isStreaming
-          ? lastMessage
-          : createAssistantMessage({ isStreaming: true })
-
-      if (event.type === 'done') {
-        if (lastMessage?.type === 'assistant' && lastMessage.isStreaming) {
-          messagesToUpdate[messagesToUpdate.length - 1] = { ...lastMessage, isStreaming: false }
-        }
-        return messagesToUpdate
-      }
-
-      if (event.type === 'error') {
-        const failedMessage = { ...appendSegment(activeMessage, createTextSegment(event.content)), isStreaming: false }
-        if (activeMessage === lastMessage) {
-          messagesToUpdate[messagesToUpdate.length - 1] = failedMessage
-        } else {
-          messagesToUpdate.push(failedMessage)
-        }
-        return messagesToUpdate
-      }
-
-      const updatedMessage = appendSegment(activeMessage, event)
-
-      if (activeMessage === lastMessage) {
-        messagesToUpdate[messagesToUpdate.length - 1] = updatedMessage
-      } else {
-        messagesToUpdate.push(updatedMessage)
-      }
-      return messagesToUpdate
-    })
+    pendingStreamEventsRef.current.push(event)
+    if (streamFrameRef.current === null) {
+      streamFrameRef.current = requestAnimationFrame(flushStreamEvents)
+    }
   }
 
   const { isWaiting: streamWaiting, sendMessage: sendStreamMessage, cancel: cancelStream } = useChatStream({
@@ -139,8 +162,13 @@ function App() {
     sessionId: sessionIdRef.current,
   })
 
+  useEffect(() => clearPendingStreamEvents, [])
+
   // Exposed to MessageComposer so the user can abort a hung or slow request.
-  const handleStop = () => cancelStream()
+  const handleStop = () => {
+    clearPendingStreamEvents()
+    cancelStream()
+  }
 
   useEffect(() => {
     if (streamMode) {
@@ -151,7 +179,7 @@ function App() {
   }, [connect, disconnect, streamMode])
 
   const handleClearChat = () => {
-    cancelStream()
+    handleStop()
     setMessages([createAssistantMessage({ segments: [createTextSegment('Hello! I am the Visualizer assistant. How can I help you today?')] })])
   }
 
