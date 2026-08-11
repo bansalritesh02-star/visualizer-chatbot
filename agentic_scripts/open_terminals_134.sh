@@ -34,7 +34,7 @@ fi
 VISUALIZER_PATH="/bata/asingh/2026x_visualizer_agentic_07_15_2026"  # Base path for visualizer
 #VISUALIZER_PATH="/bata/asingh/mainline_visualizer_agentic_07_16_2026/"  # Base path for visualizer
 #VISUALIZER_CHAT_APP_PATH="/home/asingh/agentic_demo/visualizer_chat_app_2"
-VISUALIZER_CHAT_APP_PATH="/home/asingh/agentic_demo/visualizer_chat_app_gitlab_trial/visualizer-chatbot/"
+VISUALIZER_CHAT_APP_PATH="/home/asingh/temp222/visualizer-chatbot-main"
 TEST="cd /home/asingh/agentic_demo/Arteries_debug_demo_2/ ; rm -rf .qsim/ ~/.qsim/ ; qsim design.bin faults_dir/wavefiles/qwave.db -do chatbot.do"
 TEST="cd /home/asingh/agentic_demo/Arteries_debug_demo_2/ ; rm -rf ~/.qsim .qsim; qsim +designfile+design.bin +fusadebugdb=faults_dir/arteris.fdb::questa_session -do chatbot.do"
 #End
@@ -52,7 +52,7 @@ export VISUALIZER_PATH CHAT_DAEMON_PATH VITE_APP_PATH  # Export so subshells can
 # command: shell command to run (empty "" = just open shell prompt)
 # title: tab title/name
 declare -a TABS=(
-    "csh|echo 'Running Visualizer'; setenv PATH $VISUALIZER_PATH/modeltech//linux_x86_64:\$PATH ; setenv VIS_GRPC_PORT 50051 ; $TEST  +external_client+$VISUALIZER_PATH/devapps/visualizer/linux_x86_64/vxcWebEngineChatBot.so|Visualizer (QSIM)"                                        # Tab 2: CSH - run qsim
+    "csh|echo 'Running Visualizer'; setenv PATH $VISUALIZER_PATH/modeltech//linux_x86_64:\$PATH ; setenv VIS_GRPC_PORT 50051 ; setenv VIS_START_MCP_SERVER 1; $TEST  +external_client+$VISUALIZER_PATH/devapps/visualizer/linux_x86_64/vxcWebEngineChatBot.so|Visualizer (QSIM)"                                        # Tab 2: CSH - run qsim
 #    "csh|echo 'Running MCP server'; cd $VISUALIZER_PATH/src/hdlclient/grpc_client;  uv run python mcp_server.py|MCP Server"                          # Tab 3: CSH shell
     "bash|cd $CHAT_DAEMON_PATH && source ~/.env; uv run start-sse|Chat Daemon (SSE)"                         # Tab 4: BASH shell
     "bash|cd $VITE_APP_PATH && npm run dev|Vite App"                         # Tab 5: BASH shell
