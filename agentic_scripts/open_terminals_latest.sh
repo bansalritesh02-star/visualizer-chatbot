@@ -31,15 +31,21 @@ if [ "$1" = "--help" ] || [ "$1" = "-h" ]; then
 fi
 
 #EDIT these  settings
-VISUALIZER_PATH="/bata/asingh/2026x_visualizer_agentic_07_15_2026"  # Base path for visualizer
-VISUALIZER_CHAT_APP_PATH="/home/asingh/visualizer-chatbot/"
+#Start
+if [ -z "$MTI_HOME" ]; then
+    echo "❌ MTI_HOME is not set. Please export MTI_HOME before running this script."
+    exit 1
+fi
+VISUALIZER_PATH="$(dirname "$MTI_HOME")"  # Base path for visualizer (derived from MTI_HOME)
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+VISUALIZER_CHAT_APP_PATH="$(dirname "$SCRIPT_DIR")"  # Parent folder of this script's directory
 TEST="cd /home/asingh/agentic_demo/Arteries_debug_demo_2/ ; rm -rf .qsim/ ~/.qsim/ ; qsim design.bin faults_dir/wavefiles/qwave.db -do chatbot.do"
 #TEST="cd /home/asingh/agentic_demo/Arteries_debug_demo_2/ ; rm -rf ~/.qsim .qsim; qsim +designfile+design.bin +fusadebugdb=faults_dir/arteris.fdb::questa_session -do chatbot.do"
 #End
 
 
 # CONFIGURATION SECTION - Customize these variables
-DELAY_BETWEEN_TABS=2        # Delay in seconds between opening each tab
+DELAY_BETWEEN_TABS=5        # Delay in seconds between opening each tab
 TERMINAL_EMULATOR="xfce4-terminal"  # Options: gnome-terminal, xfce4-terminal, konsole
 VITE_APP_PATH=$VISUALIZER_CHAT_APP_PATH/vite-app  # Directory for Vite app
 CHAT_DAEMON_PATH=$VISUALIZER_CHAT_APP_PATH/python-chat-demon  # Directory for Chat Daemon

@@ -28,9 +28,12 @@ Run the setup script to symlink your `.env` file and install dependencies:
 ```
 
 This will:
-1. Symlink `~/.env` into the repo root as `.env`.
-2. Run `npm install` inside `vite-app/`.
-3. Run `uv sync` inside `python-chat-demon/`.
+1. Symlink `~/.env` into the repo root/python-chat-demon  as `.env`.
+2. Symlink `~/.fuse_pat.json`into the repo root/python-chat-demon as `.fuse_pat.json`
+3. Run `npm install` inside `vite-app/`.
+
+# This will not be needed on regular basis, only when we need to update python builds due to dependencies changes
+        4. Run `uv sync` inside `python-chat-demon/`.
 
 ## Running Automated Script. Launches Visualizer + MCP server also.
 
