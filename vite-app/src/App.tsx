@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { ChatHeader } from './components/ChatHeader'
 import { MessageComposer } from './components/MessageComposer.tsx'
 import { MessageList } from './components/MessageList.tsx'
@@ -10,6 +10,139 @@ import { useHealthCheck } from './hooks/useHealthCheck'
 import './App.css'
 
 let nextMessageId = 0
+
+type ThemeMode = 'light' | 'dark'
+
+type VisualizerTheme = {
+  mode: ThemeMode
+  colors: Record<string, string>
+}
+
+type RgbColor = {
+  red: number
+  green: number
+  blue: number
+  alpha: number
+}
+
+function readVisualizerTheme(): VisualizerTheme {
+  const serializedTheme = new URLSearchParams(window.location.search).get('visualizerTheme')
+  if (!serializedTheme) {
+    return { mode: 'light', colors: {} }
+  }
+
+  try {
+    const theme = JSON.parse(serializedTheme) as Partial<VisualizerTheme>
+    if ((theme.mode === 'light' || theme.mode === 'dark') && theme.colors && typeof theme.colors === 'object') {
+      return { mode: theme.mode, colors: theme.colors }
+    }
+  } catch {
+    // Fall through to the default when the page is opened outside Visualizer.
+  }
+
+  return { mode: 'light', colors: {} }
+}
+
+function parseColor(value: string | undefined): RgbColor | undefined {
+  const match = value?.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)$/)
+  if (!match) {
+    return undefined
+  }
+
+  return {
+    red: Number(match[1]),
+    green: Number(match[2]),
+    blue: Number(match[3]),
+    alpha: match[4] === undefined ? 1 : Number(match[4]),
+  }
+}
+
+function compositeColor(color: RgbColor, background: RgbColor): RgbColor {
+  return {
+    red: color.red * color.alpha + background.red * (1 - color.alpha),
+    green: color.green * color.alpha + background.green * (1 - color.alpha),
+    blue: color.blue * color.alpha + background.blue * (1 - color.alpha),
+    alpha: 1,
+  }
+}
+
+function relativeLuminance(color: RgbColor): number {
+  const channel = (value: number) => {
+    const normalized = value / 255
+    return normalized <= 0.03928 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4
+  }
+
+  return 0.2126 * channel(color.red) + 0.7152 * channel(color.green) + 0.0722 * channel(color.blue)
+}
+
+function contrastRatio(foreground: RgbColor, background: RgbColor): number {
+  const foregroundLuminance = relativeLuminance(foreground)
+  const backgroundLuminance = relativeLuminance(background)
+  return (Math.max(foregroundLuminance, backgroundLuminance) + 0.05) /
+    (Math.min(foregroundLuminance, backgroundLuminance) + 0.05)
+}
+
+function readableColor(foreground: string | undefined, background: string | undefined, fallback: string): string {
+  const parsedForeground = parseColor(foreground)
+  const parsedBackground = parseColor(background)
+  if (!parsedForeground || !parsedBackground) {
+    return foreground ?? fallback
+  }
+
+  const opaqueBackground = parsedBackground.alpha === 1
+    ? parsedBackground
+    : compositeColor(parsedBackground, { red: 0, green: 0, blue: 0, alpha: 1 })
+  const opaqueForeground = parsedForeground.alpha === 1
+    ? parsedForeground
+    : compositeColor(parsedForeground, opaqueBackground)
+  if (contrastRatio(opaqueForeground, opaqueBackground) >= 4.5) {
+    return foreground ?? fallback
+  }
+
+  const white = { red: 255, green: 255, blue: 255, alpha: 1 }
+  const black = { red: 0, green: 0, blue: 0, alpha: 1 }
+  return contrastRatio(white, opaqueBackground) >= contrastRatio(black, opaqueBackground) ? '#fff' : '#000'
+}
+
+function createPaletteStyle(colors: Record<string, string>): CSSProperties {
+  const color = (name: string) => colors[name]
+  const textOnBase = readableColor(color('text'), color('base'), '#000')
+  const textOnButton = readableColor(color('buttonText'), color('button'), '#fff')
+  const textOnHighlight = readableColor(color('highlightedText'), color('highlight'), '#fff')
+  const textOnDark = readableColor(color('brightText'), color('dark'), '#fff')
+  const textOnAlternateBase = readableColor(color('text'), color('alternateBase'), '#000')
+  return {
+    '--accent': color('highlight'),
+    '--accent-hover': color('link'),
+    '--bg-app': color('window'),
+    '--bg-code-block': color('dark'),
+    '--bg-code-inline': color('alternateBase'),
+    '--bg-header': color('button'),
+    '--bg-input': color('base'),
+    '--bg-message-bot': color('base'),
+    '--bg-message-user': color('highlight'),
+    '--bg-mic-btn': color('button'),
+    '--bg-review-btn': color('button'),
+    '--bg-review-btn-active': color('inactiveHighlight'),
+    '--bg-tool-call': color('alternateBase'),
+    '--border': color('mid'),
+    '--border-review-active': color('highlight'),
+    '--border-tool-call': color('highlight'),
+    '--color-code-block': textOnDark,
+    '--color-header-text': textOnButton,
+    '--color-header-border': color('mid'),
+    '--color-header-hover': color('alternateBase'),
+    '--color-link': color('link'),
+    '--color-inline-code': textOnAlternateBase,
+    '--color-message-user': textOnHighlight,
+    '--color-text': textOnBase,
+    '--color-text-bot': textOnBase,
+    '--color-text-muted': color('placeholderText'),
+    '--color-text-reasoning': textOnBase,
+    '--color-text-tool-call': textOnAlternateBase,
+    '--color-cursor': textOnBase,
+  } as CSSProperties
+}
 
 function generateSessionId(): string {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => {
@@ -112,17 +245,32 @@ function useQtCopyFix() {
 
 function App() {
   useQtCopyFix()
+  const initialVisualizerTheme = readVisualizerTheme()
   const [messages, setMessages] = useState<Message[]>([
     createAssistantMessage({ segments: [createTextSegment('Hello! I am the Visualizer assistant. How can I help you today?')] }),
   ])
   const [selectedAgent, setSelectedAgent] = useState<AgentOption>('github copilot')
   const [streamMode] = useState(true)
-  const [theme, setTheme] = useState<'light' | 'dark'>('light')
+  const [theme, setTheme] = useState<ThemeMode>(initialVisualizerTheme.mode)
+  const [themeColors, setThemeColors] = useState<Record<string, string>>(initialVisualizerTheme.colors)
   // Single session ID shared by both SSE and WebSocket hooks so the server
   // sees the same session regardless of which transport is active.
   const sessionIdRef = useRef(generateSessionId())
   const pendingStreamEventsRef = useRef<StreamEvent[]>([])
   const streamFrameRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    const handleVisualizerThemeChange = (event: Event) => {
+      const themeChange = event as CustomEvent<VisualizerTheme>
+      if ((themeChange.detail?.mode === 'dark' || themeChange.detail?.mode === 'light') && themeChange.detail.colors) {
+        setTheme(themeChange.detail.mode)
+        setThemeColors(themeChange.detail.colors)
+      }
+    }
+
+    window.addEventListener('visualizer-theme-change', handleVisualizerThemeChange)
+    return () => window.removeEventListener('visualizer-theme-change', handleVisualizerThemeChange)
+  }, [])
 
   const { connectionState, isWaiting: socketWaiting, progressText, connect, disconnect, sendMessage: sendSocketMessage } = useChatSocket({
     onBotMessage: (text) => {
@@ -199,7 +347,7 @@ function App() {
   const isWaiting = streamMode ? streamWaiting : socketWaiting
 
   return (
-    <div className="chat-container" data-theme={theme}>
+    <div className="chat-container" data-theme={theme} style={createPaletteStyle(themeColors)}>
       <ChatHeader
         connectionState={connectionState}
         onClearChat={handleClearChat}
@@ -208,8 +356,6 @@ function App() {
         onSelectAgent={setSelectedAgent}
         isWaiting={isWaiting}
         healthStatus={healthStatus}
-        theme={theme}
-        onToggleTheme={() => setTheme(t => t === 'light' ? 'dark' : 'light')}
       />
       <MessageList messages={messages} isWaiting={isWaiting} progressText={progressText} />
       <MessageComposer onSend={handleSend} disabled={isWaiting} onStop={streamMode ? handleStop : undefined} isStopping={streamWaiting} />

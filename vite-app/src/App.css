@@ -1,65 +1,75 @@
 /* ── Theme tokens ─────────────────────────────────────────────────────────── */
 
 [data-theme="light"] {
-  --bg-app:              #f5f5f5;
-  --bg-header:           #2c3e50;
-  --bg-input:            #fff;
-  --bg-message-bot:      #fff;
-  --bg-message-user:     #0084ff;
-  --bg-code-inline:      #f3f4f6;
-  --bg-code-block:       #111827;
-  --bg-tool-call:        #f1f7ff;
-  --bg-mic-btn:          #f0f0f0;
-  --bg-review-btn:       #f0f0f0;
-  --bg-review-btn-active:#eaf4ff;
-  --bg-error-segment:    #fff5f5;
-  --color-text:          #333;
-  --color-text-bot:      #333;
-  --color-text-muted:    #888;
-  --color-text-reasoning:#5b6470;
-  --color-text-tool-call:#2d4c70;
-  --color-text-error:    #922b21;
-  --color-code-block:    #f9fafb;
-  --color-link:          #0056b3;
-  --color-cursor:        #333;
-  --border:              #e0e0e0;
-  --border-tool-call:    #0084ff;
-  --border-error:        #f5c6cb;
-  --border-error-left:   #e74c3c;
-  --border-review-active:#0084ff;
-  --accent:              #0084ff;
-  --accent-hover:        #0073e6;
+  --bg-app: #f5f5f5;
+  --bg-header: #2c3e50;
+  --bg-input: #fff;
+  --bg-message-bot: #fff;
+  --bg-message-user: #0084ff;
+  --bg-code-inline: #f3f4f6;
+  --bg-code-block: #111827;
+  --bg-tool-call: #f1f7ff;
+  --bg-mic-btn: #f0f0f0;
+  --bg-review-btn: #f0f0f0;
+  --bg-review-btn-active: #eaf4ff;
+  --bg-error-segment: #fff5f5;
+  --color-text: #333;
+  --color-text-bot: #333;
+  --color-text-muted: #888;
+  --color-text-reasoning: #5b6470;
+  --color-text-tool-call: #2d4c70;
+  --color-text-error: #922b21;
+  --color-code-block: #f9fafb;
+  --color-header-text: #fff;
+  --color-inline-code: #333;
+  --color-header-border: rgba(255, 255, 255, 0.3);
+  --color-header-hover: rgba(255, 255, 255, 0.1);
+  --color-link: #0056b3;
+  --color-message-user: #fff;
+  --color-cursor: #333;
+  --border: #e0e0e0;
+  --border-tool-call: #0084ff;
+  --border-error: #f5c6cb;
+  --border-error-left: #e74c3c;
+  --border-review-active: #0084ff;
+  --accent: #0084ff;
+  --accent-hover: #0073e6;
 }
 
 [data-theme="dark"] {
-  --bg-app:              #121212;
-  --bg-header:           #1a1a1a;
-  --bg-input:            #1e1e1e;
-  --bg-message-bot:      #252525;
-  --bg-message-user:     #1a6fd4;
-  --bg-code-inline:      #2a2a2a;
-  --bg-code-block:       #0d0d0d;
-  --bg-tool-call:        #1a2535;
-  --bg-mic-btn:          #2a2a2a;
-  --bg-review-btn:       #2a2a2a;
-  --bg-review-btn-active:#0d2340;
-  --bg-error-segment:    #2a1212;
-  --color-text:          #e8e8e8;
-  --color-text-bot:      #e8e8e8;
-  --color-text-muted:    #777;
-  --color-text-reasoning:#8a95a0;
-  --color-text-tool-call:#7aaddd;
-  --color-text-error:    #e07070;
-  --color-code-block:    #f9fafb;
-  --color-link:          #5aacf5;
-  --color-cursor:        #e8e8e8;
-  --border:              #333;
-  --border-tool-call:    #1a6fd4;
-  --border-error:        #5c2525;
-  --border-error-left:   #c0392b;
-  --border-review-active:#1a6fd4;
-  --accent:              #4da3ff;
-  --accent-hover:        #3a8fe0;
+  --bg-app: #121212;
+  --bg-header: #1a1a1a;
+  --bg-input: #1e1e1e;
+  --bg-message-bot: #252525;
+  --bg-message-user: #1a6fd4;
+  --bg-code-inline: #2a2a2a;
+  --bg-code-block: #0d0d0d;
+  --bg-tool-call: #1a2535;
+  --bg-mic-btn: #2a2a2a;
+  --bg-review-btn: #2a2a2a;
+  --bg-review-btn-active: #0d2340;
+  --bg-error-segment: #2a1212;
+  --color-text: #e8e8e8;
+  --color-text-bot: #e8e8e8;
+  --color-text-muted: #777;
+  --color-text-reasoning: #8a95a0;
+  --color-text-tool-call: #7aaddd;
+  --color-text-error: #e07070;
+  --color-code-block: #f9fafb;
+  --color-header-text: #fff;
+  --color-inline-code: #e8e8e8;
+  --color-header-border: rgba(255, 255, 255, 0.3);
+  --color-header-hover: rgba(255, 255, 255, 0.1);
+  --color-link: #5aacf5;
+  --color-message-user: #fff;
+  --color-cursor: #e8e8e8;
+  --border: #333;
+  --border-tool-call: #1a6fd4;
+  --border-error: #5c2525;
+  --border-error-left: #c0392b;
+  --border-review-active: #1a6fd4;
+  --accent: #4da3ff;
+  --accent-hover: #3a8fe0;
 }
 
 /* ── Layout ───────────────────────────────────────────────────────────────── */
@@ -79,7 +89,7 @@
 
 .chat-header {
   background: var(--bg-header);
-  color: #fff;
+  color: var(--color-header-text);
   padding: 12px 16px;
   font-size: 14px;
   font-weight: 600;
@@ -101,9 +111,9 @@
 .refresh-btn {
   padding: 2px 8px;
   border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.3);
+  border: 1px solid var(--color-header-border);
   background: transparent;
-  color: #fff;
+  color: var(--color-header-text);
   font-size: 16px;
   font-weight: 700;
   line-height: 1;
@@ -115,7 +125,7 @@
 
 .refresh-btn:hover {
   opacity: 1;
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--color-header-hover);
   transform: rotate(45deg);
 }
 
@@ -129,7 +139,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: #fff;
+  color: var(--color-header-text);
   cursor: pointer;
   font-size: 11px;
   font-weight: 600;
@@ -161,25 +171,25 @@
   transition: transform 0.15s ease;
 }
 
-.stream-mode-toggle input:checked + .stream-mode-slider {
+.stream-mode-toggle input:checked+.stream-mode-slider {
   background: #27ae60;
 }
 
-.stream-mode-toggle input:checked + .stream-mode-slider::after {
+.stream-mode-toggle input:checked+.stream-mode-slider::after {
   transform: translateX(12px);
 }
 
-.stream-mode-toggle input:focus-visible + .stream-mode-slider {
+.stream-mode-toggle input:focus-visible+.stream-mode-slider {
   outline: 2px solid #fff;
   outline-offset: 2px;
 }
 
-.stream-mode-toggle input:disabled + .stream-mode-slider {
+.stream-mode-toggle input:disabled+.stream-mode-slider {
   opacity: 0.5;
 }
 
 .stream-status {
-  color: #fff;
+  color: var(--color-header-text);
   font-size: 11px;
   font-weight: 600;
 }
@@ -191,10 +201,10 @@
 }
 
 .chat-header-controls .agent-selection-trigger {
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  border: 1px solid var(--color-header-border);
   border-radius: 999px;
-  background: linear-gradient(135deg, rgba(99, 102, 241, 0.45), rgba(56, 189, 248, 0.35));
-  color: #fff;
+  background: var(--bg-header);
+  color: var(--color-header-text);
   font-weight: 600;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 6px 14px rgba(0, 0, 0, 0.2);
   transition: transform 0.15s ease, box-shadow 0.15s ease;
@@ -215,19 +225,19 @@
 .chat-header-controls .agent-selection-popup {
   top: calc(100% + 8px);
   bottom: auto;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 1px solid var(--color-header-border);
   border-radius: 10px;
-  background: #1f2d3c;
+  background: var(--bg-input);
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
 }
 
 .chat-header-controls .agent-selection-option {
   background: transparent;
-  color: #e8edf3;
+  color: var(--color-text);
 }
 
 .chat-header-controls .agent-selection-option:hover {
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--color-header-hover);
 }
 
 /* ── Message list ─────────────────────────────────────────────────────────── */
@@ -256,7 +266,7 @@
 .message.user {
   align-self: flex-end;
   background: var(--bg-message-user);
-  color: #fff;
+  color: var(--color-message-user);
   border-bottom-right-radius: 4px;
 }
 
@@ -270,11 +280,11 @@
 
 /* ── Markdown ─────────────────────────────────────────────────────────────── */
 
-.markdown-content > :first-child {
+.markdown-content> :first-child {
   margin-top: 0;
 }
 
-.markdown-content > :last-child {
+.markdown-content> :last-child {
   margin-bottom: 0;
 }
 
@@ -291,13 +301,14 @@
   padding-left: 20px;
 }
 
-.markdown-content li + li {
+.markdown-content li+li {
   margin-top: 2px;
 }
 
 .markdown-content code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
   background: var(--bg-code-inline);
+  color: var(--color-inline-code);
   border-radius: 4px;
   padding: 1px 4px;
 }
@@ -335,7 +346,7 @@
   font-weight: 600;
 }
 
-.reasoning-message > div {
+.reasoning-message>div {
   margin-top: 4px;
 }
 
@@ -517,8 +528,15 @@
 }
 
 @keyframes stop-btn-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(231, 76, 60, 0.0); }
-  50%       { box-shadow: 0 0 0 5px rgba(231, 76, 60, 0.25); }
+
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(231, 76, 60, 0.0);
+  }
+
+  50% {
+    box-shadow: 0 0 0 5px rgba(231, 76, 60, 0.25);
+  }
 }
 
 .mic-btn {
@@ -546,8 +564,15 @@
 }
 
 @keyframes mic-pulse {
-  0%, 100% { box-shadow: 0 0 0 3px rgba(231, 76, 60, 0.35); }
-  50%       { box-shadow: 0 0 0 6px rgba(231, 76, 60, 0.15); }
+
+  0%,
+  100% {
+    box-shadow: 0 0 0 3px rgba(231, 76, 60, 0.35);
+  }
+
+  50% {
+    box-shadow: 0 0 0 6px rgba(231, 76, 60, 0.15);
+  }
 }
 
 .mic-btn:disabled {
@@ -623,12 +648,24 @@
 }
 
 @keyframes typing-bounce {
-  0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
-  30%            { transform: translateY(-5px); opacity: 1; }
+
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.4;
+  }
+
+  30% {
+    transform: translateY(-5px);
+    opacity: 1;
+  }
 }
 
 @keyframes cursor-blink {
-  50% { opacity: 0; }
+  50% {
+    opacity: 0;
+  }
 }
 
 .typing-indicator .progress-text {
@@ -653,35 +690,26 @@
   transition: background-color 0.3s ease;
 }
 
-.health-dot--ok       { background: #2ecc71; box-shadow: 0 0 4px rgba(46, 204, 113, 0.6); }
-.health-dot--error    { background: #e74c3c; box-shadow: 0 0 4px rgba(231, 76, 60, 0.6); }
-.health-dot--checking { background: #f39c12; }
-
-/* ── Header action buttons ────────────────────────────────────────────────── */
-
-.theme-toggle-btn {
-  padding: 4px 8px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  background: transparent;
-  color: #fff;
-  font-size: 14px;
-  cursor: pointer;
-  opacity: 0.8;
-  transition: opacity 0.15s ease;
+.health-dot--ok {
+  background: #2ecc71;
+  box-shadow: 0 0 4px rgba(46, 204, 113, 0.6);
 }
 
-.theme-toggle-btn:hover {
-  opacity: 1;
-  background: rgba(255, 255, 255, 0.1);
+.health-dot--error {
+  background: #e74c3c;
+  box-shadow: 0 0 4px rgba(231, 76, 60, 0.6);
+}
+
+.health-dot--checking {
+  background: #f39c12;
 }
 
 .clear-chat-btn {
   padding: 4px 12px;
   border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.3);
+  border: 1px solid var(--color-header-border);
   background: transparent;
-  color: #fff;
+  color: var(--color-header-text);
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
@@ -691,7 +719,7 @@
 
 .clear-chat-btn:hover {
   opacity: 1;
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--color-header-hover);
 }
 
 .connection-btn {
