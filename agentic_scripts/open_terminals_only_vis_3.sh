@@ -51,8 +51,7 @@ export VISUALIZER_PATH CHAT_DAEMON_PATH VITE_APP_PATH  # Export so subshells can
 # command: shell command to run (empty "" = just open shell prompt)
 # title: tab title/name
 declare -a TABS=(
-    "csh|echo 'Running Visualizer'; setenv PATH $VISUALIZER_PATH/modeltech//linux_x86_64:\$PATH ; setenv VIS_GRPC_PORT 50051 ; setenv VIS_START_MCP_SERVER 1; setenv VISUALIZER_CHATBOT_BACKEND /home/asingh/temp222/visualizer-chatbot-main/python-chat-demon/  ; $TEST  +external_client+$VISUALIZER_PATH/devapps/visualizer/linux_x86_64/vxcWebEngineChatBot.so|Visualizer (QSIM)"                                        # Tab 2: CSH - run qsim
-#"csh|echo 'Running MCP server'; cd $VISUALIZER_PATH/src/hdlclient/grpc_client;  uv run python mcp_server.py|MCP Server"                          # Tab 3: CSH shell
+    "csh|echo 'Running Visualizer'; setenv PATH $VISUALIZER_PATH/modeltech//linux_x86_64:\$PATH ; setenv VIS_GRPC_PORT 50051 ; setenv VIS_START_MCP_SERVER 1; setenv VISUALIZER_CHATBOT_BACKEND $CHAT_DAEMON_PATH  ; $TEST  +external_client+$VISUALIZER_PATH/devapps/visualizer/linux_x86_64/vxcWebEngineChatBot.so|Visualizer (QSIM)"                                        
 )
 
 # EXAMPLE configurations (uncomment to use):
