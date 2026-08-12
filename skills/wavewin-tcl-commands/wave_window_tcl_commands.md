@@ -130,6 +130,51 @@ wave assertions next <AssertionName> [-time {time}]
 wave assertions prev <AssertionName> [-time {time}]
 ```
 
+### Wave Window Operations
+
+```tcl
+wave add /tb/clk               # Add signal to active wave window
+wave zoom full                 # Zoom to full view
+wave cursor add                # Add cursor
+left                           # Jump to previous transition
+right                          # Jump to next transition
+left -rising                   # Jump to previous rising edge
+right -falling                 # Jump to next falling edge
+```
+---
+
+### **left** — Search Left for Transitions
+
+Search left (previous) for signal transitions in the active wave window.
+
+```tcl
+left [-falling] [-rising]
+```
+
+**Options:**
+- `-falling` — search for falling edge only
+- `-rising` — search for rising edge only
+- No flags — search for any transition
+
+> ⚠️ **Important:** These are **standalone** Tcl commands — do NOT prefix with `wave`.
+> - ✅ `right -falling` — correct: finds next falling edge AND moves the cursor there in one call
+> - ❌ `wave right -falling` — wrong: returns a time value but does NOT move the cursor
+
+---
+
+### **right** — Search Right for Transitions
+
+Search right (next) for signal transitions in the active wave window.
+
+```tcl
+right [-falling] [-rising]
+```
+
+Same option structure as `left`. Both `right` and `left` find the edge **and** move the primary cursor atomically — no additional `wave positioncursor` call needed.
+
+---
+
+
 ---
 
 ## `wave biometricsearch`
@@ -889,6 +934,8 @@ wave zoom cursor
 | `wave zoomlast` | Return to previous zoom range | |
 | `wave zoomout` | Zoom out by optional factor | |
 | `wave zoomrange` | Zoom to a specific time range | |
+| `right [-rising\|-falling]` | Jump cursor to next transition / rising / falling edge of selected signal | |
+| `left [-rising\|-falling]` | Jump cursor to previous transition / rising / falling edge of selected signal | |
 
 ---
 
@@ -902,6 +949,20 @@ wave add -group "Data Bus" -radix hexadecimal -recursive /tb/dut/data_bus
 wave update on
 wave save my_view.do
 ```
+
+### Navigate to next / previous edge of selected signal
+
+Use `right` / `left` as **standalone** commands (NOT `wave right` / `wave left`).
+They find the edge AND move the primary cursor in a single call:
+```tcl
+right              ;# jump cursor to next transition (any edge)
+right -rising      ;# jump cursor to next rising edge
+right -falling     ;# jump cursor to next falling edge
+left               ;# jump cursor to previous transition (any edge)
+left -rising       ;# jump cursor to previous rising edge
+left -falling      ;# jump cursor to previous falling edge
+```
+> ❌ Do NOT use `wave right -falling` — it returns a time value but does not move the cursor.
 
 ### Navigate to a time of interest
 ```tcl
