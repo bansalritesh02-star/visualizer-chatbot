@@ -39,8 +39,7 @@ fi
 VISUALIZER_PATH="$(dirname "$MTI_HOME")"  # Base path for visualizer (derived from MTI_HOME)
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VISUALIZER_CHAT_APP_PATH="$(dirname "$SCRIPT_DIR")"  # Parent folder of this script's directory
-TEST="cd /home/asingh/agentic_demo/Arteries_debug_demo_2/ ; rm -rf .qsim/ ~/.qsim/ ; qsim design.bin faults_dir/wavefiles/qwave.db -do chatbot.do"
-#TEST="cd /home/asingh/agentic_demo/Arteries_debug_demo_2/ ; rm -rf ~/.qsim .qsim; qsim +designfile+design.bin +fusadebugdb=faults_dir/arteris.fdb::questa_session -do chatbot.do"
+TEST="cd /home/$USER/agentic_demo/Arteries_debug_demo_2/ ; rm -rf .qsim/ ~/.qsim/ ; qsim design.bin faults_dir/wavefiles/qwave.db -do chatbot.do"
 #End
 
 
