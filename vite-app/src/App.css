@@ -765,24 +765,3 @@
   line-height: 1.4;
 }
 
-/* ── Copy button ──────────────────────────────────────────────────────────── */
-
-.copy-btn {
-  display: block;
-  margin-top: 6px;
-  padding: 2px 8px;
-  background: transparent;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  font-size: 12px;
-  color: var(--color-text-muted);
-  cursor: pointer;
-  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
-  user-select: none;
-}
-
-.copy-btn:hover {
-  color: var(--color-text);
-  border-color: #aaa;
-  background: var(--bg-mic-btn);
-}

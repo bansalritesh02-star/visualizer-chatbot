@@ -51,6 +51,15 @@ export function MessageComposer({ onSend, disabled = false, onStop, isStopping =
     el.style.height = `${el.scrollHeight}px`
   }, [text])
 
+  // Return focus to the input once the response finishes (disabled goes false).
+  const wasDisabledRef = useRef(disabled)
+  useEffect(() => {
+    if (wasDisabledRef.current && !disabled) {
+      textareaRef.current?.focus()
+    }
+    wasDisabledRef.current = disabled
+  }, [disabled])
+
   useEffect(() => {
     const SpeechRecognitionCtor = window.SpeechRecognition ?? window.webkitSpeechRecognition
     if (!SpeechRecognitionCtor) {

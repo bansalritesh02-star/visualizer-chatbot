@@ -1,7 +1,7 @@
-import { memo, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useLayoutEffect, useRef } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import type { AssistantMessage, Message } from './chatTypes'
+import type { Message } from './chatTypes'
 
 const MemoizedMarkdown = memo(function MemoizedMarkdown({ content }: { content: string }) {
   return <Markdown remarkPlugins={[remarkGfm]}>{content}</Markdown>
@@ -11,37 +11,6 @@ type MessageListProps = {
   messages: Message[]
   isWaiting?: boolean
   progressText?: string
-}
-
-function extractPlainText(message: AssistantMessage): string {
-  return message.segments
-    .filter((s) => s.type === 'text' || s.type === 'error')
-    .map((s) => s.content)
-    .join('\n')
-}
-
-function CopyButton({ message }: { message: AssistantMessage }) {
-  const [copied, setCopied] = useState(false)
-
-  const handleCopy = () => {
-    const text = extractPlainText(message)
-    navigator.clipboard.writeText(text).then(() => {
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
-    }).catch(() => { /* clipboard unavailable */ })
-  }
-
-  return (
-    <button
-      type="button"
-      className="copy-btn"
-      onClick={handleCopy}
-      title="Copy response"
-      aria-label="Copy response"
-    >
-      {copied ? '✓' : '⎘'}
-    </button>
-  )
 }
 
 export function MessageList({ messages, isWaiting = false, progressText = '' }: MessageListProps) {
@@ -103,7 +72,6 @@ export function MessageList({ messages, isWaiting = false, progressText = '' }: 
                   )
                 })}
                 {message.isStreaming && <span className="streaming-cursor" aria-label="Assistant is responding" />}
-                {!message.isStreaming && <CopyButton message={message} />}
               </div>
             ) : (
               message.text
