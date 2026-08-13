@@ -342,6 +342,26 @@ function App() {
     }
   }
 
+  // Kept in a ref so the Write_Query listener (registered once) always calls the latest handleSend.
+  const handleSendRef = useRef(handleSend)
+  handleSendRef.current = handleSend
+
+  useEffect(() => {
+    const handleWriteQuery = (event: Event) => {
+      const query = (event as CustomEvent<string>).detail
+
+      if (typeof query !== 'string' || !query.trim()) {
+        return
+      }
+
+      console.log('Copilot query:', query)
+      void handleSendRef.current(query)
+    }
+
+    window.addEventListener('Write_Query', handleWriteQuery)
+    return () => window.removeEventListener('Write_Query', handleWriteQuery)
+  }, [])
+
   const healthStatus = useHealthCheck()
 
   const isWaiting = streamMode ? streamWaiting : socketWaiting
