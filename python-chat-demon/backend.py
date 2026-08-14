@@ -3,7 +3,7 @@ import asyncio
 from typing import Any
 
 from fastapi import FastAPI, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import StreamingResponse, JSONResponse
 
 from ask_agent import cancel_stream as cancel_agent_stream
 from ask_githubcopilot import cancel_gh_stream
@@ -127,7 +127,14 @@ def setup_backend(app: FastAPI) -> None:
             flush=True,
         )
 
-        agent = await get_agent(lm_type, session_id)
+        try:
+            agent = await get_agent(lm_type, session_id)
+        except Exception as e:
+            print(f"\033[31mAgent creation failed for lm_type='{lm_type}' session='{session_id}': {e}\033[0m", flush=True)
+            return JSONResponse(
+                status_code=503,
+                content={"error": f"Agent initialization failed: {e}"},
+            )
 
         return StreamingResponse(
             sse_token_stream(request, agent, user_message, lm_type, session_id),
