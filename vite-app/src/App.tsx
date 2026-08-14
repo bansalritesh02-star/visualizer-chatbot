@@ -362,6 +362,20 @@ function App() {
     return () => window.removeEventListener('Write_Query', handleWriteQuery)
   }, [])
 
+  useEffect(() => {
+    const handleVisualizerSendMessage = (event: Event) => {
+      const text = (event as CustomEvent<{ text?: string }>).detail?.text?.trim()
+      if (!text) {
+        return
+      }
+
+      void handleSendRef.current(text)
+    }
+
+    window.addEventListener('visualizer-send-message', handleVisualizerSendMessage)
+    return () => window.removeEventListener('visualizer-send-message', handleVisualizerSendMessage)
+  }, [])
+
   const healthStatus = useHealthCheck()
 
   const isWaiting = streamMode ? streamWaiting : socketWaiting
