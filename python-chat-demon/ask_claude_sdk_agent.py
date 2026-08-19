@@ -18,12 +18,16 @@ from claude_agent_sdk import (
     AssistantMessage,
     ClaudeAgentOptions,
     ClaudeSDKClient,
+    PermissionResultAllow,
+    PermissionResultDeny,
     ResultMessage,
     TextBlock,
+    ToolPermissionContext,
     ToolUseBlock,
 )
 from claude_agent_sdk.types import StreamEvent
 
+import permission_bridge as pb
 from config import DEFAULT_CLAUDE_MODEL, load_mcp_servers
 
 load_dotenv(dotenv_path=Path(__file__).parent / ".env")
@@ -111,7 +115,40 @@ def _sdk_env() -> dict[str, str]:
     return env
 
 
-async def create_claude_sdk_agent() -> ClaudeSDKClient:
+def _make_can_use_tool(session_id: str):
+    """Build a can_use_tool callback that asks the connected front-end for
+    approval via the shared permission_bridge instead of auto-approving.
+    """
+
+    async def _can_use_tool(
+        tool_name: str, tool_input: dict, context: ToolPermissionContext
+    ) -> PermissionResultAllow | PermissionResultDeny:
+        # Visualizer MCP tools (mcp__questa-visualizer-service__*) are scoped
+        # to the running Visualizer app, not arbitrary shell/file access, so
+        # they're exempt from the interactive prompt - see
+        # permission_bridge.EXEMPT_MCP_SERVERS. Deliberately no server_name
+        # override here: only tools whose name matches the mcp__<server>__
+        # convention should be exempted, not every tool.
+        if pb.is_exempt_tool(tool_name):
+            return PermissionResultAllow()
+
+        payload = {
+            "kind": "tool",
+            "tool_name": tool_name,
+            "tool_input": tool_input,
+            "intention": context.title or context.display_name or f"Use tool: {tool_name}",
+        }
+        if context.description:
+            payload["description"] = context.description
+        decision = await pb.request_permission(session_id, payload)
+        if pb.is_approved(decision):
+            return PermissionResultAllow()
+        return PermissionResultDeny(message=decision.get("feedback") or "User denied the request.")
+
+    return _can_use_tool
+
+
+async def create_claude_sdk_agent(session_id: str = "default") -> ClaudeSDKClient:
     """Create a ClaudeSDKClient session with MCP + progressive skills."""
     plugin_root = _ensure_skills_plugin()
     print(
@@ -131,9 +168,10 @@ async def create_claude_sdk_agent() -> ClaudeSDKClient:
         mcp_servers=load_mcp_servers(),
         strict_mcp_config=True,
         # Skill tool is auto-added when skills is set; Read lets the model pull
-        # linked reference files from a skill on demand.
-        allowed_tools=["Skill", "Read", "mcp__questa-visualizer-service__*"],
-        permission_mode="bypassPermissions",
+        # linked reference files from a skill on demand. Deliberately NOT put
+        # in allowed_tools: a bare (no-parens) allowed_tools entry auto-approves
+        # the whole tool, shadowing can_use_tool below.
+        can_use_tool=_make_can_use_tool(session_id),
         include_partial_messages=True,
         env=_sdk_env(),
     )
@@ -169,47 +207,72 @@ def _tool_display(block: ToolUseBlock) -> str:
 async def _invoke_model_stream(client: ClaudeSDKClient, prompt: str, session_id: str):
     cancel_event = asyncio.Event()
     _cancel_events[session_id] = cancel_event
-    saw_text_delta = False
 
+    # Bridge queue: the can_use_tool callback (registered per-session in
+    # create_claude_sdk_agent) pushes "permission_request" events into this
+    # queue so they interleave correctly with the SDK's own message stream
+    # regardless of which asyncio task the SDK invokes the callback from.
+    queue: asyncio.Queue = asyncio.Queue()
+    pb.register_stream_queue(session_id, queue)
+
+    async def _run() -> None:
+        saw_text_delta = False
+        try:
+            await client.query(prompt, session_id=session_id)
+
+            async for message in client.receive_response():
+                if cancel_event.is_set():
+                    try:
+                        await client.interrupt()
+                    except Exception as exc:
+                        print(f"[claude-sdk] interrupt() failed: {exc}", flush=True)
+                    await queue.put({"type": "interrupted", "content": ""})
+                    return
+
+                if isinstance(message, StreamEvent):
+                    text = _extract_stream_text(message.event)
+                    if text:
+                        saw_text_delta = True
+                        await queue.put({"type": "text", "content": text})
+                    continue
+
+                if isinstance(message, AssistantMessage):
+                    for block in message.content:
+                        if isinstance(block, ToolUseBlock):
+                            await queue.put({"type": "tool_call", "content": _tool_display(block)})
+                        elif isinstance(block, TextBlock) and not saw_text_delta and block.text:
+                            # Fallback when partial stream events are unavailable.
+                            await queue.put({"type": "text", "content": block.text})
+                    continue
+
+                if isinstance(message, ResultMessage):
+                    if message.is_error:
+                        await queue.put({
+                            "type": "error",
+                            "content": message.result or message.subtype or "SDK error",
+                        })
+                    return
+        except Exception as e:
+            await queue.put({"type": "error", "content": str(e)})
+        finally:
+            await queue.put(None)  # sentinel — signals the generator to stop
+
+    task = asyncio.create_task(_run())
     try:
-        await client.query(prompt, session_id=session_id)
-
-        async for message in client.receive_response():
-            if cancel_event.is_set():
-                try:
-                    await client.interrupt()
-                except Exception as exc:
-                    print(f"[claude-sdk] interrupt() failed: {exc}", flush=True)
-                yield {"type": "interrupted", "content": ""}
+        while True:
+            item = await queue.get()
+            if item is None:
                 break
-
-            if isinstance(message, StreamEvent):
-                text = _extract_stream_text(message.event)
-                if text:
-                    saw_text_delta = True
-                    yield {"type": "text", "content": text}
-                continue
-
-            if isinstance(message, AssistantMessage):
-                for block in message.content:
-                    if isinstance(block, ToolUseBlock):
-                        yield {"type": "tool_call", "content": _tool_display(block)}
-                    elif isinstance(block, TextBlock) and not saw_text_delta and block.text:
-                        # Fallback when partial stream events are unavailable.
-                        yield {"type": "text", "content": block.text}
-                continue
-
-            if isinstance(message, ResultMessage):
-                if message.is_error:
-                    yield {
-                        "type": "error",
-                        "content": message.result or message.subtype or "SDK error",
-                    }
-                break
-    except Exception as e:
-        yield {"type": "error", "content": str(e)}
+            yield item
     finally:
+        pb.unregister_stream_queue(session_id, queue)
         _cancel_events.pop(session_id, None)
+        if not task.done():
+            task.cancel()
+            try:
+                await task
+            except (asyncio.CancelledError, Exception):
+                pass
 
 
 async def _invoke_model(client: ClaudeSDKClient, prompt: str, session_id: str) -> str:
@@ -220,6 +283,7 @@ async def _invoke_model(client: ClaudeSDKClient, prompt: str, session_id: str) -
         elif event["type"] == "error":
             raise RuntimeError(event["content"])
     return "".join(parts)
+
 
 
 async def invoke_claude_sdk_model_stream(agent, prompt: str, session_id: str):

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { StreamEvent } from '../components/chatTypes'
+import type { PermissionRequestPayload, StreamEvent } from '../components/chatTypes'
 
 type UseChatStreamArgs = {
   onEvent: (event: StreamEvent) => void
@@ -37,6 +37,13 @@ function parseSsePayload(rawPayload: string): StreamEvent | null {
     typeof payload.content === 'string'
   ) {
     return { type: payload.type, content: payload.content }
+  }
+  if (
+    payload.type === 'permission_request' &&
+    payload.content &&
+    typeof payload.content === 'object'
+  ) {
+    return { type: 'permission_request', payload: payload.content as PermissionRequestPayload }
   }
 
   return null

@@ -62,12 +62,21 @@ The Visualizer Command Manager (VCM) is a structured command framework wrapping 
 
 **Query and set the current design environment/scope. Critical for changing hierarchy scope and understanding current context.**
 
+> ⚠️ **Use the `env` alias, not `Atd::Environment`, when calling via `_execute_tcl`.**
+> `Atd::Environment` may fail in MCP tool context. The short alias `env` (bare, no args) reliably returns the current scope.
+> **Do NOT** use `env currscope`, `environment currscope`, or `env list scope` — these all fail.
+
 ```tcl
-Atd::Environment [<hierarchyPath>]
+env                        # Get current scope (preferred, works via _execute_tcl)
+Atd::Environment [<hierarchyPath>]  # Full form (use in scripts/console)
 ```
 
 **Usage:**
 ```tcl
+# Get current environment (design scope/hierarchy) — use bare "env"
+env
+    # Returns: current scope path (e.g., "tb_module")
+
 # Get current environment (design scope/hierarchy)
 Atd::Environment
     # Returns: current scope path (e.g., "tb_module")
@@ -2076,7 +2085,7 @@ These are low-level commands used internally for message passing, RPC communicat
 
 | Purpose | Command | Usage |
 |---------|---------|-------|
-| **Query current design scope** | `Atd::Environment` | `Atd::Environment` |
+| **Query current design scope** | `env` (alias) or `Atd::Environment` | `env` ← preferred via _execute_tcl |
 | **Change design scope** | `Atd::Environment <path>` | `Atd::Environment /tb/dut` |
 | **List all commands** | `vcm::commands` | `vcm::commands` |
 | **Check if command exists** | `vcm::exists <name>` | `vcm::exists theme` |
@@ -2097,7 +2106,7 @@ These are low-level commands used internally for message passing, RPC communicat
 
 1. **Always start with `vcm::commands`** to see all available commands in your Visualizer version
 2. **Use `-help` flag** on any VCM command to get detailed help: `theme -help`
-3. **Design scope matters**: Use `Atd::Environment` before working with signals from specific hierarchy levels
+3. **Design scope matters**: Use bare `env` (via `_execute_tcl`) to query current scope; use `Atd::Environment <path>` to change scope
 4. **Test in Transcript**: Before automating complex scripts, test commands in the Transcript window
 5. **Combine time math** for flexible simulation stepping: `run [addTime [getactivecursortime] "1 us"]`
 6. **Session save/load** is powerful: Save different debug configurations as sessions for quick switching

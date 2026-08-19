@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { ChatHeader } from './components/ChatHeader'
 import { MessageComposer } from './components/MessageComposer.tsx'
 import { MessageList } from './components/MessageList.tsx'
-import type { AssistantMessage, Message, MessageSegment, StreamEvent } from './components/chatTypes'
+import { PermissionPrompt } from './components/PermissionPrompt.tsx'
+import type { AssistantMessage, Message, MessageSegment, PermissionRequestPayload, StreamEvent } from './components/chatTypes'
 import type { AgentOption } from './components/AgentSelection'
 import { useChatStream } from './hooks/useChatStream'
 import { useChatSocket } from './hooks/useChatSocket'
@@ -213,6 +214,12 @@ function applyStreamEvent(messages: Message[], event: StreamEvent): Message[] {
     return messagesToUpdate
   }
 
+  if (event.type === 'permission_request') {
+    // Permission prompts are handled out-of-band via permissionQueue state in
+    // App(); they never become a message segment.
+    return messagesToUpdate
+  }
+
   const updatedMessage = appendSegment(activeMessage, event)
   if (activeMessage === lastMessage) {
     messagesToUpdate[messagesToUpdate.length - 1] = updatedMessage
@@ -258,6 +265,7 @@ function App() {
   const sessionIdRef = useRef(generateSessionId())
   const pendingStreamEventsRef = useRef<StreamEvent[]>([])
   const streamFrameRef = useRef<number | null>(null)
+  const [permissionQueue, setPermissionQueue] = useState<PermissionRequestPayload[]>([])
 
   useEffect(() => {
     const handleVisualizerThemeChange = (event: Event) => {
@@ -298,9 +306,28 @@ function App() {
   }
 
   const handleStreamEvent = (event: StreamEvent) => {
+    if (event.type === 'permission_request') {
+      setPermissionQueue((prev) => [...prev, event.payload])
+      return
+    }
     pendingStreamEventsRef.current.push(event)
     if (streamFrameRef.current === null) {
       streamFrameRef.current = requestAnimationFrame(flushStreamEvents)
+    }
+  }
+
+  // Sends the user's decision to the backend so the blocked tool call can
+  // resume (approve_once / approve_all / deny), then dismisses the prompt.
+  const respondToPermission = async (requestId: string, action: 'approve_once' | 'approve_all' | 'deny', feedback?: string) => {
+    setPermissionQueue((prev) => prev.filter((request) => request.request_id !== requestId))
+    try {
+      await fetch(`/permission/${sessionIdRef.current}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ request_id: requestId, action, feedback }),
+      })
+    } catch {
+      // Best-effort: if this fails the request will eventually time out server-side.
     }
   }
 
@@ -328,6 +355,7 @@ function App() {
 
   const handleClearChat = () => {
     handleStop()
+    setPermissionQueue([])
     setMessages([createAssistantMessage({ segments: [createTextSegment('Hello! I am the Visualizer assistant. How can I help you today?')] })])
   }
 
@@ -392,6 +420,13 @@ function App() {
         healthStatus={healthStatus}
       />
       <MessageList messages={messages} isWaiting={isWaiting} progressText={progressText} />
+      {permissionQueue[0] && (
+        <PermissionPrompt
+          request={permissionQueue[0]}
+          queuedCount={permissionQueue.length - 1}
+          onRespond={respondToPermission}
+        />
+      )}
       <MessageComposer onSend={handleSend} disabled={isWaiting} onStop={streamMode ? handleStop : undefined} isStopping={streamWaiting} />
     </div>
   )

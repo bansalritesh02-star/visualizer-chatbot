@@ -25,7 +25,7 @@ def setup_frontend(app: FastAPI):
     async def serve_frontend(full_path: str):
         """Serve index.html for all routes except API endpoints."""
         # Skip API routes
-        if full_path.startswith(("chat", "interrupt", "health", "assets")):
+        if full_path.startswith(("chat", "interrupt", "permission", "health", "assets")):
             return {"error": "Not found"}, 404
         
         index_path = os.path.join(dist_path, "index.html")

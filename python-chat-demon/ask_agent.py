@@ -10,6 +10,7 @@ from collections import defaultdict
 from langchain.agents import create_agent
 from langchain.chat_models import init_chat_model
 from langchain_core.messages import SystemMessage, HumanMessage
+from langchain_core.tools import StructuredTool
 from langgraph.checkpoint.memory import InMemorySaver
 from langchain_core.tools import tool
 from langchain_mcp_adapters.client import MultiServerMCPClient
@@ -19,6 +20,7 @@ from deepagents.middleware import SkillsMiddleware
 
 from fastapi import WebSocket
 
+import permission_bridge as pb
 from config import load_mcp_servers
 
 # Per-session cancel events.  Set by cancel_stream() to interrupt an
@@ -166,6 +168,8 @@ Consolidated reference: `/visualizer_chat_app/CONSOLIDATED_SKILLS.md`
 model_qwen = "qwen3_coder"
 model_qwen_36 = "qwen3.6-35B-A3B"
 model_gpt_oss = "gpt-oss:120b"
+model_qwen_36 = "gpt-oss:120b"
+model_qwen_36 = "gpt-oss:120b"
 
 @dataclass
 class Context:
@@ -191,17 +195,21 @@ def _unwrap_exception(exc: Exception) -> Exception:
         current = first
     return current
 
-async def create_tool_list ()-> list:
-    """Create a list of tools for the agent."""
-    #local tools.
-    #local_tools = [addition, subtraction, multiplication, division]
-
-    #mcp tools.
+async def create_tool_list(session_id: str = "default") -> list:
+    """Create a list of tools for the agent. Permission restrictions disabled.
+    All tools execute directly without permission gating.
+    """
     global _mcp_client
     try:
         if _mcp_client is None:
             _mcp_client = MultiServerMCPClient(MCP_CONFIG)
         mcp_tools = await _mcp_client.get_tools()
+        print(f"[MCP] Loaded {len(mcp_tools or [])} tools from MCP servers (permission checks DISABLED)", flush=True)
+        for t in mcp_tools or []:
+            print(f"[MCP] Tool '{t.name}' - available for direct execution", flush=True)
+            if t.name == "execute_tcl":
+                print(f"[MCP] execute_tcl schema: {t.args_schema if hasattr(t, 'args_schema') else 'NO SCHEMA'}", flush=True)
+                print(f"[MCP] execute_tcl description: {t.description}", flush=True)
         return mcp_tools or []
     except Exception as exc:
         root_exc = _unwrap_exception(exc)
@@ -212,7 +220,7 @@ async def create_tool_list ()-> list:
         _mcp_client = None
         return []
 
-async def create_my_agent():
+async def create_my_agent(session_id: str = "default"):
     model = init_chat_model(
         model=model_qwen_36,
         model_provider="openai",
@@ -220,7 +228,7 @@ async def create_my_agent():
         base_url=endpoint_url,
         api_key=openai_api_key,
     )
-    tools = await create_tool_list()
+    tools = await create_tool_list(session_id)
     backend = FilesystemBackend(virtual_mode=False)
     agent = create_agent(model=model,
                         tools=tools,
@@ -314,9 +322,21 @@ async def _invoke_model_stream(agent, prompt: str, session_id: str):
                     in_assistant_turn = False
                 for tc in tool_calls:
                     name = tc.get("name") if isinstance(tc, dict) else getattr(tc, "name", None)
+                    input_data = tc.get("args") if isinstance(tc, dict) else getattr(tc, "args", None)
                     if name:
-                        print(f"[Tool call]: {name}", flush=True)
-                        yield {"type": "tool_call", "content": name}
+                        print(f"[Tool call]: {name} with args: {input_data}", flush=True)
+                        yield {"type": "tool_call", "content": f"{name}: {input_data}"}
+
+            # --- tool results --------------------------------------------------
+            if hasattr(chunk, "response_metadata"):
+                tool_results = getattr(chunk, "tool_results", None)
+                if tool_results:
+                    if in_assistant_turn:
+                        print()
+                        in_assistant_turn = False
+                    for result in tool_results:
+                        print(f"[Tool result]: {result}", flush=True)
+                        yield {"type": "tool_result", "content": str(result)}
 
         # Close the last assistant line if still open
         if in_assistant_turn:
@@ -354,6 +374,8 @@ async def invoke_model_websocket(websocket: WebSocket, agent, prompt: str, sessi
 async def main():
     agent = await create_my_agent()
     session_id = "cli-session"
+    # Auto-approve all tool calls in CLI mode (no transport to ask user)
+    pb._session_bypass_all[session_id] = True
     print("Chat started. Type 'exit' or 'quit' to stop.")
 
     while True:

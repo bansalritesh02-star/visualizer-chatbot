@@ -5,21 +5,84 @@ from pathlib import Path
 import os
 
 from copilot import CopilotClient, SessionEvent, SessionEventType
-from copilot.session import PermissionHandler
+from copilot.session import PermissionDecisionApproveOnce
+from copilot.generated.rpc import PermissionDecisionReject
 from copilot.session_events import (
     AssistantMessageData,
 )
 
+import permission_bridge as pb
 from config import load_mcp_servers
 #get skills directory. This is in the parent directory of the current working directory, named "skills".
 skills_dir = (Path.cwd().parent / "skills").resolve()
 mcpServers = load_mcp_servers(include_tools=True)
 
-async def create_gh_agent():
+# ============================================================================
+# Interactive permission handling
+# ============================================================================
+#
+# By default the SDK requires a decision for every tool invocation that can
+# affect the user's machine (shell commands, file writes, etc). Instead of
+# silently approving everything (PermissionHandler.approve_all), we surface
+# each request to the connected front-end (via permission_bridge) and block
+# the agent until the user responds. The user can approve/deny a single
+# request, or opt to bypass all further prompts for the rest of the session
+# ("Allow all").
+
+
+def _describe_permission_request(request) -> dict:
+    """Serialize an SDK PermissionRequest* variant into a JSON-safe dict for the UI."""
+    try:
+        details = request.to_dict()
+    except Exception:
+        details = {"kind": getattr(request, "kind", "unknown")}
+    return details
+
+
+def resolve_gh_permission(session_id: str, request_id: str, action: str, feedback: str | None = None) -> bool:
+    """Resolve a pending permission request (called from the /permission endpoint)."""
+    return pb.resolve_permission(session_id, request_id, action, feedback)
+
+
+def reset_gh_permission_bypass(session_id: str) -> None:
+    """Clear the "allow all" bypass for a session (e.g. on new/cleared chat)."""
+    pb.reset_bypass(session_id)
+
+
+def _make_permission_handler(session_id: str):
+    async def _permission_handler(request, invocation):
+        payload = _describe_permission_request(request)
+        # Visualizer MCP tool calls (payload["kind"] == "mcp") are scoped to
+        # the running Visualizer app, not arbitrary shell/file access, so
+        # they're exempt from the interactive prompt - see
+        # permission_bridge.EXEMPT_MCP_SERVERS.
+        if payload.get("kind") == "mcp" and pb.is_exempt_tool(
+            payload.get("toolName", ""), server_name=payload.get("serverName")
+        ):
+            return PermissionDecisionApproveOnce()
+        decision = await pb.request_permission(session_id, payload)
+        if pb.is_approved(decision):
+            return PermissionDecisionApproveOnce()
+        return PermissionDecisionReject(feedback=decision.get("feedback") or "User denied the request.")
+
+    return _permission_handler
+
+
+def register_gh_websocket(session_id: str, websocket: WebSocket) -> None:
+    """Register the live websocket for a session so permission requests can be
+    asked/answered in-band (legacy websocket transport)."""
+    pb.register_websocket(session_id, websocket)
+
+
+def unregister_gh_websocket(session_id: str) -> None:
+    pb.unregister_websocket(session_id)
+
+
+async def create_gh_agent(session_id: str = "default"):
     client = CopilotClient()
     await client.start()
     session = await client.create_session(
-        on_permission_request=PermissionHandler.approve_all,
+        on_permission_request=_make_permission_handler(session_id),
         model="claude-sonnet-4.6",
         streaming=True,
         mcp_servers=mcpServers,
@@ -111,6 +174,10 @@ async def _invoke_model_stream(agent, prompt: str, session_id: str):
             idle_event.set()
 
     unsubscribe = agent.on(handler)
+    # Registering the queue lets the session's permission handler (see
+    # _make_permission_handler) push "permission_request" events into this
+    # stream so the front-end can prompt the user for approval.
+    pb.register_stream_queue(session_id, token_queue)
     try:
         await agent.send(prompt)
         while True:
@@ -135,6 +202,7 @@ async def _invoke_model_stream(agent, prompt: str, session_id: str):
             raise error_event
     finally:
         unsubscribe()
+        pb.unregister_stream_queue(session_id, token_queue)
 
 async def _invoke_model(agent, prompt: str, session_id: str):
     response = await agent.send_and_wait(prompt)

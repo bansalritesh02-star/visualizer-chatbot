@@ -9,6 +9,7 @@ from pathlib import Path
 from mcp.client.sse import sse_client
 from mcp import ClientSession
 
+import permission_bridge as pb
 from config import DEFAULT_CLAUDE_MODEL, load_mcp_url
 
 load_dotenv(dotenv_path=Path(__file__).parent / ".env")
@@ -332,6 +333,35 @@ async def _run_tool(session: ClientSession | None, tool_name: str, tool_input: d
     return await _call(session)
 
 
+async def _run_tool_with_permission(
+    session_id: str, session: ClientSession | None, tool_name: str, tool_input: dict
+) -> str:
+    """Ask the user for permission before executing a tool, then dispatch it.
+
+    ``read_skill`` is a local, read-only lookup (no side effects on the user's
+    machine) so it is exempt from the permission prompt. MCP tools from the
+    Visualizer service (the only configured MCP server here) are also exempt
+    since they're scoped to the running Visualizer app, not arbitrary shell/
+    file access - see permission_bridge.EXEMPT_MCP_SERVERS.
+    """
+    needs_permission = tool_name != "read_skill" and not pb.is_exempt_tool(
+        tool_name, server_name="questa-visualizer-service"
+    )
+    if needs_permission:
+        payload = {
+            "kind": "tool",
+            "tool_name": tool_name,
+            "tool_input": tool_input,
+            "intention": _tool_display_name(tool_name, tool_input),
+        }
+        decision = await pb.request_permission(session_id, payload)
+        if not pb.is_approved(decision):
+            feedback = decision.get("feedback") or "User denied the request."
+            return f"Permission denied: {feedback}"
+
+    return await _run_tool(session, tool_name, tool_input)
+
+
 def _tool_display_name(name: str, tool_input: dict) -> str:
     if name == "read_skill":
         skill = tool_input.get("skill_name", "")
@@ -354,6 +384,9 @@ async def _invoke_model_stream(client, prompt: str, session_id: str):
     # Anthropic/httpx AnyIO cancel scopes are always entered and exited within
     # the same asyncio Task.
     queue: asyncio.Queue[dict | None] = asyncio.Queue()
+    # Lets _run_tool_with_permission push "permission_request" events into
+    # this same stream so the front-end can prompt for approval mid-turn.
+    pb.register_stream_queue(session_id, queue)
 
     async def _run() -> None:
         try:
@@ -404,7 +437,7 @@ async def _invoke_model_stream(client, prompt: str, session_id: str):
                 tool_results = []
                 for block in tool_use_blocks:
                     try:
-                        result_text = await _run_tool(mcp_session, block.name, block.input)
+                        result_text = await _run_tool_with_permission(session_id, mcp_session, block.name, block.input)
                     except Exception as e:
                         result_text = f"Error: {e}"
                     tool_results.append({
@@ -427,6 +460,7 @@ async def _invoke_model_stream(client, prompt: str, session_id: str):
                 break
             yield item
     finally:
+        pb.unregister_stream_queue(session_id, queue)
         _cancel_events.pop(session_id, None)
         if not task.done():
             task.cancel()
@@ -463,7 +497,7 @@ async def _invoke_model(client, prompt: str, session_id: str) -> str:
         tool_results = []
         for block in tool_use_blocks:
             try:
-                result_text = await _run_tool(mcp_session, block.name, block.input)
+                result_text = await _run_tool_with_permission(session_id, mcp_session, block.name, block.input)
             except Exception as e:
                 result_text = f"Error: {e}"
             tool_results.append({

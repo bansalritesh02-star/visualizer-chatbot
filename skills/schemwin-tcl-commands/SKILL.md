@@ -28,14 +28,18 @@ Apply this skill for **deeper schematic-window operations** beyond generic Visua
 
 3. **Window chrome** (dock, undock, close, collapse, state) uses dedicated MCP tools (`_dock`, `_undock`, `_close_window`, `_get_state`, etc.) with `window_type: "schematic"`.
 
-4. **Design context** (scope, hierarchy, signals) uses other MCP tools (`_execute_tcl environment`, `_get_child_inst`, `_find_signal_by_name`, etc.) when paths are needed for `find` / `select`.
+4. **Design context** (scope, hierarchy, signals) uses other MCP tools (`_get_child_inst`, `_find_signal_by_name`, etc.) when paths are needed for `find` / `select`.
+
+> **Current scope:** Always use `_execute_tcl` with command `env` — it returns the current scope name directly.
+> **Do NOT** try `env currscope`, `environment currscope`, or `env list scope` — these all fail.
 
 ## Standard workflow
 
 ```
 - [ ] Ensure design/waveform is loaded in Visualizer
 - [ ] Open schematic: view schematic → capture handle
-- [ ] Optionally set scope: cd <hierarchical_path> or use environment
+- [ ] Get current scope: _execute_tcl "env"  (just "env" — not "env currscope" or "environment currscope")
+- [ ] Optionally change scope: cd <hierarchical_path>
 - [ ] Run schemWinCls sub-command(s) on the handle
 - [ ] Verify result from Tcl output; use _get_state if window state matters
 ```
@@ -61,6 +65,7 @@ Runtime help: `<win> help`
 
 | Goal | Command |
 |------|---------|
+| **Get current scope** | `_execute_tcl "env"` (bare `env`, no args) |
 | Find/highlight object | `<win> find <path>` |
 | Find multiple | `<win> find_multiple <obj1> <obj2> ...` |
 | Select object | `<win> select <target>` |

@@ -12,7 +12,7 @@ from ask_claude_sdk_agent import cancel_claude_sdk_stream
 from ask_fuse_agent import cancel_fuse_stream
 
 from ask_agent import create_my_agent, invoke_model_stream
-from ask_githubcopilot import create_gh_agent, invoke_gh_model_stream
+from ask_githubcopilot import create_gh_agent, invoke_gh_model_stream, resolve_gh_permission
 from ask_claude_agent import create_claude_agent, invoke_claude_model_stream
 from ask_claude_sdk_agent import (
     create_claude_sdk_agent,
@@ -65,15 +65,15 @@ async def get_agent(lm_type: str, session_id: str) -> Any:
         agent = agents.get(agent_key)
         if agent is None:
             if lm_type == "dvt llms":
-                agent = await create_my_agent()
+                agent = await create_my_agent(session_id)
             elif lm_type == "claude agent":
                 agent = await create_claude_agent()
             elif lm_type == "claude sdk agent":
-                agent = await create_claude_sdk_agent()
+                agent = await create_claude_sdk_agent(session_id)
             elif lm_type == "fuse ai":
                 agent = await create_fuse_agent()
             else:
-                agent = await create_gh_agent()
+                agent = await create_gh_agent(session_id)
             agents[agent_key] = agent
         return agent
 
@@ -165,6 +165,27 @@ def setup_backend(app: FastAPI) -> None:
             if agent:
                 await cancel_gh_stream(agent)
         return {"status": "interrupted", "session_id": session_id}
+
+    @app.post("/permission/{session_id}")
+    async def permission_response(session_id: str, request: Request):
+        """Resolve a pending permission request raised during a /chat stream.
+
+        Body: {"request_id": str, "action": "approve_once"|"approve_all"|"deny", "feedback"?: str}
+        """
+        body = await request.json()
+        request_id = body.get("request_id")
+        action = body.get("action")
+        feedback = body.get("feedback")
+        if not request_id or action not in ("approve_once", "approve_all", "deny"):
+            return JSONResponse(status_code=400, content={"error": "request_id and a valid action are required"})
+
+        resolved = resolve_gh_permission(session_id, request_id, action, feedback)
+        if not resolved:
+            return JSONResponse(
+                status_code=404,
+                content={"error": "No pending permission request found for that request_id"},
+            )
+        return {"status": "resolved", "request_id": request_id, "action": action}
 
     @app.get("/health")
     async def health():

@@ -13,6 +13,7 @@ from dotenv import load_dotenv
 from mcp.client.sse import sse_client
 from mcp import ClientSession
 
+import permission_bridge as pb
 from config import load_mcp_servers
 
 load_dotenv(dotenv_path=Path(__file__).parent / ".env")
@@ -297,6 +298,36 @@ async def _run_tool(session: ClientSession, tool_name: str, tool_input: dict) ->
             raise RuntimeError(f"MCP tool '{tool_name}' failed after reconnect: {retry_err}") from retry_err
 
 
+def _fuse_tool_display(name: str, args: dict) -> str:
+    if name in ("execute_tcl", "_execute_tcl") and isinstance(args, dict) and "command" in args:
+        return f"{name} (Tcl: {args['command']})"
+    return name
+
+
+async def _run_tool_with_permission(session_id: str, session: ClientSession, tool_name: str, tool_input: dict) -> str:
+    """Ask the user for permission before executing an MCP tool call.
+
+    Tools from the Visualizer MCP server are exempt from the prompt (scoped
+    to the running Visualizer app, not arbitrary shell/file access) - see
+    permission_bridge.EXEMPT_MCP_SERVERS.
+    """
+    if pb.is_exempt_tool(tool_name, server_name="questa-visualizer-service"):
+        return await _run_tool(session, tool_name, tool_input)
+
+    payload = {
+        "kind": "tool",
+        "tool_name": tool_name,
+        "tool_input": tool_input,
+        "intention": _fuse_tool_display(tool_name, tool_input),
+    }
+    decision = await pb.request_permission(session_id, payload)
+    if not pb.is_approved(decision):
+        feedback = decision.get("feedback") or "User denied the request."
+        return f"Permission denied: {feedback}"
+
+    return await _run_tool(session, tool_name, tool_input)
+
+
 async def _invoke_fuse_stream(model, prompt: str, session_id: str):
     history = _histories.setdefault(session_id, [SYSTEM_PROMPT])
     history.append(HumanMessage(content=prompt))
@@ -312,6 +343,9 @@ async def _invoke_fuse_stream(model, prompt: str, session_id: str):
     #   RuntimeError: Attempted to exit a cancel scope that isn't the
     #                 current tasks's current cancel scope
     queue: asyncio.Queue[dict | None] = asyncio.Queue()
+    # Lets _run_tool_with_permission push "permission_request" events into
+    # this same stream so the front-end can prompt for approval mid-turn.
+    pb.register_stream_queue(session_id, queue)
 
     async def _run() -> None:
         try:
@@ -366,7 +400,7 @@ async def _invoke_fuse_stream(model, prompt: str, session_id: str):
                         args = tc.get("args", {})
                         if isinstance(args, str):
                             args = json.loads(args)
-                        result_text = await _run_tool(mcp_session, tc["name"], args)
+                        result_text = await _run_tool_with_permission(session_id, mcp_session, tc["name"], args)
                     except Exception as e:
                         result_text = f"Error: {e}"
                     history.append(ToolMessage(content=result_text, tool_call_id=tc["id"]))
@@ -383,6 +417,7 @@ async def _invoke_fuse_stream(model, prompt: str, session_id: str):
                 break
             yield item
     finally:
+        pb.unregister_stream_queue(session_id, queue)
         _cancel_events.pop(session_id, None)
         if not task.done():
             task.cancel()
@@ -414,7 +449,7 @@ async def _invoke_fuse(model, prompt: str, session_id: str) -> str:
                 args = tc.get("args", {})
                 if isinstance(args, str):
                     args = json.loads(args)
-                result_text = await _run_tool(mcp_session, tc["name"], args)
+                result_text = await _run_tool_with_permission(session_id, mcp_session, tc["name"], args)
             except Exception as e:
                 result_text = f"Error: {e}"
             history.append(ToolMessage(content=result_text, tool_call_id=tc["id"]))

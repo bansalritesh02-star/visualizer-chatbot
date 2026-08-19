@@ -378,6 +378,104 @@
   animation: cursor-blink 0.8s step-end infinite;
 }
 
+/* ── Permission prompt ────────────────────────────────────────────────────── */
+
+.permission-prompt {
+  margin: 0 12px 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-tool-call);
+  border-left: 3px solid var(--border-tool-call);
+  background: var(--bg-tool-call);
+  color: var(--color-text-tool-call);
+  border-radius: 6px;
+}
+
+.permission-prompt-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.permission-prompt-title {
+  font-weight: 600;
+}
+
+.permission-queue-count {
+  font-size: 12px;
+  opacity: 0.75;
+}
+
+.permission-intention {
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+
+.permission-command,
+.permission-diff {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-x: auto;
+  max-height: 220px;
+  overflow-y: auto;
+  background: var(--bg-code-block);
+  color: var(--color-code-block);
+  padding: 6px 8px;
+  border-radius: 4px;
+  margin: 0 0 6px;
+}
+
+.permission-file-name {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+  font-size: 12px;
+  word-break: break-all;
+  margin-bottom: 6px;
+}
+
+.permission-warning {
+  color: #c0392b;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.permission-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.permission-btn {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 6px 12px;
+  font-size: 13px;
+  cursor: pointer;
+  background: var(--bg-review-btn);
+  color: var(--color-text);
+}
+
+.permission-btn:hover {
+  background: var(--bg-review-btn-active);
+}
+
+.permission-btn-approve {
+  background: var(--accent);
+  color: var(--color-message-user);
+  border-color: var(--accent);
+}
+
+.permission-btn-approve-all {
+  border-color: var(--accent);
+}
+
+.permission-btn-deny {
+  color: #c0392b;
+  border-color: #c0392b;
+}
+
 /* ── Input area ───────────────────────────────────────────────────────────── */
 
 .message-input-container {

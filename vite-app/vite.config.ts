@@ -18,6 +18,9 @@ export default defineConfig({
       '/interrupt': {
         target: 'http://127.0.0.1:8765',
       },
+      '/permission': {
+        target: 'http://127.0.0.1:8765',
+      },
       '/health': {
         target: 'http://127.0.0.1:8765',
       },
