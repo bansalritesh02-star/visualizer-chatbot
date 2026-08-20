@@ -178,6 +178,35 @@ class Context:
 
 MCP_CONFIG = load_mcp_servers()
 
+# ── Normalize shared mcp.json for langchain_mcp_adapters ──
+# mcp.json (shared with the GitHub Copilot SDK / VS Code MCP config format)
+# describes each server's transport via a "type" key, e.g. {"type": "sse"}.
+# langchain_mcp_adapters.MultiServerMCPClient instead requires a "transport"
+# key with the same values ("stdio" | "sse" | "streamable_http" | "websocket").
+# Without this translation, MultiServerMCPClient(MCP_CONFIG) raises
+# "Missing 'transport' key" for every server and create_tool_list() silently
+# swallows the error, returning zero tools - the agent never gets MCP access.
+_TRANSPORT_ALIASES = {"http": "streamable_http", "streamable-http": "streamable_http"}
+
+
+def _to_langchain_mcp_config(servers: dict) -> dict:
+    """Translate mcp.json's {"type": ...} server configs into the
+    {"transport": ...} shape expected by MultiServerMCPClient."""
+    converted: dict = {}
+    for name, server_config in servers.items():
+        cfg = dict(server_config)
+        transport = cfg.pop("transport", None) or cfg.pop("type", None)
+        if transport is None:
+            raise ValueError(
+                f"MCP server '{name}' is missing a 'type'/'transport' key in mcp.json"
+            )
+        cfg["transport"] = _TRANSPORT_ALIASES.get(transport, transport)
+        converted[name] = cfg
+    return converted
+
+
+LANGCHAIN_MCP_CONFIG = _to_langchain_mcp_config(MCP_CONFIG)
+
 # ── MCP client singleton ──
 _mcp_client = None
 _mcp_agent = None
@@ -202,7 +231,7 @@ async def create_tool_list(session_id: str = "default") -> list:
     global _mcp_client
     try:
         if _mcp_client is None:
-            _mcp_client = MultiServerMCPClient(MCP_CONFIG)
+            _mcp_client = MultiServerMCPClient(LANGCHAIN_MCP_CONFIG)
         mcp_tools = await _mcp_client.get_tools()
         print(f"[MCP] Loaded {len(mcp_tools or [])} tools from MCP servers (permission checks DISABLED)", flush=True)
         for t in mcp_tools or []:
