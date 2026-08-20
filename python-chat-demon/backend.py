@@ -5,20 +5,14 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.responses import StreamingResponse, JSONResponse
 
-from ask_agent import cancel_stream as cancel_agent_stream
-from ask_githubcopilot import cancel_gh_stream
-from ask_claude_agent import cancel_claude_stream
-from ask_claude_sdk_agent import cancel_claude_sdk_stream
-from ask_fuse_agent import cancel_fuse_stream
-
-from ask_agent import create_my_agent, invoke_model_stream
-from ask_githubcopilot import create_gh_agent, invoke_gh_model_stream, resolve_gh_permission
-from ask_claude_agent import create_claude_agent, invoke_claude_model_stream
+from ask_githubcopilot import cancel_gh_stream, create_gh_agent, invoke_gh_model_stream, resolve_gh_permission
+from ask_claude_agent import cancel_claude_stream, create_claude_agent, invoke_claude_model_stream
 from ask_claude_sdk_agent import (
+    cancel_claude_sdk_stream,
     create_claude_sdk_agent,
     invoke_claude_sdk_model_stream,
 )
-from ask_fuse_agent import create_fuse_agent, invoke_fuse_model_stream
+from ask_fuse_agent import cancel_fuse_stream, create_fuse_agent, invoke_fuse_model_stream
 
 agents: dict[tuple[str, str], Any] = {}
 
@@ -65,6 +59,7 @@ async def get_agent(lm_type: str, session_id: str) -> Any:
         agent = agents.get(agent_key)
         if agent is None:
             if lm_type == "dvt llms":
+                from ask_agent import create_my_agent
                 agent = await create_my_agent(session_id)
             elif lm_type == "claude agent":
                 agent = await create_claude_agent()
@@ -81,6 +76,7 @@ async def get_agent(lm_type: str, session_id: str) -> Any:
 async def sse_token_stream(request: Request, agent, user_message: str, lm_type: str, session_id: str):
     try:
         if lm_type == "dvt llms":
+            from ask_agent import invoke_model_stream
             async for event in invoke_model_stream(agent, user_message, session_id):
                 if await request.is_disconnected():
                     print(f"Client disconnected - stopping stream for message: {user_message}")
@@ -147,6 +143,7 @@ def setup_backend(app: FastAPI) -> None:
         print(f"\033[32mInterrupt received for session:\033[0m {session_id}", flush=True)
         lm_type = _normalize_lm_type(body.get("lm_type", "dvt llms"))
         if lm_type == "dvt llms":
+            from ask_agent import cancel_stream as cancel_agent_stream
             cancel_agent_stream(session_id)
         elif lm_type == "claude agent":
             cancel_claude_stream(session_id)
