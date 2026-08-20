@@ -47,7 +47,8 @@ py-modules = [
 "frontend",
 "backend",
 "bundle",
-"tools"
+"tools",
+"permission_bridge"
 ]
 
 [project.scripts]
