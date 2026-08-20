@@ -766,6 +766,17 @@
   }
 }
 
+@keyframes health-dot-flash {
+  0%, 100% {
+    opacity: 1;
+    box-shadow: 0 0 4px rgba(231, 76, 60, 0.6);
+  }
+  50% {
+    opacity: 0.4;
+    box-shadow: 0 0 2px rgba(231, 76, 60, 0.3);
+  }
+}
+
 .typing-indicator .progress-text {
   font-size: 12px;
   color: var(--color-text-muted);
@@ -796,6 +807,7 @@
 .health-dot--error {
   background: #e74c3c;
   box-shadow: 0 0 4px rgba(231, 76, 60, 0.6);
+  animation: health-dot-flash 1.2s infinite ease-in-out;
 }
 
 .health-dot--checking {
