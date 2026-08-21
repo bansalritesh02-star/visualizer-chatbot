@@ -27,7 +27,20 @@ def setup_frontend(app: FastAPI):
         # Skip API routes
         if full_path.startswith(("chat", "interrupt", "permission", "health", "assets")):
             return {"error": "Not found"}, 404
-        
+
+        # Serve root-level static files from dist (e.g. favicon.svg, icons.svg)
+        # if they exist, instead of falling back to index.html.
+        if full_path:
+            candidate_path = os.path.normpath(os.path.join(dist_path, full_path))
+            dist_real_path = os.path.realpath(dist_path)
+            candidate_real_path = os.path.realpath(candidate_path)
+            if (
+                os.path.commonpath((dist_real_path, candidate_real_path))
+                == dist_real_path
+                and os.path.isfile(candidate_real_path)
+            ):
+                return FileResponse(candidate_real_path)
+
         index_path = os.path.join(dist_path, "index.html")
         if os.path.exists(index_path):
             return FileResponse(index_path)

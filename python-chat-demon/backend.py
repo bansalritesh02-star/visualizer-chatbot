@@ -5,14 +5,14 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.responses import StreamingResponse, JSONResponse
 
-from ask_githubcopilot import cancel_gh_stream, create_gh_agent, invoke_gh_model_stream, resolve_gh_permission
-from ask_claude_agent import cancel_claude_stream, create_claude_agent, invoke_claude_model_stream
-from ask_claude_sdk_agent import (
-    cancel_claude_sdk_stream,
-    create_claude_sdk_agent,
-    invoke_claude_sdk_model_stream,
-)
-from ask_fuse_agent import cancel_fuse_stream, create_fuse_agent, invoke_fuse_model_stream
+# NOTE: The provider agent modules (ask_githubcopilot, ask_claude_agent,
+# ask_claude_sdk_agent, ask_fuse_agent) each pull in heavyweight SDKs
+# (anthropic, mcp, langchain, jsonschema, opentelemetry, ...) that together
+# take several seconds to import. They used to be imported eagerly here at
+# module load time, which delayed uvicorn from binding the port / answering
+# /health until every provider SDK had been imported - even for lm_types the
+# user never selects. They are now imported lazily, on first use, per
+# lm_type, inside the functions below.
 
 agents: dict[tuple[str, str], Any] = {}
 
@@ -62,12 +62,16 @@ async def get_agent(lm_type: str, session_id: str) -> Any:
                 from ask_agent import create_my_agent
                 agent = await create_my_agent(session_id)
             elif lm_type == "claude agent":
+                from ask_claude_agent import create_claude_agent
                 agent = await create_claude_agent()
             elif lm_type == "claude sdk agent":
+                from ask_claude_sdk_agent import create_claude_sdk_agent
                 agent = await create_claude_sdk_agent(session_id)
             elif lm_type == "fuse ai":
+                from ask_fuse_agent import create_fuse_agent
                 agent = await create_fuse_agent()
             else:
+                from ask_githubcopilot import create_gh_agent
                 agent = await create_gh_agent(session_id)
             agents[agent_key] = agent
         return agent
@@ -83,24 +87,28 @@ async def sse_token_stream(request: Request, agent, user_message: str, lm_type: 
                     break
                 yield f"data: {json.dumps(event)}\n\n"
         elif lm_type == "claude agent":
+            from ask_claude_agent import invoke_claude_model_stream
             async for event in invoke_claude_model_stream(agent, user_message, session_id):
                 if await request.is_disconnected():
                     print(f"Client disconnected - stopping stream for message: {user_message}")
                     break
                 yield f"data: {json.dumps(event)}\n\n"
         elif lm_type == "claude sdk agent":
+            from ask_claude_sdk_agent import invoke_claude_sdk_model_stream
             async for event in invoke_claude_sdk_model_stream(agent, user_message, session_id):
                 if await request.is_disconnected():
                     print(f"Client disconnected - stopping stream for message: {user_message}")
                     break
                 yield f"data: {json.dumps(event)}\n\n"
         elif lm_type == "fuse ai":
+            from ask_fuse_agent import invoke_fuse_model_stream
             async for event in invoke_fuse_model_stream(agent, user_message, session_id):
                 if await request.is_disconnected():
                     print(f"Client disconnected - stopping stream for message: {user_message}")
                     break
                 yield f"data: {json.dumps(event)}\n\n"
         else:
+            from ask_githubcopilot import invoke_gh_model_stream
             async for event in invoke_gh_model_stream(agent, user_message, session_id):
                 if await request.is_disconnected():
                     print(f"Client disconnected - stopping stream for message: {user_message}")
@@ -146,8 +154,10 @@ def setup_backend(app: FastAPI) -> None:
             from ask_agent import cancel_stream as cancel_agent_stream
             cancel_agent_stream(session_id)
         elif lm_type == "claude agent":
+            from ask_claude_agent import cancel_claude_stream
             cancel_claude_stream(session_id)
         elif lm_type == "claude sdk agent":
+            from ask_claude_sdk_agent import cancel_claude_sdk_stream
             agent = agents.get(("claude sdk agent", session_id))
             cancel_claude_sdk_stream(session_id)
             if agent is not None:
@@ -156,8 +166,10 @@ def setup_backend(app: FastAPI) -> None:
                 except Exception as e:
                     print(f"[claude-sdk] interrupt() failed: {e}", flush=True)
         elif lm_type == "fuse ai":
+            from ask_fuse_agent import cancel_fuse_stream
             cancel_fuse_stream(session_id)
         elif lm_type == "github copilot":
+            from ask_githubcopilot import cancel_gh_stream
             agent = agents.get(("github copilot", session_id))
             if agent:
                 await cancel_gh_stream(agent)
@@ -176,6 +188,7 @@ def setup_backend(app: FastAPI) -> None:
         if not request_id or action not in ("approve_once", "approve_all", "deny"):
             return JSONResponse(status_code=400, content={"error": "request_id and a valid action are required"})
 
+        from ask_githubcopilot import resolve_gh_permission
         resolved = resolve_gh_permission(session_id, request_id, action, feedback)
         if not resolved:
             return JSONResponse(
