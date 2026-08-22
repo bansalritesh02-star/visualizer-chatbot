@@ -1,0 +1,817 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Visualizer Agentic Architecture — WebEngine Chatbot &amp; vite-app</title>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --bg-card: #1a2332;
+      --bg-code: #0d1117;
+      --border: #2d3a4d;
+      --text: #e6edf3;
+      --text-muted: #8b949e;
+      --accent: #58a6ff;
+      --accent-2: #3fb950;
+      --accent-3: #d2a8ff;
+      --accent-4: #f0883e;
+      --warn: #ffa657;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+
+    header {
+      background: linear-gradient(135deg, #1a2332 0%, #0f3460 100%);
+      border-bottom: 1px solid var(--border);
+      padding: 2.5rem 2rem 2rem;
+    }
+
+    header h1 {
+      margin: 0 0 0.5rem;
+      font-size: 1.85rem;
+      font-weight: 600;
+    }
+
+    header p {
+      margin: 0;
+      color: var(--text-muted);
+      max-width: 52rem;
+    }
+
+    nav {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: rgba(15, 20, 25, 0.92);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+      padding: 0.75rem 2rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem 1.25rem;
+    }
+
+    nav a {
+      color: var(--accent);
+      text-decoration: none;
+      font-size: 0.875rem;
+    }
+
+    nav a:hover { text-decoration: underline; }
+
+    main {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 2rem;
+    }
+
+    section {
+      margin-bottom: 3rem;
+    }
+
+    h2 {
+      font-size: 1.35rem;
+      margin: 0 0 1rem;
+      padding-bottom: 0.5rem;
+      border-bottom: 2px solid var(--border);
+      color: var(--accent);
+    }
+
+    h3 {
+      font-size: 1.05rem;
+      margin: 1.5rem 0 0.75rem;
+      color: var(--accent-3);
+    }
+
+    p { margin: 0 0 1rem; }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.25rem 1.5rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .layer-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 1rem;
+      margin: 1rem 0;
+    }
+
+    .layer {
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      border: 1px solid var(--border);
+    }
+
+    .layer-1 { background: rgba(88, 166, 255, 0.12); border-color: rgba(88, 166, 255, 0.35); }
+    .layer-2 { background: rgba(63, 185, 80, 0.12); border-color: rgba(63, 185, 80, 0.35); }
+    .layer-3 { background: rgba(210, 168, 255, 0.12); border-color: rgba(210, 168, 255, 0.35); }
+    .layer-4 { background: rgba(240, 136, 62, 0.12); border-color: rgba(240, 136, 62, 0.35); }
+
+    .layer strong { display: block; margin-bottom: 0.35rem; font-size: 0.95rem; }
+    .layer span { font-size: 0.85rem; color: var(--text-muted); }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+      margin: 1rem 0;
+    }
+
+    th, td {
+      border: 1px solid var(--border);
+      padding: 0.6rem 0.85rem;
+      text-align: left;
+      vertical-align: top;
+    }
+
+    th {
+      background: var(--bg-code);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    tr:nth-child(even) td { background: rgba(255, 255, 255, 0.02); }
+
+    code, .path {
+      font-family: "Cascadia Code", "Fira Code", Consolas, monospace;
+      font-size: 0.82rem;
+      background: var(--bg-code);
+      padding: 0.15rem 0.4rem;
+      border-radius: 4px;
+      color: var(--accent-2);
+    }
+
+    pre {
+      background: var(--bg-code);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      overflow-x: auto;
+      font-size: 0.82rem;
+      line-height: 1.5;
+      margin: 1rem 0;
+    }
+
+    pre code {
+      background: none;
+      padding: 0;
+      color: var(--text);
+    }
+
+    .diagram-wrap {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.5rem;
+      margin: 1.25rem 0;
+      overflow-x: auto;
+    }
+
+    .diagram-wrap .mermaid {
+      display: flex;
+      justify-content: center;
+    }
+
+    .port-badge {
+      display: inline-block;
+      background: rgba(88, 166, 255, 0.2);
+      color: var(--accent);
+      border: 1px solid rgba(88, 166, 255, 0.4);
+      border-radius: 999px;
+      padding: 0.15rem 0.6rem;
+      font-size: 0.78rem;
+      font-family: monospace;
+      margin-right: 0.35rem;
+    }
+
+    .note {
+      border-left: 4px solid var(--warn);
+      background: rgba(255, 166, 87, 0.08);
+      padding: 0.85rem 1rem;
+      border-radius: 0 8px 8px 0;
+      font-size: 0.9rem;
+      margin: 1rem 0;
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 1.5rem 2rem;
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 0.85rem;
+    }
+
+    ul { margin: 0.5rem 0 1rem; padding-left: 1.25rem; }
+    li { margin-bottom: 0.35rem; }
+
+    @media print {
+      nav { display: none; }
+      body { background: #fff; color: #000; }
+      .card, .diagram-wrap, th { background: #f5f5f5; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Visualizer Agentic Architecture</h1>
+    <p>
+      End-to-end reference for the <strong>WebEngine Chatbot</strong> (Qt/C++ plugin),
+      <strong>vite-app</strong> (React SPA), <strong>python-chat-demon</strong> (FastAPI),
+      and <strong>MCP/gRPC</strong> integration inside Questa Visualizer.
+    </p>
+  </header>
+
+  <nav>
+    <a href="#overview">Overview</a>
+    <a href="#system-diagram">System Diagram</a>
+    <a href="#layers">Layers</a>
+    <a href="#startup">Startup</a>
+    <a href="#webengine">WebEngine Plugin</a>
+    <a href="#bridge">Qt ↔ SPA Bridge</a>
+    <a href="#vite-app">vite-app</a>
+    <a href="#python">Python Backend</a>
+    <a href="#mcp-flow">MCP Tool Flow</a>
+    <a href="#sequence">Sequence</a>
+    <a href="#dev-prod">Dev vs Prod</a>
+    <a href="#files">Key Files</a>
+  </nav>
+
+  <main>
+    <section id="overview">
+      <h2>Executive Summary</h2>
+      <p>
+        The agentic solution lets users chat with LLM agents inside Visualizer. Agents call
+        <strong>MCP tools</strong> that reach Visualizer through <strong>gRPC</strong>.
+        The chat UI is a React app embedded in a <strong>QWebEngineView</strong> dock window.
+      </p>
+
+      <div class="layer-grid">
+        <div class="layer layer-1">
+          <strong>Layer 1 — Visualizer (C++/Qt)</strong>
+          <span>Design/wave UI, gRPC server, MCP launcher, process orchestration</span>
+        </div>
+        <div class="layer layer-2">
+          <strong>Layer 2 — WebEngine Chatbot</strong>
+          <span>VXC plugin, <code>visualizer_chat_window</code>, JS bridge via CustomEvents</span>
+        </div>
+        <div class="layer layer-3">
+          <strong>Layer 3 — Chat Orchestrator (Python)</strong>
+          <span>FastAPI on :8765, multi-agent LLM backends, MCP client</span>
+        </div>
+        <div class="layer layer-4">
+          <strong>Layer 4 — vite-app (React)</strong>
+          <span>Chat UI, SSE streaming, theme sync, permission prompts</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="system-diagram">
+      <h2>System Block Diagram</h2>
+      <div class="diagram-wrap">
+        <pre class="mermaid">
+flowchart TB
+    subgraph VIS["Visualizer Process (hdlclient)"]
+        direction TB
+        MAIN["hdlstudio_main.cxx"]
+        GRPC["Embedded gRPC Server"]
+        RPC["RPC Handlers\nDesign / Wave / DI"]
+        MT["runOnMainThread()\nMain-thread gate"]
+        VXC["vxcWebEngineChatBot.so"]
+        WE["WebEngineWindow\nQWebEngineView"]
+        ASK["Ask Agent toolbar\nwave / source / etc."]
+        MAIN --> GRPC
+        GRPC --> RPC
+        RPC --> MT
+        VXC --> WE
+        ASK -->|"mSendAgentMessage()"| WE
+    end
+
+    subgraph PY["python-chat-demon (bundle.py)"]
+        direction TB
+        BUNDLE["FastAPI :8765"]
+        BE["backend.py\n/chat /permission /health"]
+        FE["frontend.py\nserves vite-app/dist"]
+        AGENTS["ask_* agents\nClaude, Copilot, LangGraph…"]
+        MCPC["langchain MCP client"]
+        BUNDLE --> BE
+        BUNDLE --> FE
+        BE --> AGENTS
+        AGENTS --> MCPC
+    end
+
+    subgraph UI["vite-app (React SPA)"]
+        APP["App.tsx"]
+        SSE["useChatStream\nPOST /chat SSE"]
+        PERM["PermissionPrompt"]
+        APP --> SSE
+        APP --> PERM
+    end
+
+    subgraph MCP["MCP Server (external Python)"]
+        MCPPY["mcp_server.py :8080 SSE"]
+    end
+
+    MAIN -->|"spawn"| MCPPY
+    MAIN -->|"spawn bundle.py"| BUNDLE
+    WE -->|"http://127.0.0.1:8765/"| APP
+    FE -.->|"static assets"| APP
+    SSE --> BE
+    PERM -->|"POST /permission"| BE
+    MCPC -->|"http://localhost:8080/sse"| MCPPY
+    MCPPY -->|"gRPC :50051"| GRPC
+
+    classDef cpp fill:#1f3a5f,stroke:#58a6ff,color:#e6edf3
+    classDef py fill:#2d1f4e,stroke:#d2a8ff,color:#e6edf3
+    classDef ui fill:#3d2a14,stroke:#f0883e,color:#e6edf3
+    classDef mcp fill:#1a3d2e,stroke:#3fb950,color:#e6edf3
+    class MAIN,GRPC,RPC,MT,VXC,WE,ASK cpp
+    class BUNDLE,BE,FE,AGENTS,MCPC py
+    class APP,SSE,PERM ui
+    class MCPPY mcp
+        </pre>
+      </div>
+    </section>
+
+    <section id="layers">
+      <h2>Communication Paths</h2>
+      <div class="diagram-wrap">
+        <pre class="mermaid">
+flowchart LR
+    subgraph Path1["Path A — User types in chat"]
+        U1["User"] --> UI1["vite-app"]
+        UI1 -->|"SSE POST /chat"| PY1["FastAPI"]
+        PY1 --> AG1["LLM Agent"]
+        AG1 --> MCP1["MCP :8080"]
+        MCP1 --> GR1["gRPC :50051"]
+        GR1 --> VIS1["Visualizer"]
+    end
+
+    subgraph Path2["Path B — Ask Agent from wave window"]
+        U2["User selects signal"] --> ASK2["basicWindow::mAskAgent()"]
+        ASK2 --> WE2["WebEngineWindow"]
+        WE2 -->|"CustomEvent\nvisualizer-send-message"| UI2["vite-app"]
+        UI2 --> PY2["FastAPI … same as Path A"]
+    end
+
+    subgraph Path3["Path C — Theme sync"]
+        QT3["Qt palette"] --> WE3["WebEngineWindow"]
+        WE3 -->|"URL query or\nvisualizer-theme-change"| UI3["vite-app CSS vars"]
+    end
+        </pre>
+      </div>
+
+      <div class="note">
+        <strong>No QWebChannel.</strong> Qt and the React app communicate only through
+        URL query parameters and browser <code>CustomEvent</code> dispatch — not gRPC,
+        not WebSocket, and not QWebChannel.
+      </div>
+    </section>
+
+    <section id="startup">
+      <h2>Visualizer Startup &amp; Shutdown</h2>
+      <div class="diagram-wrap">
+        <pre class="mermaid">
+sequenceDiagram
+    autonumber
+    participant User
+    participant Main as hdlstudio_main
+    participant GRPC as gRPC :50051
+    participant MCP as mcp_server.py :8080
+    participant Chat as bundle.py :8765
+    participant VXC as WebEngineWindow
+
+    User->>Main: Launch visualizer + env vars
+    Main->>GRPC: mStartGrpcServer(VIS_GRPC_PORT)
+    alt VIS_START_MCP_SERVER set (Linux x86_64)
+        Main->>MCP: sStartServerProcess(mcp_server.py)
+        Main->>Chat: sStartServerProcess(bundle.py)
+    end
+    User->>VXC: view visualizer_chat_window
+    VXC->>Chat: GET http://127.0.0.1:8765/?visualizerTheme=…
+    Chat-->>VXC: index.html + assets
+
+    User->>Main: Quit Visualizer
+    Main->>MCP: terminate / kill
+    Main->>Chat: terminate / kill
+    Main->>GRPC: mRequestGrpcShutdown()
+        </pre>
+      </div>
+
+      <h3>Environment Variables</h3>
+      <table>
+        <thead>
+          <tr><th>Variable</th><th>Required</th><th>Purpose</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>VIS_GRPC_PORT</code></td>
+            <td>Yes (for agentic)</td>
+            <td>Enables embedded gRPC server (typically <span class="port-badge">50051</span>)</td>
+          </tr>
+          <tr>
+            <td><code>VIS_START_MCP_SERVER</code></td>
+            <td>Yes (auto MCP)</td>
+            <td>Spawns <code>mcp_server.py</code> on <span class="port-badge">8080</span></td>
+          </tr>
+          <tr>
+            <td><code>VISUALIZER_CHATBOT_BACKEND</code></td>
+            <td>Yes (chat UI)</td>
+            <td>Directory containing <code>bundle.py</code> (python-chat-demon)</td>
+          </tr>
+          <tr>
+            <td><code>QUESTASIM_DIR</code></td>
+            <td>For MCP</td>
+            <td>Base path to <code>grpc_client/mcp_server.py</code></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>Ports</h3>
+      <table>
+        <thead>
+          <tr><th>Port</th><th>Service</th><th>Protocol</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><span class="port-badge">50051</span></td><td>Visualizer gRPC</td><td>gRPC (in-process)</td></tr>
+          <tr><td><span class="port-badge">8080</span></td><td>MCP server</td><td>HTTP SSE (<code>/sse</code>)</td></tr>
+          <tr><td><span class="port-badge">8765</span></td><td>Chat bundle (prod)</td><td>HTTP + SSE + static SPA</td></tr>
+          <tr><td><span class="port-badge">5173</span></td><td>Vite dev server</td><td>Dev only; proxies API to 8765</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="webengine">
+      <h2>WebEngine Chatbot Plugin</h2>
+      <div class="card">
+        <p>Two shared libraries are loaded via Visualizer's external-client mechanism:</p>
+        <ul>
+          <li><code>vxcWebEngineChatBot.so</code> — <code>vxcInit()</code> entry, loads components DLL</li>
+          <li><code>webEngineChatBotComponents.so</code> — registers <code>visualizer_chat_window</code></li>
+        </ul>
+        <pre><code>visualizer +external_client=.../devapps/visualizer/&lt;platform&gt;/vxcWebEngineChatBot.so
+# Transcript:
+view visualizer_chat_window</code></pre>
+      </div>
+
+      <div class="diagram-wrap">
+        <pre class="mermaid">
+block-beta
+    columns 3
+    block:plugin:3
+        columns 1
+        VXC["vxcWebEngineChatBot.so\nvxcInit()"]
+        COMP["webEngineChatBotComponents.so\nregisterWebEngineWindows()"]
+    end
+    block:window:3
+        columns 1
+        WW["WebEngineWindow\n(basicWindow subclass)"]
+        QWE["QWebEngineView"]
+        URL["Loads http://127.0.0.1:8765/"]
+    end
+    VXC --> COMP --> WW --> QWE --> URL
+        </pre>
+      </div>
+
+      <p>
+        <strong>Source:</strong>
+        <span class="path">mainline_visualizer/.../vxcSamples/WebEngineChatBot/webEngineWindow.cxx</span>
+      </p>
+    </section>
+
+    <section id="bridge">
+      <h2>Qt ↔ SPA Bridge Contract</h2>
+      <table>
+        <thead>
+          <tr><th>Direction</th><th>Mechanism</th><th>Event / API</th><th>Payload</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Qt → SPA (initial)</td>
+            <td>URL query</td>
+            <td><code>?visualizerTheme=&lt;JSON&gt;</code></td>
+            <td>Qt palette colors, light/dark mode</td>
+          </tr>
+          <tr>
+            <td>Qt → SPA (theme update)</td>
+            <td><code>runJavaScript</code></td>
+            <td><code>visualizer-theme-change</code></td>
+            <td>Same JSON palette object</td>
+          </tr>
+          <tr>
+            <td>Qt → SPA (Ask Agent)</td>
+            <td><code>runJavaScript</code></td>
+            <td><code>visualizer-send-message</code></td>
+            <td><code>{ "text": "…" }</code></td>
+          </tr>
+          <tr>
+            <td>SPA → Python</td>
+            <td>fetch / SSE</td>
+            <td><code>POST /chat/{sessionId}</code></td>
+            <td><code>{ message, lm_type }</code></td>
+          </tr>
+          <tr>
+            <td>SPA → Python</td>
+            <td>fetch</td>
+            <td><code>POST /permission/{sessionId}</code></td>
+            <td>approve / deny MCP tool</td>
+          </tr>
+          <tr>
+            <td>SPA → Qt</td>
+            <td colspan="3"><em>None direct</em> — all Visualizer control goes through MCP → gRPC</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="vite-app">
+      <h2>vite-app (React SPA)</h2>
+      <p><strong>Location:</strong> <span class="path">visualizer-chatbot/vite-app/</span></p>
+
+      <div class="diagram-wrap">
+        <pre class="mermaid">
+flowchart TB
+    subgraph Entry["Entry &amp; Shell"]
+        HTML["index.html"]
+        MAIN["main.tsx"]
+        APP["App.tsx"]
+        HTML --> MAIN --> APP
+    end
+
+    subgraph Components["UI Components"]
+        HDR["ChatHeader"]
+        ML["MessageList"]
+        MC["MessageComposer"]
+        PP["PermissionPrompt"]
+        AS["AgentSelection"]
+    end
+
+    subgraph Hooks["Hooks"]
+        UCS["useChatStream ✓ active"]
+        UCK["useChatSocket (legacy)"]
+        UHC["useHealthCheck"]
+    end
+
+    APP --> HDR & ML & MC & PP & AS
+    APP --> UCS & UHC
+    UCS -->|"POST /chat SSE"| API["FastAPI :8765"]
+
+    classDef active fill:#1a3d2e,stroke:#3fb950
+    class UCS active
+        </pre>
+      </div>
+
+      <h3>SSE Event Types</h3>
+      <table>
+        <thead><tr><th>Event</th><th>UI handling</th></tr></thead>
+        <tbody>
+          <tr><td><code>text</code></td><td>Assistant message segment</td></tr>
+          <tr><td><code>reasoning</code></td><td>Collapsible reasoning block</td></tr>
+          <tr><td><code>tool_call</code></td><td>MCP tool invocation display</td></tr>
+          <tr><td><code>permission_request</code></td><td><code>PermissionPrompt</code> modal</td></tr>
+          <tr><td><code>done</code> / <code>error</code></td><td>Stream lifecycle</td></tr>
+        </tbody>
+      </table>
+
+      <h3>Qt WebEngine Workarounds</h3>
+      <ul>
+        <li>Build target <code>chrome87</code> in <code>vite.config.ts</code></li>
+        <li><code>Object.hasOwn</code> polyfill for older Chromium</li>
+        <li><code>useQtCopyFix()</code> — Ctrl+C via <code>document.execCommand('copy')</code></li>
+      </ul>
+    </section>
+
+    <section id="python">
+      <h2>Python Chat Orchestrator</h2>
+      <p><strong>Location:</strong> <span class="path">visualizer-chatbot/python-chat-demon/</span></p>
+
+      <div class="diagram-wrap">
+        <pre class="mermaid">
+flowchart LR
+    BUNDLE["bundle.py\n:8765"]
+    BE["backend.py"]
+    FE["frontend.py"]
+    DIST["vite-app/dist/"]
+
+    BUNDLE --> BE
+    BUNDLE --> FE
+    FE --> DIST
+
+    BE --> A1["ask_claude_sdk_agent"]
+    BE --> A2["ask_githubcopilot"]
+    BE --> A3["ask_langraph"]
+    BE --> A4["ask_fuse_agent"]
+        </pre>
+      </div>
+
+      <h3>API Endpoints</h3>
+      <table>
+        <thead><tr><th>Endpoint</th><th>Method</th><th>Purpose</th></tr></thead>
+        <tbody>
+          <tr><td><code>/chat/{sessionId}</code></td><td>POST (SSE)</td><td>Stream chat response</td></tr>
+          <tr><td><code>/interrupt/{sessionId}</code></td><td>POST</td><td>Cancel in-flight stream</td></tr>
+          <tr><td><code>/permission/{sessionId}</code></td><td>POST</td><td>Resolve MCP permission prompt</td></tr>
+          <tr><td><code>/health</code></td><td>GET</td><td>Liveness check</td></tr>
+          <tr><td><code>/</code> + assets</td><td>GET</td><td>Serve React SPA (production)</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="mcp-flow">
+      <h2>MCP Tool Execution Flow</h2>
+      <div class="diagram-wrap">
+        <pre class="mermaid">
+sequenceDiagram
+    autonumber
+    participant UI as vite-app
+    participant BE as FastAPI backend
+    participant AG as LLM Agent
+    participant MCP as mcp_server.py
+    participant GRPC as gRPC handlers
+    participant MT as Main thread
+
+    UI->>BE: POST /chat (SSE)
+    BE->>AG: invoke agent
+    AG->>BE: stream tool_call event
+    BE-->>UI: SSE tool_call
+    AG->>MCP: MCP tool via SSE :8080
+    MCP->>GRPC: gRPC call (worker thread)
+    Note over GRPC,MT: Serialized via runOnMainThread()
+    GRPC->>MT: WAIT_MAIN_THREAD → execute → RETURN
+    GRPC-->>MCP: response
+    MCP-->>AG: tool result
+    AG-->>BE: text segments
+    BE-->>UI: SSE text / done
+        </pre>
+      </div>
+
+      <p>
+        gRPC RPC handlers (<code>questaDesignRpcHandler</code>, <code>questaWaveRpcHandler</code>,
+        <code>questaDIRpcHandler</code>) delegate design-database work to the Visualizer
+        main thread because Tcl/VPI/on-demand loading is not thread-safe.
+      </p>
+    </section>
+
+    <section id="sequence">
+      <h2>End-to-End: Ask Agent on Selected Signal</h2>
+      <div class="diagram-wrap">
+        <pre class="mermaid">
+sequenceDiagram
+    autonumber
+    participant User
+    participant Wave as Wave Window
+    participant Chat as WebEngineWindow
+    participant SPA as vite-app
+    participant PY as bundle.py
+    participant MCP as MCP :8080
+    participant VIS as Visualizer gRPC
+
+    User->>Wave: Select signal, click Ask Agent
+    Wave->>Chat: mSendAgentMessage(context)
+    Chat->>SPA: CustomEvent visualizer-send-message
+    SPA->>PY: POST /chat/{sessionId} SSE
+    PY->>MCP: MCP tool (e.g. find signal)
+    MCP->>VIS: gRPC FindSignalByName
+    VIS-->>MCP: signal info
+    MCP-->>PY: tool result
+    PY-->>SPA: SSE text stream
+    SPA-->>User: Assistant reply in chat panel
+        </pre>
+      </div>
+    </section>
+
+    <section id="dev-prod">
+      <h2>Development vs Production</h2>
+      <table>
+        <thead>
+          <tr><th>Aspect</th><th>Development</th><th>Production (Visualizer)</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Frontend</td>
+            <td><code>npm run dev</code> → <span class="port-badge">5173</span></td>
+            <td><code>npm run build</code> → <code>dist/</code> served by bundle</td>
+          </tr>
+          <tr>
+            <td>Backend</td>
+            <td><code>uv run start-sse</code> → <span class="port-badge">8765</span></td>
+            <td>Visualizer spawns <code>bundle.py</code> → <span class="port-badge">8765</span></td>
+          </tr>
+          <tr>
+            <td>WebEngine URL</td>
+            <td>Browser: localhost:5173 (proxied API)</td>
+            <td><code>http://127.0.0.1:8765/</code></td>
+          </tr>
+          <tr>
+            <td>MCP</td>
+            <td>Manual or <code>VIS_START_MCP_SERVER</code></td>
+            <td>Auto-started by Visualizer</td>
+          </tr>
+          <tr>
+            <td>CORS</td>
+            <td>Vite proxy avoids CORS</td>
+            <td>Same origin (UI + API on 8765)</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>Build &amp; Deploy</h3>
+      <pre><code>cd visualizer-chatbot/vite-app
+npm install
+npm run build          # → vite-app/dist/
+
+# Production server (also started by Visualizer):
+cd ../python-chat-demon
+uv run start-bundle     # bundle.py on :8765</code></pre>
+    </section>
+
+    <section id="files">
+      <h2>Key File Reference</h2>
+      <table>
+        <thead><tr><th>Component</th><th>Path</th></tr></thead>
+        <tbody>
+          <tr>
+            <td>Visualizer main / server startup</td>
+            <td><code>mainline/.../hdlclient/core/hdlstudio_main.cxx</code></td>
+          </tr>
+          <tr>
+            <td>Architecture doc (Markdown)</td>
+            <td><code>mainline/.../hdlclient/core/AGENTIC_SOLUTION_ARCHITECTURE.md</code></td>
+          </tr>
+          <tr>
+            <td>WebEngine window</td>
+            <td><code>mainline/.../vxcSamples/WebEngineChatBot/webEngineWindow.cxx</code></td>
+          </tr>
+          <tr>
+            <td>Ask Agent integration</td>
+            <td><code>mainline/.../hdlclient/core/basicWindow.cxx</code></td>
+          </tr>
+          <tr>
+            <td>gRPC RPC handlers (MCP tools)</td>
+            <td><code>mainline/.../portal/rpc_handler/src/questa*RpcHandler.cxx</code></td>
+          </tr>
+          <tr>
+            <td>MCP server</td>
+            <td><code>mainline/.../hdlclient/grpc_client/mcp_server.py</code></td>
+          </tr>
+          <tr>
+            <td>React root</td>
+            <td><code>visualizer-chatbot/vite-app/src/App.tsx</code></td>
+          </tr>
+          <tr>
+            <td>SSE chat hook</td>
+            <td><code>visualizer-chatbot/vite-app/src/hooks/useChatStream.ts</code></td>
+          </tr>
+          <tr>
+            <td>Production bundle</td>
+            <td><code>visualizer-chatbot/python-chat-demon/bundle.py</code></td>
+          </tr>
+          <tr>
+            <td>Static file serving</td>
+            <td><code>visualizer-chatbot/python-chat-demon/frontend.py</code></td>
+          </tr>
+          <tr>
+            <td>MCP config</td>
+            <td><code>visualizer-chatbot/python-chat-demon/mcp.json</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  </main>
+
+  <footer>
+    Visualizer Agentic Architecture Reference · Generated for WebEngine Chatbot + vite-app stack
+  </footer>
+
+  <script>
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: 'dark',
+      themeVariables: {
+        primaryColor: '#1f3a5f',
+        primaryTextColor: '#e6edf3',
+        primaryBorderColor: '#58a6ff',
+        lineColor: '#8b949e',
+        secondaryColor: '#2d1f4e',
+        tertiaryColor: '#1a2332',
+        fontFamily: 'Segoe UI, system-ui, sans-serif'
+      },
+      flowchart: { curve: 'basis', padding: 16 },
+      sequence: { actorMargin: 40, messageMargin: 35 }
+    });
+  </script>
+</body>
+</html>
