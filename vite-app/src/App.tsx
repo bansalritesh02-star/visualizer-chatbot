@@ -26,10 +26,11 @@ type RgbColor = {
   alpha: number
 }
 
-function readVisualizerTheme(): VisualizerTheme {
-  const serializedTheme = new URLSearchParams(window.location.search).get('visualizerTheme')
+const VISUALIZER_THEME_STORAGE_KEY = 'visualizerTheme'
+
+function parseVisualizerTheme(serializedTheme: string | null): VisualizerTheme | undefined {
   if (!serializedTheme) {
-    return { mode: 'light', colors: {} }
+    return undefined
   }
 
   try {
@@ -38,10 +39,22 @@ function readVisualizerTheme(): VisualizerTheme {
       return { mode: theme.mode, colors: theme.colors }
     }
   } catch {
-    // Fall through to the default when the page is opened outside Visualizer.
+    // Fall through to the default when the value can't be parsed.
   }
 
-  return { mode: 'light', colors: {} }
+  return undefined
+}
+
+function readVisualizerTheme(): VisualizerTheme {
+  // sessionStorage holds the most recently applied theme so a reload survives
+  // even though the URL param only reflects the theme at initial page load.
+  const storedTheme = parseVisualizerTheme(sessionStorage.getItem(VISUALIZER_THEME_STORAGE_KEY))
+  if (storedTheme) {
+    return storedTheme
+  }
+
+  const serializedTheme = new URLSearchParams(window.location.search).get('visualizerTheme')
+  return parseVisualizerTheme(serializedTheme) ?? { mode: 'light', colors: {} }
 }
 
 function parseColor(value: string | undefined): RgbColor | undefined {
@@ -273,6 +286,7 @@ function App() {
       if ((themeChange.detail?.mode === 'dark' || themeChange.detail?.mode === 'light') && themeChange.detail.colors) {
         setTheme(themeChange.detail.mode)
         setThemeColors(themeChange.detail.colors)
+        sessionStorage.setItem(VISUALIZER_THEME_STORAGE_KEY, JSON.stringify(themeChange.detail))
       }
     }
 
