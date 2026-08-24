@@ -1,0 +1,775 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>QDC Architecture — Questa Debug Controller &amp; RegisterServer</title>
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+    <style>
+        :root {
+            --bg: #0f1419;
+            --bg-card: #1a2332;
+            --bg-code: #0d1117;
+            --border: #2d3a4d;
+            --text: #e6edf3;
+            --text-muted: #8b949e;
+            --accent: #58a6ff;
+            --accent-2: #3fb950;
+            --accent-3: #d2a8ff;
+            --warn: #ffa657;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+        }
+
+        header {
+            background: linear-gradient(135deg, #1a2332 0%, #0f3460 100%);
+            border-bottom: 1px solid var(--border);
+            padding: 2.5rem 2rem 2rem;
+        }
+
+        header h1 {
+            margin: 0 0 0.5rem;
+            font-size: 1.85rem;
+            font-weight: 600;
+        }
+
+        header p {
+            margin: 0;
+            color: var(--text-muted);
+            max-width: 52rem;
+        }
+
+        nav {
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            background: rgba(15, 20, 25, 0.92);
+            backdrop-filter: blur(8px);
+            border-bottom: 1px solid var(--border);
+            padding: 0.75rem 2rem;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem 1.25rem;
+        }
+
+        nav a {
+            color: var(--accent);
+            text-decoration: none;
+            font-size: 0.875rem;
+        }
+
+        nav a:hover {
+            text-decoration: underline;
+        }
+
+        main {
+            max-width: 1100px;
+            margin: 0 auto;
+            padding: 2rem;
+        }
+
+        section {
+            margin-bottom: 3rem;
+        }
+
+        h2 {
+            font-size: 1.35rem;
+            margin: 0 0 1rem;
+            padding-bottom: 0.5rem;
+            border-bottom: 2px solid var(--border);
+            color: var(--accent);
+        }
+
+        h3 {
+            font-size: 1.05rem;
+            margin: 1.5rem 0 0.75rem;
+            color: var(--accent-3);
+        }
+
+        p {
+            margin: 0 0 1rem;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.9rem;
+            margin: 1rem 0;
+        }
+
+        th,
+        td {
+            border: 1px solid var(--border);
+            padding: 0.6rem 0.85rem;
+            text-align: left;
+            vertical-align: top;
+        }
+
+        th {
+            background: var(--bg-code);
+            color: var(--accent);
+            font-weight: 600;
+        }
+
+        tr:nth-child(even) td {
+            background: rgba(255, 255, 255, 0.02);
+        }
+
+        code {
+            font-family: "Cascadia Code", "Fira Code", Consolas, monospace;
+            font-size: 0.82rem;
+            background: var(--bg-code);
+            padding: 0.15rem 0.4rem;
+            border-radius: 4px;
+            color: var(--accent-2);
+        }
+
+        pre {
+            background: var(--bg-code);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 1rem 1.25rem;
+            overflow-x: auto;
+            font-size: 0.82rem;
+            line-height: 1.5;
+            margin: 1rem 0;
+        }
+
+        pre code {
+            background: none;
+            padding: 0;
+            color: var(--text);
+        }
+
+        .diagram-wrap {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 1.5rem;
+            margin: 1.25rem 0;
+            overflow-x: auto;
+        }
+
+        .diagram-wrap .mermaid {
+            display: flex;
+            justify-content: center;
+        }
+
+        .note {
+            border-left: 4px solid var(--warn);
+            background: rgba(255, 166, 87, 0.08);
+            padding: 0.85rem 1rem;
+            border-radius: 0 8px 8px 0;
+            font-size: 0.9rem;
+            margin: 1rem 0;
+        }
+
+        footer {
+            border-top: 1px solid var(--border);
+            padding: 1.5rem 2rem;
+            text-align: center;
+            color: var(--text-muted);
+            font-size: 0.85rem;
+        }
+
+        @media print {
+            nav {
+                display: none;
+            }
+
+            body {
+                background: #fff;
+                color: #000;
+            }
+
+            .diagram-wrap,
+            th {
+                background: #f5f5f5;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <header>
+        <h1>QDC Architecture</h1>
+        <p>
+            Dedicated reference for <strong>QDC</strong> (Questa Debug Controller): control plane,
+            session lifecycle, <code>RegisterServer</code> handshake, and gRPC routing.
+        </p>
+    </header>
+
+    <nav>
+        <a href="#qdc">Overview</a>
+        <a href="#qdc-register">RegisterServer</a>
+        <a href="#qdc-vs-mcp">QDC vs MCP</a>
+        <a href="#files">Key Files</a>
+    </nav>
+
+    <main>
+        <section id="qdc">
+            <h2>QDC — Questa Debug Controller</h2>
+            <div class="note">
+                <strong>QDC is not MCP.</strong> QDC is a gRPC orchestration server (<code>src/qdc/</code>).
+                It manages debug-server <em>sessions</em>, spawns or attaches backend tools, and proxies
+                data-plane RPCs using the <code>qdc-session-id</code> metadata header.
+            </div>
+
+            <div class="diagram-wrap">
+                <pre class="mermaid">
+flowchart TB
+    subgraph Clients["QDC Clients"]
+        AG["Automation / agent client"]
+        CLI["qdc CLI"]
+        GUI["Legacy GUI via CSF adapter"]
+    end
+
+    subgraph QDCProc["QDC process (qdc binary)"]
+        CP["QdcApiGateway\nQuestaDebugController\ncontrol plane"]
+        REGSVC["QdcRegistryService\nQuestaServerRegistry"]
+        PROXY["RequestManager\ngeneric gRPC proxy"]
+        SESS["SessionManager"]
+        CSF["CsfAdapterManager\nDesign + Trace"]
+        CP --> SESS
+        REGSVC --> SESS
+        PROXY --> SESS
+        CSF --> SESS
+    end
+
+    subgraph Tools["Backend tool processes"]
+        HDL["hdloffice / hdlserver"]
+        LINT["qverify lint"]
+        CDC["qverify cdc"]
+        FORMAL["qverify formal"]
+    end
+
+    AG --> CP
+    AG -->|"design/wave/DI RPCs\n+ qdc-session-id"| PROXY
+    GUI --> CSF
+    SESS -->|"spawn or attach"| HDL & LINT & CDC & FORMAL
+    HDL -->|"RegisterServer"| REGSVC
+    PROXY --> HDL
+        </pre>
+            </div>
+
+            <h3>Registered QDC backend tools</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Tool name</th>
+                        <th>Binary</th>
+                        <th>Session kind</th>
+                        <th>Notes</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><code>hdlserver</code> / <code>hdloffice</code></td>
+                        <td><code>hdloffice</code></td>
+                        <td>SIM</td>
+                        <td>Explicit gRPC port; passes design/wave files</td>
+                    </tr>
+                    <tr>
+                        <td><code>lint</code></td>
+                        <td><code>qverify</code></td>
+                        <td>LINT</td>
+                        <td><code>-lint_iveHeadless</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>lint_gui</code></td>
+                        <td><code>qverify</code></td>
+                        <td>LINT_GUI</td>
+                        <td>GUI variant</td>
+                    </tr>
+                    <tr>
+                        <td><code>cdc</code></td>
+                        <td><code>qverify</code></td>
+                        <td>CDC</td>
+                        <td><code>-cdc_iveHeadless</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>cdc_gui</code></td>
+                        <td><code>qverify</code></td>
+                        <td>CDC_GUI</td>
+                        <td>GUI variant</td>
+                    </tr>
+                    <tr>
+                        <td><code>formal</code></td>
+                        <td><code>qverify</code></td>
+                        <td>FORMAL</td>
+                        <td>Formal verification</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <h3>QDC control-plane RPCs (<code>QuestaDebugController</code>)</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>RPC</th>
+                        <th>Purpose</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><code>InitServer</code></td>
+                        <td>Configure logging; return server ID and capabilities</td>
+                    </tr>
+                    <tr>
+                        <td><code>Shutdown</code></td>
+                        <td>Terminate all sessions</td>
+                    </tr>
+                    <tr>
+                        <td><code>HealthCheck</code></td>
+                        <td>Liveness + active session count</td>
+                    </tr>
+                    <tr>
+                        <td><code>GetVersion</code></td>
+                        <td>API version</td>
+                    </tr>
+                    <tr>
+                        <td><code>CreateSession</code></td>
+                        <td>Spawn (<code>ToolContext</code>) or attach (<code>RunningToolContext</code>)</td>
+                    </tr>
+                    <tr>
+                        <td><code>DestroySession</code></td>
+                        <td>Tear down session (metadata: <code>qdc-session-id</code>)</td>
+                    </tr>
+                    <tr>
+                        <td><code>GetSession</code> / <code>ListSessions</code></td>
+                        <td>Session state, services, metrics</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <h3>Session lifecycle</h3>
+            <div class="diagram-wrap">
+                <pre class="mermaid">
+stateDiagram-v2
+    [*] --> CREATING
+    CREATING --> PENDING: tool spawned / attach sent
+    PENDING --> ACTIVE: RegisterServer OK
+    PENDING --> FAILED: timeout / process died
+    ACTIVE --> CLOSED: DestroySession
+    ACTIVE --> FAILED: backend crash
+    FAILED --> [*]
+    CLOSED --> [*]
+        </pre>
+            </div>
+
+            <h3>Spawn handshake</h3>
+            <div class="diagram-wrap">
+                <pre class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Client
+    participant QDC
+    participant HDL as hdloffice
+
+    Client->>QDC: CreateSession(tool_name=hdlserver, design_files)
+    QDC->>HDL: spawn +qdc_callback_addr +qdc_session_id +grpc_port
+    HDL->>HDL: start gRPC (design, wave, DI)
+    HDL->>QDC: RegisterServer(services, server_address)
+    Note over QDC: metadata qdc-session-id
+    QDC->>QDC: session ACTIVE, bind proxy channel
+    Client->>QDC: design/wave RPC + qdc-session-id
+    QDC->>HDL: proxy to backend
+        </pre>
+            </div>
+
+            <p>
+                <strong>Source:</strong>
+                <code>mainline/.../src/qdc/src/main.cxx</code>,
+                <code>qdc_api_gateway.cxx</code>,
+                <code>qdc_registry_service.cxx</code>,
+                <code>request_manager.cxx</code>
+            </p>
+        </section>
+
+        <section id="qdc-register">
+            <h2>hdloffice RegisterServer — gRPC services &amp; RPCs</h2>
+            <p>
+                When hdloffice is spawned by QDC with <code>+qdc_callback_addr=</code> and
+                <code>+qdc_session_id=</code>, it is expected to call
+                <code>QuestaServerRegistry.RegisterServer</code> back to QDC, advertising its
+                listen address and the gRPC services it exposes. QDC stores these in
+                <code>SessionInfo.services_available</code> and routes proxied RPCs to the backend channel.
+            </p>
+
+            <div class="note">
+                <strong>Implementation note:</strong> In <code>questaGrpcServer.cxx</code>, the
+                <code>qdcServerRegistrar.mRegister()</code> call is currently <em>commented out</em>
+                (lines 89-97), while <code>hdloffice_main.cxx</code> still requires QDC callback args when
+                gRPC is enabled in HDLSERVER mode. The registration flow below reflects the intended /
+                designed behavior documented in <code>qdcServerRegistrar.cxx</code>.
+            </div>
+
+            <h3>Services registered for a typical simulation session</h3>
+            <p>
+                <code>questaGrpcServer</code> registers three async gRPC services. Their protobuf
+                full names (used in <code>RegisterServerRequest.services</code>) are:
+            </p>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Short name</th>
+                        <th>Protobuf service full name</th>
+                        <th>Handler module</th>
+                        <th>RPC count</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><code>design</code></td>
+                        <td><code>questa.design.v1.questaDesignService</code></td>
+                        <td><code>questaGrpcDesignService</code></td>
+                        <td>11</td>
+                    </tr>
+                    <tr>
+                        <td><code>wave</code></td>
+                        <td><code>questa.wave.v1.questaWaveService</code></td>
+                        <td><code>questaGrpcWaveService</code></td>
+                        <td>8</td>
+                    </tr>
+                    <tr>
+                        <td><code>DI</code></td>
+                        <td><code>questa.di.v1.questaDIService</code></td>
+                        <td><code>questaGrpcDIService</code></td>
+                        <td>3</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <h3><code>questa.design.v1.questaDesignService</code> RPCs</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>RPC</th>
+                        <th>Privilege</th>
+                        <th>C++ handler</th>
+                        <th>MCP tool (direct path)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><code>GetVersion</code></td>
+                        <td>1</td>
+                        <td>inline in service</td>
+                        <td>connectivity check</td>
+                    </tr>
+                    <tr>
+                        <td><code>GetTopModules</code></td>
+                        <td>1</td>
+                        <td><code>GetTopModules</code></td>
+                        <td>yes</td>
+                    </tr>
+                    <tr>
+                        <td><code>GetModuleInfo</code></td>
+                        <td>1</td>
+                        <td><code>GetModuleInfo</code></td>
+                        <td>yes</td>
+                    </tr>
+                    <tr>
+                        <td><code>GetModules</code></td>
+                        <td>1</td>
+                        <td><code>GetModules</code></td>
+                        <td>yes</td>
+                    </tr>
+                    <tr>
+                        <td><code>GetChildInst</code></td>
+                        <td>1</td>
+                        <td><code>GetChildInstInfo</code></td>
+                        <td>yes</td>
+                    </tr>
+                    <tr>
+                        <td><code>GetDUInstances</code></td>
+                        <td>2</td>
+                        <td><code>GetDuInstances</code></td>
+                        <td>yes</td>
+                    </tr>
+                    <tr>
+                        <td><code>GetInstanceSrcInfo</code></td>
+                        <td>1</td>
+                        <td><code>GetInstanceSrcProperties</code></td>
+                        <td>yes</td>
+                    </tr>
+                    <tr>
+                        <td><code>GetVariables</code></td>
+                        <td>1</td>
+                        <td><code>GetVariables</code></td>
+                        <td>yes</td>
+                    </tr>
+                    <tr>
+                        <td><code>FindSignalByName</code></td>
+                        <td>2</td>
+                        <td><code>FindSignalByName</code></td>
+                        <td>yes</td>
+                    </tr>
+                    <tr>
+                        <td><code>GetVariableProperty</code></td>
+                        <td>1</td>
+                        <td><code>GetVariableProperty</code></td>
+                        <td>yes</td>
+                    </tr>
+                    <tr>
+                        <td><code>GetSignalExpansion</code></td>
+                        <td>1</td>
+                        <td><code>GetSignalExpansion</code></td>
+                        <td>yes</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <h3><code>questa.wave.v1.questaWaveService</code> RPCs</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>RPC</th>
+                        <th>Privilege</th>
+                        <th>C++ handler</th>
+                        <th>MCP tool (direct path)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><code>GetVersion</code></td>
+                        <td>1</td>
+                        <td>inline</td>
+                        <td>connectivity</td>
+                    </tr>
+                    <tr>
+                        <td><code>LoadWaveform</code></td>
+                        <td>2</td>
+                        <td><code>mLoadWaveform</code></td>
+                        <td>yes</td>
+                    </tr>
+                    <tr>
+                        <td><code>UnloadWaveform</code></td>
+                        <td>2</td>
+                        <td><code>mUnloadWaveform</code></td>
+                        <td>yes</td>
+                    </tr>
+                    <tr>
+                        <td><code>GetLoadedWaveforms</code></td>
+                        <td>1</td>
+                        <td><code>mGetLoadedWaveforms</code></td>
+                        <td>yes</td>
+                    </tr>
+                    <tr>
+                        <td><code>GetTimeRange</code></td>
+                        <td>1</td>
+                        <td><code>mGetTimeRange</code></td>
+                        <td>yes</td>
+                    </tr>
+                    <tr>
+                        <td><code>GetWaveValuesRange</code></td>
+                        <td>1</td>
+                        <td><code>mGetWaveValuesRange</code></td>
+                        <td>yes</td>
+                    </tr>
+                    <tr>
+                        <td><code>GetWaveStatistics</code></td>
+                        <td>2</td>
+                        <td><code>mGetWaveStatistics</code></td>
+                        <td>yes</td>
+                    </tr>
+                    <tr>
+                        <td><code>DoWaveCompare</code></td>
+                        <td>2</td>
+                        <td><code>mDoWaveCompare</code></td>
+                        <td>yes</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <h3><code>questa.di.v1.questaDIService</code> RPCs</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>RPC</th>
+                        <th>Privilege</th>
+                        <th>C++ handler</th>
+                        <th>MCP tool (direct path)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><code>GetVersion</code></td>
+                        <td>1</td>
+                        <td>inline</td>
+                        <td>connectivity</td>
+                    </tr>
+                    <tr>
+                        <td><code>GetDriversReceivers</code></td>
+                        <td>2</td>
+                        <td><code>GetDriverReceiverInfo</code></td>
+                        <td>yes</td>
+                    </tr>
+                    <tr>
+                        <td><code>GetTraceXSignalList</code></td>
+                        <td>2</td>
+                        <td><code>GetTraceXSignalList</code></td>
+                        <td>yes</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <p>
+                <code>qdcServerRegistrar</code> introspects each service via the protobuf descriptor pool
+                and sends per-RPC metadata (name, streaming pattern, privilege level from
+                <code>questa.common.v1.privilege</code> options) in the registration payload.
+            </p>
+
+            <h3>Data-plane routing through QDC</h3>
+            <p>
+                After registration, clients call the <strong>same gRPC method paths</strong> against
+                QDC's listen address, not hdloffice directly. Example:
+            </p>
+            <pre><code>Metadata: qdc-session-id: &lt;uuid&gt;
+Method:   /questa.design.v1.questaDesignService/FindSignalByName
+
+QDC RequestManager -> proxies ByteBuffer -> hdloffice backend channel
+hdloffice questaDesignRpcHandler -> runOnMainThread -> design database</code></pre>
+        </section>
+
+        <section id="qdc-vs-mcp">
+            <h2>QDC vs MCP — two paths to the same RPC handlers</h2>
+            <div class="diagram-wrap">
+                <pre class="mermaid">
+flowchart LR
+    subgraph Agentic["Visualizer Agentic path (today)"]
+        CHAT["Chat :8765"]
+        MCP["mcp_server.py\nMCP SSE :8080"]
+        VIS["hdlclient / Visualizer\ngRPC :50051"]
+        RPC1["questa*RpcHandler"]
+        CHAT --> MCP --> VIS --> RPC1
+    end
+
+    subgraph QDCPath["QDC orchestration path"]
+        AG2["Agent / client\ngRPC to QDC"]
+        QDC["QDC :50051"]
+        HDL["hdloffice session"]
+        RPC2["questa*RpcHandler\n(same handlers)"]
+        AG2 --> QDC --> HDL --> RPC2
+    end
+        </pre>
+            </div>
+
+            <table>
+                <thead>
+                    <tr>
+                        <th>Aspect</th>
+                        <th>MCP path</th>
+                        <th>QDC path</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>Protocol to agent</td>
+                        <td>MCP over SSE (:8080)</td>
+                        <td>Raw gRPC (no MCP in-tree)</td>
+                    </tr>
+                    <tr>
+                        <td>Session model</td>
+                        <td>Single Visualizer process</td>
+                        <td>Multi-session; spawn/attach per tool</td>
+                    </tr>
+                    <tr>
+                        <td>Routing key</td>
+                        <td>Direct to Visualizer port</td>
+                        <td><code>qdc-session-id</code> metadata</td>
+                    </tr>
+                    <tr>
+                        <td>Backend processes</td>
+                        <td>One embedded gRPC server</td>
+                        <td>One hdloffice/qverify per session</td>
+                    </tr>
+                    <tr>
+                        <td>RPC handlers</td>
+                        <td colspan="2">Same <code>portal/rpc_handler</code> code (main-thread serialized)</td>
+                    </tr>
+                </tbody>
+            </table>
+        </section>
+
+        <section id="files">
+            <h2>QDC Key File Reference</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Component</th>
+                        <th>Path</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>QDC server entry</td>
+                        <td><code>mainline/.../src/qdc/src/main.cxx</code></td>
+                    </tr>
+                    <tr>
+                        <td>QDC API gateway</td>
+                        <td><code>mainline/.../src/qdc/src/qdc_api_gateway.cxx</code></td>
+                    </tr>
+                    <tr>
+                        <td>QDC registry service</td>
+                        <td><code>mainline/.../src/qdc/src/qdc_registry_service.cxx</code></td>
+                    </tr>
+                    <tr>
+                        <td>QDC session + proxy</td>
+                        <td><code>mainline/.../src/qdc/src/session_manager.cxx</code>, <code>request_manager.cxx</code>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td>QDC protos</td>
+                        <td><code>mainline/.../src/qdc/proto/qdc_service.proto</code>, <code>qdc_messages.proto</code>,
+                            <code>registry/qdc_registration.proto</code>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td>hdloffice to QDC registration</td>
+                        <td><code>mainline/.../src/hdloffice/portal/grpc_comm/src/qdcServerRegistrar.cxx</code></td>
+                    </tr>
+                    <tr>
+                        <td>QDC tool defaults</td>
+                        <td><code>mainline/.../src/qdc/src/tools/tool_defaults.h</code></td>
+                    </tr>
+                </tbody>
+            </table>
+        </section>
+    </main>
+
+    <footer>
+        QDC Architecture Reference · Questa Debug Controller, RegisterServer, and gRPC Routing
+    </footer>
+
+    <script>
+        mermaid.initialize({
+            startOnLoad: true,
+            theme: 'dark',
+            themeVariables: {
+                primaryColor: '#1f3a5f',
+                primaryTextColor: '#e6edf3',
+                primaryBorderColor: '#58a6ff',
+                lineColor: '#8b949e',
+                secondaryColor: '#2d1f4e',
+                tertiaryColor: '#1a2332',
+                fontFamily: 'Segoe UI, system-ui, sans-serif'
+            },
+            flowchart: { curve: 'basis', padding: 16 },
+            sequence: { actorMargin: 40, messageMargin: 35 }
+        });
+    </script>
+</body>
+
+</html>

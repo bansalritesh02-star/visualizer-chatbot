@@ -1,0 +1,855 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description"
+        content="Agentic architecture of the Visualizer HDLClient, HDLServer, MCP bridge, Python chat daemon, LLM agents, SDK and Vite frontend.">
+    <title>Visualizer Agentic Architecture</title>
+    <style>
+        :root {
+            --ink: #17252d;
+            --muted: #5d6b70;
+            --paper: #f5f3ee;
+            --panel: #fffdf8;
+            --line: #d8ddd8;
+            --teal: #087f82;
+            --teal-soft: #d9f0ed;
+            --orange: #d9622b;
+            --orange-soft: #fae3d5;
+            --yellow: #f1c453;
+            --yellow-soft: #fff3c9;
+            --blue: #28628d;
+            --blue-soft: #dceaf4;
+            --plum: #704c71;
+            --plum-soft: #eee1ee;
+            --shadow: 0 18px 48px rgba(30, 49, 53, .10);
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        html {
+            scroll-behavior: smooth;
+        }
+
+        body {
+            margin: 0;
+            color: var(--ink);
+            background: var(--paper);
+            font: 16px/1.55 Georgia, 'Times New Roman', serif;
+        }
+
+        a {
+            color: inherit;
+        }
+
+        .shell {
+            max-width: 1240px;
+            margin: 0 auto;
+            padding: 0 28px;
+        }
+
+        .masthead {
+            min-height: 520px;
+            padding: 30px 0 70px;
+            color: #fffdf8;
+            background: var(--ink);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .masthead:after {
+            content: "";
+            position: absolute;
+            inset: auto -8% -180px auto;
+            width: 680px;
+            height: 420px;
+            border: 1px solid rgba(241, 196, 83, .36);
+            border-radius: 50%;
+            transform: rotate(-18deg);
+            box-shadow: 0 0 0 28px rgba(8, 127, 130, .14), 0 0 0 58px rgba(8, 127, 130, .08);
+        }
+
+        nav {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 22px;
+            position: relative;
+            z-index: 1;
+        }
+
+        .brand {
+            font: 700 14px/1.1 'Trebuchet MS', sans-serif;
+            letter-spacing: .08em;
+            text-transform: uppercase;
+        }
+
+        .navlinks {
+            display: flex;
+            gap: 22px;
+            font: 600 13px 'Trebuchet MS', sans-serif;
+            color: #c5d4d0;
+        }
+
+        .navlinks a {
+            text-decoration: none;
+        }
+
+        .navlinks a:hover {
+            color: var(--yellow);
+        }
+
+        .eyebrow {
+            margin: 105px 0 14px;
+            color: var(--yellow);
+            font: 700 13px 'Trebuchet MS', sans-serif;
+            letter-spacing: .16em;
+            text-transform: uppercase;
+        }
+
+        h1,
+        h2,
+        h3 {
+            margin: 0;
+            font-weight: 700;
+            line-height: 1.05;
+        }
+
+        h1 {
+            max-width: 780px;
+            font-size: clamp(42px, 6vw, 78px);
+            letter-spacing: -.04em;
+        }
+
+        .dek {
+            max-width: 650px;
+            margin: 24px 0 0;
+            color: #cbd7d3;
+            font-size: 20px;
+        }
+
+        .status {
+            display: inline-flex;
+            gap: 9px;
+            align-items: center;
+            margin-top: 34px;
+            padding: 8px 12px;
+            border: 1px solid #45605e;
+            border-radius: 99px;
+            color: #d9ece5;
+            font: 600 12px 'Trebuchet MS', sans-serif;
+        }
+
+        .status i {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--yellow);
+        }
+
+        main {
+            padding: 72px 0 90px;
+        }
+
+        .intro {
+            display: grid;
+            grid-template-columns: 1.15fr .85fr;
+            gap: 36px;
+            align-items: start;
+        }
+
+        .section-kicker {
+            color: var(--teal);
+            font: 700 12px 'Trebuchet MS', sans-serif;
+            letter-spacing: .15em;
+            text-transform: uppercase;
+        }
+
+        h2 {
+            margin-top: 10px;
+            font-size: clamp(32px, 4vw, 50px);
+            letter-spacing: -.03em;
+        }
+
+        .lead {
+            color: var(--muted);
+            font-size: 19px;
+        }
+
+        .source-note {
+            padding: 22px;
+            border-left: 4px solid var(--orange);
+            background: var(--orange-soft);
+        }
+
+        .source-note strong {
+            display: block;
+            margin-bottom: 6px;
+            font: 700 13px 'Trebuchet MS', sans-serif;
+            text-transform: uppercase;
+            letter-spacing: .08em;
+        }
+
+        code {
+            padding: 2px 5px;
+            color: var(--ink);
+            background: rgba(23, 37, 45, .08);
+            font: 13px/1.3 'SFMono-Regular', Consolas, monospace;
+        }
+
+        .architecture {
+            margin-top: 56px;
+            padding: 28px;
+            background: var(--panel);
+            border: 1px solid var(--line);
+            box-shadow: var(--shadow);
+        }
+
+        .architecture-head {
+            display: flex;
+            justify-content: space-between;
+            gap: 20px;
+            align-items: end;
+            margin-bottom: 26px;
+        }
+
+        .architecture-head p {
+            max-width: 510px;
+            margin: 0;
+            color: var(--muted);
+        }
+
+        .diagram {
+            display: grid;
+            grid-template-columns: repeat(12, 1fr);
+            gap: 14px;
+            align-items: stretch;
+        }
+
+        .lane {
+            grid-column: 1 / -1;
+            display: grid;
+            grid-template-columns: 118px 1fr;
+            gap: 18px;
+            padding: 16px 0;
+            border-top: 1px solid var(--line);
+        }
+
+        .lane-label {
+            padding-top: 8px;
+            color: var(--muted);
+            font: 700 11px 'Trebuchet MS', sans-serif;
+            letter-spacing: .1em;
+            text-transform: uppercase;
+        }
+
+        .nodes {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 12px;
+        }
+
+        .node {
+            min-height: 116px;
+            padding: 16px;
+            border: 1px solid;
+            position: relative;
+        }
+
+        .node:after {
+            content: "";
+            position: absolute;
+            right: -18px;
+            top: 50%;
+            width: 16px;
+            border-top: 2px solid currentColor;
+            opacity: .55;
+        }
+
+        .node:last-child:after {
+            display: none;
+        }
+
+        .node h3 {
+            font: 700 17px/1.05 'Trebuchet MS', sans-serif;
+        }
+
+        .node p {
+            margin: 9px 0 0;
+            color: var(--muted);
+            font-size: 14px;
+            line-height: 1.35;
+        }
+
+        .ui {
+            color: var(--blue);
+            background: var(--blue-soft);
+            border-color: #94b9d3;
+        }
+
+        .agent {
+            color: var(--plum);
+            background: var(--plum-soft);
+            border-color: #c7a9c7;
+        }
+
+        .bridge {
+            color: var(--orange);
+            background: var(--orange-soft);
+            border-color: #e4ae91;
+        }
+
+        .runtime {
+            color: var(--teal);
+            background: var(--teal-soft);
+            border-color: #94cbc5;
+        }
+
+        .data {
+            color: #8a6912;
+            background: var(--yellow-soft);
+            border-color: #dfc46c;
+        }
+
+        .connector {
+            grid-column: 1 / -1;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 42px;
+            color: var(--orange);
+            font: 700 12px 'Trebuchet MS', sans-serif;
+            letter-spacing: .08em;
+            text-transform: uppercase;
+        }
+
+        .connector span {
+            display: inline-flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 2px;
+        }
+
+        .connector b {
+            font-size: 22px;
+            line-height: .7;
+        }
+
+        .legend {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px;
+            margin-top: 25px;
+            color: var(--muted);
+            font: 12px 'Trebuchet MS', sans-serif;
+        }
+
+        .legend span:before {
+            content: "";
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            margin-right: 6px;
+            border: 1px solid currentColor;
+            vertical-align: -1px;
+        }
+
+        .legend .l-ui {
+            color: var(--blue);
+        }
+
+        .legend .l-agent {
+            color: var(--plum);
+        }
+
+        .legend .l-bridge {
+            color: var(--orange);
+        }
+
+        .legend .l-runtime {
+            color: var(--teal);
+        }
+
+        .legend .l-data {
+            color: #8a6912;
+        }
+
+        .section {
+            margin-top: 90px;
+        }
+
+        .section-title {
+            max-width: 700px;
+            margin-bottom: 30px;
+        }
+
+        .section-title p {
+            margin: 14px 0 0;
+            color: var(--muted);
+            font-size: 18px;
+        }
+
+        .component-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 16px;
+        }
+
+        .component {
+            padding: 25px;
+            border-top: 4px solid;
+            background: var(--panel);
+        }
+
+        .component h3 {
+            font-size: 25px;
+        }
+
+        .component p {
+            color: var(--muted);
+            margin: 12px 0 0;
+        }
+
+        .component .meta {
+            margin-top: 20px;
+            padding-top: 14px;
+            border-top: 1px solid var(--line);
+            color: var(--ink);
+            font: 12px/1.6 'SFMono-Regular', Consolas, monospace;
+        }
+
+        .sequence {
+            overflow-x: auto;
+            border: 1px solid var(--line);
+            background: var(--panel);
+        }
+
+        table {
+            width: 100%;
+            min-width: 760px;
+            border-collapse: collapse;
+            text-align: left;
+        }
+
+        th,
+        td {
+            padding: 16px 18px;
+            border-bottom: 1px solid var(--line);
+            vertical-align: top;
+        }
+
+        th {
+            color: var(--muted);
+            background: #eeece5;
+            font: 700 11px 'Trebuchet MS', sans-serif;
+            letter-spacing: .1em;
+            text-transform: uppercase;
+        }
+
+        td:first-child {
+            width: 58px;
+            color: var(--orange);
+            font: 700 20px Georgia, serif;
+        }
+
+        td:nth-child(2) {
+            width: 24%;
+            font-weight: 700;
+        }
+
+        td:last-child {
+            color: var(--muted);
+        }
+
+        tr:last-child td {
+            border-bottom: 0;
+        }
+
+        .ports {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 14px;
+        }
+
+        .port {
+            padding: 20px;
+            background: var(--ink);
+            color: #fffdf8;
+        }
+
+        .port b {
+            display: block;
+            color: var(--yellow);
+            font: 700 25px 'SFMono-Regular', Consolas, monospace;
+        }
+
+        .port span {
+            display: block;
+            margin-top: 6px;
+            color: #cbd7d3;
+            font: 13px 'Trebuchet MS', sans-serif;
+        }
+
+        .callout {
+            margin-top: 28px;
+            padding: 22px 24px;
+            background: var(--teal-soft);
+            border-left: 4px solid var(--teal);
+        }
+
+        .callout strong {
+            font: 700 13px 'Trebuchet MS', sans-serif;
+            text-transform: uppercase;
+            letter-spacing: .08em;
+        }
+
+        footer {
+            padding: 24px 0;
+            border-top: 1px solid var(--line);
+            color: var(--muted);
+            font: 12px 'Trebuchet MS', sans-serif;
+        }
+
+        @media (max-width: 780px) {
+            .shell {
+                padding: 0 18px;
+            }
+
+            .masthead {
+                min-height: 520px;
+            }
+
+            .navlinks {
+                display: none;
+            }
+
+            .eyebrow {
+                margin-top: 100px;
+            }
+
+            .intro,
+            .component-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .architecture {
+                padding: 18px;
+            }
+
+            .architecture-head {
+                display: block;
+            }
+
+            .architecture-head p {
+                margin-top: 14px;
+            }
+
+            .lane {
+                grid-template-columns: 1fr;
+                gap: 10px;
+            }
+
+            .nodes {
+                grid-template-columns: 1fr;
+            }
+
+            .node {
+                min-height: auto;
+            }
+
+            .node:after {
+                right: auto;
+                left: 50%;
+                top: auto;
+                bottom: -14px;
+                width: 0;
+                height: 12px;
+                border-top: 0;
+                border-left: 2px solid currentColor;
+            }
+
+            .node:last-child:after {
+                display: none;
+            }
+
+            .ports {
+                grid-template-columns: 1fr;
+            }
+
+            main {
+                padding-top: 52px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <header class="masthead">
+        <div class="shell">
+            <nav>
+                <div class="brand">Visualizer / Agentic Systems</div>
+                <div class="navlinks"><a href="#map">System map</a><a href="#flow">Request flow</a><a
+                        href="#components">Components</a><a href="#runtime">Runtime</a></div>
+            </nav>
+            <div class="eyebrow">Architecture brief · 24 August 2026</div>
+            <h1>Giving the Visualizer an agentic nervous system.</h1>
+            <p class="dek">How a Qt HDLClient, its HDLServer runtime, MCP tools, Python chat daemon, SDK agents and Vite
+                interface cooperate around one simulation session.</p>
+            <div class="status"><i></i> Two repositories · local process orchestration · gRPC control plane</div>
+        </div>
+    </header>
+
+    <main>
+        <div class="shell">
+            <section class="intro">
+                <div>
+                    <div class="section-kicker">The central idea</div>
+                    <h2>Agents do not talk to the GUI directly.</h2>
+                    <p class="lead">The Vite app and LLM agents reach Visualizer capabilities through a deliberate
+                        translation chain. MCP expresses tools for an agent; the Python bridge turns tool calls into
+                        gRPC; embedded services in HDLClient perform the GUI-facing work. HDLClient remains the owner of
+                        the live session and controls the HDLServer runtime.</p>
+                </div>
+                <aside class="source-note"><strong>What is grounded in the current
+                        launcher</strong><span><code>hdlstudio_main.cxx</code> conditionally starts the embedded gRPC
+                        server when <code>VIS_GRPC_PORT</code> is a valid positive integer. On Linux x86_64 it can also
+                        launch <code>mcp_server.py</code> and <code>bundle.py</code>, then stops them during Qt
+                        shutdown.</span></aside>
+            </section>
+
+            <section id="map" class="architecture">
+                <div class="architecture-head">
+                    <div>
+                        <div class="section-kicker">01 / System map</div>
+                        <h2>One session, four planes.</h2>
+                    </div>
+                    <p>Each plane has a different job: presentation, reasoning, translation and simulation state. The
+                        arrows show the normal direction of a request; responses travel back through the same boundary.
+                    </p>
+                </div>
+                <div class="diagram">
+                    <div class="lane">
+                        <div class="lane-label">Presentation</div>
+                        <div class="nodes">
+                            <article class="node ui">
+                                <h3>Vite app</h3>
+                                <p>Browser UI for chat, status and visualizer actions.</p>
+                            </article>
+                            <article class="node ui">
+                                <h3>Qt HDLClient</h3>
+                                <p>Native Visualizer windows and application event loop.</p>
+                            </article>
+                            <article class="node agent">
+                                <h3>LLM agents</h3>
+                                <p>Claude, Copilot or another MCP-compatible host.</p>
+                            </article>
+                            <article class="node agent">
+                                <h3>SDK layer</h3>
+                                <p>Agent orchestration, sessions, permissions and tool choice.</p>
+                            </article>
+                        </div>
+                    </div>
+                    <div class="connector"><span><b>↓</b>intent, tool selection and streamed events</span></div>
+                    <div class="lane">
+                        <div class="lane-label">Translation</div>
+                        <div class="nodes">
+                            <article class="node bridge">
+                                <h3>Chat daemon</h3>
+                                <p>Python <code>bundle.py</code> backend coordinating chat and agent calls.</p>
+                            </article>
+                            <article class="node bridge">
+                                <h3>MCP server</h3>
+                                <p>Exposes Visualizer actions as typed MCP tools.</p>
+                            </article>
+                            <article class="node bridge">
+                                <h3>gRPC client</h3>
+                                <p>Generated Python stubs call the HDLClient endpoint.</p>
+                            </article>
+                            <article class="node bridge">
+                                <h3>Permission bridge</h3>
+                                <p>Optional policy and approval boundary before execution.</p>
+                            </article>
+                        </div>
+                    </div>
+                    <div class="connector"><span><b>↓</b>typed RPC over HTTP/2</span></div>
+                    <div class="lane">
+                        <div class="lane-label">Simulation</div>
+                        <div class="nodes">
+                            <article class="node runtime">
+                                <h3>HDLClient gRPC</h3>
+                                <p>Embedded server owned by <code>questaGrpcClientContext</code>.</p>
+                            </article>
+                            <article class="node runtime">
+                                <h3>GUI services</h3>
+                                <p>Window, design, wave and command operations.</p>
+                            </article>
+                            <article class="node data">
+                                <h3>HDLServer</h3>
+                                <p>Simulation, design database and waveform runtime controlled by the client.</p>
+                            </article>
+                            <article class="node data">
+                                <h3>Session state</h3>
+                                <p>Live windows, hierarchy, signals, time and Tcl context.</p>
+                            </article>
+                        </div>
+                    </div>
+                </div>
+                <div class="legend"><span class="l-ui">UI / application</span><span class="l-agent">agent /
+                        SDK</span><span class="l-bridge">protocol bridge</span><span class="l-runtime">gRPC
+                        runtime</span><span class="l-data">simulation state</span></div>
+            </section>
+
+            <section id="flow" class="section">
+                <div class="section-title">
+                    <div class="section-kicker">02 / Request flow</div>
+                    <h2>From “show me this signal” to a visible result.</h2>
+                    <p>A typical read or action crosses the stack in small, inspectable steps. The response carries
+                        structured data back to the agent and, when relevant, causes the native GUI to update.</p>
+                </div>
+                <div class="sequence">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Step</th>
+                                <th>Boundary</th>
+                                <th>What happens</th>
+                                <th>Return path</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>01</td>
+                                <td>Vite → chat daemon</td>
+                                <td>The user submits a natural-language request from the browser.</td>
+                                <td>HTTP or the daemon’s configured streaming channel returns tokens and status.</td>
+                            </tr>
+                            <tr>
+                                <td>02</td>
+                                <td>Chat daemon → SDK / LLM</td>
+                                <td>The Python backend creates or resumes an agent session and supplies the available
+                                    MCP tools.</td>
+                                <td>The model selects a tool, asks for approval when policy requires it, or answers
+                                    directly.</td>
+                            </tr>
+                            <tr>
+                                <td>03</td>
+                                <td>LLM → MCP server</td>
+                                <td>The selected tool is invoked with a typed name and arguments, such as a window,
+                                    design or waveform operation.</td>
+                                <td>MCP returns a structured tool result or an actionable error.</td>
+                            </tr>
+                            <tr>
+                                <td>04</td>
+                                <td>MCP → HDLClient gRPC</td>
+                                <td>The Python bridge uses generated gRPC stubs to call the embedded endpoint selected
+                                    by <code>VIS_GRPC_PORT</code>.</td>
+                                <td>HTTP/2 RPC response contains data, state or an error from the Visualizer service.
+                                </td>
+                            </tr>
+                            <tr>
+                                <td>05</td>
+                                <td>HDLClient ↔ HDLServer</td>
+                                <td>HDLClient executes GUI work and consults the HDLServer-backed simulation/design
+                                    state where needed.</td>
+                                <td>The client updates native windows and serializes the result for the RPC caller.</td>
+                            </tr>
+                            <tr>
+                                <td>06</td>
+                                <td>Back to the user</td>
+                                <td>The daemon gives the tool result to the agent, which explains it or performs the
+                                    next step.</td>
+                                <td>The Vite UI receives the answer, progress and any refreshed Visualizer state.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section id="components" class="section">
+                <div class="section-title">
+                    <div class="section-kicker">03 / Ownership</div>
+                    <h2>Each component has one clear center of gravity.</h2>
+                </div>
+                <div class="component-grid">
+                    <article class="component" style="border-color:var(--teal)">
+                        <h3>HDLClient / Visualizer</h3>
+                        <p>The C++/Qt process owns the application lifecycle, windows and the embedded gRPC server. It
+                            is the authoritative control surface for agent-driven Visualizer actions.</p>
+                        <div class="meta">src/hdlclient/core/hdlstudio_main.cxx<br>questaGrpcClientContext ·
+                            hdlstudioCls · hWindowMgr</div>
+                    </article>
+                    <article class="component" style="border-color:var(--yellow)">
+                        <h3>HDLServer / simulation runtime</h3>
+                        <p>The backend runtime supplies simulation, hierarchy, database and waveform state. HDLClient is
+                            the process-level coordinator that starts and manages this runtime.</p>
+                        <div class="meta">owned by the HDL tool session<br>data plane: design · waveforms · time</div>
+                    </article>
+                    <article class="component" style="border-color:var(--orange)">
+                        <h3>Python MCP bridge</h3>
+                        <p>The MCP server is an adapter, not a second Visualizer. It turns model-friendly tools into
+                            calls against the HDLClient gRPC API and converts responses into MCP results.</p>
+                        <div class="meta">grpc_client/mcp_server.py<br>transport: MCP · downstream: gRPC</div>
+                    </article>
+                    <article class="component" style="border-color:var(--plum)">
+                        <h3>Chat daemon + SDK agents</h3>
+                        <p>The Python daemon coordinates conversations, agent SDK calls, tool discovery, permission
+                            checks and streaming. The LLM decides what to do; the daemon supplies the governed execution
+                            context.</p>
+                        <div class="meta">python-chat-demon/bundle.py<br>agent.py · backend.py · permission_bridge.py
+                        </div>
+                    </article>
+                    <article class="component" style="border-color:var(--blue)">
+                        <h3>Vite frontend</h3>
+                        <p>The browser is the human-facing surface for conversation and feedback. It should treat the
+                            daemon as its application API and should not need to know gRPC or HDLServer details.</p>
+                        <div class="meta">vite-app/src<br>presentation: chat · events · session state</div>
+                    </article>
+                    <article class="component" style="border-color:#8a6912">
+                        <h3>Tool and skills catalog</h3>
+                        <p>Reusable skills and MCP tool definitions give agents domain vocabulary: inspect hierarchy,
+                            query signals, navigate time, control windows and run approved commands.</p>
+                        <div class="meta">skills/ · skills_server/ · *_visualizer_mcp/<br>policy: least privilege ·
+                            explicit approval</div>
+                    </article>
+                </div>
+            </section>
+
+            <section id="runtime" class="section">
+                <div class="section-title">
+                    <div class="section-kicker">04 / Runtime facts</div>
+                    <h2>Startup and shutdown are part of the architecture.</h2>
+                    <p>These values describe the current Linux x86_64 launcher path. They are configuration points, not
+                        protocol defaults.</p>
+                </div>
+                <div class="ports">
+                    <div class="port"><b>VIS_GRPC_PORT</b><span>Enables the embedded HDLClient gRPC server when parsed
+                            as a valid positive port.</span></div>
+                    <div class="port"><b>8080</b><span>MCP server port checked by the launcher before starting
+                            <code>mcp_server.py</code>.</span></div>
+                    <div class="port"><b>8765</b><span>Chatbot backend port checked before starting the configured
+                            <code>bundle.py</code>.</span></div>
+                </div>
+                <div class="callout"><strong>Lifecycle sequence</strong><br>After <code>lApp.mInit()</code>, HDLClient
+                    starts gRPC. A queued Qt callback may start MCP, then the chatbot backend. On
+                    <code>aboutToQuit</code>, child processes are terminated; after the event loop returns, the gRPC
+                    context receives shutdown and waits for completion. This keeps child-process cleanup tied to the
+                    Visualizer lifecycle.</div>
+                <div class="callout" style="background:var(--yellow-soft);border-color:var(--yellow)"><strong>Boundary
+                        to keep explicit</strong><br>The current launcher directly proves HDLClient → MCP/chat-daemon
+                    process orchestration and the embedded gRPC endpoint. The exact HDLClient ↔ HDLServer transport and
+                    the browser-to-daemon transport should be documented from their owning modules/configuration, rather
+                    than inferred from this one file.</div>
+            </section>
+        </div>
+    </main>
+    <footer>
+        <div class="shell">Architecture brief for the Visualizer chatbot workspace · generated as a static document ·
+            source anchor: <code>hdlstudio_main.cxx</code></div>
+    </footer>
+</body>
+
+</html>

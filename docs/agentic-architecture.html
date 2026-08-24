@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Visualizer Agentic Architecture — Chatbot, MCP, QDC &amp; gRPC</title>
+  <title>Visualizer Agentic Architecture — Chatbot, MCP &amp; gRPC</title>
   <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
   <style>
     :root {
@@ -282,9 +282,8 @@
     <h1>Visualizer Agentic Architecture</h1>
     <p>
       End-to-end reference for the <strong>WebEngine Chatbot</strong> (Qt/C++ plugin),
-      <strong>vite-app</strong> (React SPA), <strong>python-chat-demon</strong> (FastAPI),
-      <strong>MCP/gRPC</strong> agentic integration, and <strong>QDC</strong> (Questa Debug Controller)
-      session orchestration.
+      <strong>vite-app</strong> (React SPA), <strong>python-chat-demon</strong> (FastAPI), and
+      <strong>MCP/gRPC</strong> agentic integration.
     </p>
   </header>
 
@@ -301,10 +300,6 @@
     <a href="#mcp-flow">MCP Tool Flow</a>
     <a href="#sequence">Sequence</a>
     <a href="#dev-prod">Dev vs Prod</a>
-    <a href="#qdc">QDC Overview</a>
-    <a href="#qdc-register">RegisterServer</a>
-    <a href="#qdc-vs-mcp">QDC vs MCP</a>
-    <a href="#combined">Combined Stack</a>
     <a href="#files">Key Files</a>
   </nav>
 
@@ -856,7 +851,8 @@ flowchart TB
         <h3><code>ask_agent.py</code> — framework-managed DVT agent</h3>
         <ul>
           <li>Initializes an OpenAI-compatible LangChain chat model and loads MCP tools through
-            <code>MultiServerMCPClient</code>.</li>
+            <code>MultiServerMCPClient</code>.
+          </li>
           <li>Uses <code>create_agent</code>, so the ReAct-style model/tool/result cycle is supplied by LangChain rather
             than written locally.</li>
           <li>Uses <code>InMemorySaver</code> with <code>thread_id=session_id</code> for multi-turn state.</li>
@@ -877,7 +873,8 @@ flowchart TB
           <li>Keeps a persistent raw MCP SSE <code>ClientSession</code>, caches its tool schemas, and reconnects when
             needed.</li>
           <li>Implements progressive skills itself: only skill metadata is placed in the system prompt;
-            <code>read_skill</code> loads full documents on demand.</li>
+            <code>read_skill</code> loads full documents on demand.
+          </li>
           <li>Permission requests are bridged through <code>permission_bridge</code> before non-exempt tools execute.
           </li>
         </ul>
@@ -891,7 +888,8 @@ flowchart TB
           <li>The SDK/Claude Code subprocess owns planning, repeated tool calls, conversation handling, and the Skill
             mechanism.</li>
           <li>Python consumes <code>StreamEvent</code>, <code>AssistantMessage</code>, <code>ToolUseBlock</code>, and
-            <code>ResultMessage</code> events and translates them for the frontend.</li>
+            <code>ResultMessage</code> events and translates them for the frontend.
+          </li>
           <li>The <code>can_use_tool</code> callback integrates SDK permission checks with the shared frontend
             permission bridge.</li>
           <li>Cancellation uses both a local event and the SDK's <code>interrupt()</code> operation.</li>
@@ -1102,534 +1100,6 @@ cd ../python-chat-demon
 uv run start-bundle     # bundle.py on :8765</code></pre>
     </section>
 
-    <section id="qdc">
-      <h2>QDC — Questa Debug Controller</h2>
-      <div class="note">
-        <strong>QDC is not MCP.</strong> QDC is a gRPC orchestration server (<code>src/qdc/</code>).
-        It manages debug-server <em>sessions</em>, spawns or attaches backend tools, and proxies
-        data-plane RPCs using the <code>qdc-session-id</code> metadata header. MCP remains a
-        separate protocol layer used by the Visualizer chatbot agents.
-      </div>
-
-      <div class="diagram-wrap">
-        <pre class="mermaid">
-flowchart TB
-    subgraph Clients["QDC Clients"]
-        AG["Automation / agent client"]
-        CLI["qdc CLI"]
-        GUI["Legacy GUI via CSF adapter"]
-    end
-
-    subgraph QDCProc["QDC process (qdc binary)"]
-        CP["QdcApiGateway\nQuestaDebugController\ncontrol plane"]
-        REGSVC["QdcRegistryService\nQuestaServerRegistry"]
-        PROXY["RequestManager\ngeneric gRPC proxy"]
-        SESS["SessionManager"]
-        CSF["CsfAdapterManager\nDesign + Trace"]
-        CP --> SESS
-        REGSVC --> SESS
-        PROXY --> SESS
-        CSF --> SESS
-    end
-
-    subgraph Tools["Backend tool processes"]
-        HDL["hdloffice / hdlserver"]
-        LINT["qverify lint"]
-        CDC["qverify cdc"]
-        FORMAL["qverify formal"]
-    end
-
-    AG --> CP
-    AG -->|"design/wave/DI RPCs\n+ qdc-session-id"| PROXY
-    GUI --> CSF
-    SESS -->|"spawn or attach"| HDL & LINT & CDC & FORMAL
-    HDL -->|"RegisterServer"| REGSVC
-    PROXY --> HDL
-        </pre>
-      </div>
-
-      <h3>Registered QDC backend tools</h3>
-      <table>
-        <thead>
-          <tr>
-            <th>Tool name</th>
-            <th>Binary</th>
-            <th>Session kind</th>
-            <th>Notes</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td><code>hdlserver</code> / <code>hdloffice</code></td>
-            <td><code>hdloffice</code></td>
-            <td>SIM</td>
-            <td>Explicit gRPC port; passes design/wave files</td>
-          </tr>
-          <tr>
-            <td><code>lint</code></td>
-            <td><code>qverify</code></td>
-            <td>LINT</td>
-            <td><code>-lint_iveHeadless</code></td>
-          </tr>
-          <tr>
-            <td><code>lint_gui</code></td>
-            <td><code>qverify</code></td>
-            <td>LINT_GUI</td>
-            <td>GUI variant</td>
-          </tr>
-          <tr>
-            <td><code>cdc</code></td>
-            <td><code>qverify</code></td>
-            <td>CDC</td>
-            <td><code>-cdc_iveHeadless</code></td>
-          </tr>
-          <tr>
-            <td><code>cdc_gui</code></td>
-            <td><code>qverify</code></td>
-            <td>CDC_GUI</td>
-            <td>GUI variant</td>
-          </tr>
-          <tr>
-            <td><code>formal</code></td>
-            <td><code>qverify</code></td>
-            <td>FORMAL</td>
-            <td>Formal verification</td>
-          </tr>
-        </tbody>
-      </table>
-
-      <h3>QDC control-plane RPCs (<code>QuestaDebugController</code>)</h3>
-      <table>
-        <thead>
-          <tr>
-            <th>RPC</th>
-            <th>Purpose</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td><code>InitServer</code></td>
-            <td>Configure logging; return server ID and capabilities</td>
-          </tr>
-          <tr>
-            <td><code>Shutdown</code></td>
-            <td>Terminate all sessions</td>
-          </tr>
-          <tr>
-            <td><code>HealthCheck</code></td>
-            <td>Liveness + active session count</td>
-          </tr>
-          <tr>
-            <td><code>GetVersion</code></td>
-            <td>API version</td>
-          </tr>
-          <tr>
-            <td><code>CreateSession</code></td>
-            <td>Spawn (<code>ToolContext</code>) or attach (<code>RunningToolContext</code>)</td>
-          </tr>
-          <tr>
-            <td><code>DestroySession</code></td>
-            <td>Tear down session (metadata: <code>qdc-session-id</code>)</td>
-          </tr>
-          <tr>
-            <td><code>GetSession</code> / <code>ListSessions</code></td>
-            <td>Session state, services, metrics</td>
-          </tr>
-        </tbody>
-      </table>
-
-      <h3>Session lifecycle</h3>
-      <div class="diagram-wrap">
-        <pre class="mermaid">
-stateDiagram-v2
-    [*] --> CREATING
-    CREATING --> PENDING: tool spawned / attach sent
-    PENDING --> ACTIVE: RegisterServer OK
-    PENDING --> FAILED: timeout / process died
-    ACTIVE --> CLOSED: DestroySession
-    ACTIVE --> FAILED: backend crash
-    FAILED --> [*]
-    CLOSED --> [*]
-        </pre>
-      </div>
-
-      <h3>Spawn handshake</h3>
-      <div class="diagram-wrap">
-        <pre class="mermaid">
-sequenceDiagram
-    autonumber
-    participant Client
-    participant QDC
-    participant HDL as hdloffice
-
-    Client->>QDC: CreateSession(tool_name=hdlserver, design_files)
-    QDC->>HDL: spawn +qdc_callback_addr +qdc_session_id +grpc_port
-    HDL->>HDL: start gRPC (design, wave, DI)
-    HDL->>QDC: RegisterServer(services, server_address)
-    Note over QDC: metadata qdc-session-id
-    QDC->>QDC: session ACTIVE, bind proxy channel
-    Client->>QDC: design/wave RPC + qdc-session-id
-    QDC->>HDL: proxy to backend
-        </pre>
-      </div>
-
-      <p>
-        <strong>Source:</strong>
-        <code>mainline/.../src/qdc/src/main.cxx</code>,
-        <code>qdc_api_gateway.cxx</code>,
-        <code>qdc_registry_service.cxx</code>,
-        <code>request_manager.cxx</code>
-      </p>
-    </section>
-
-    <section id="qdc-register">
-      <h2>hdloffice RegisterServer — gRPC services &amp; RPCs</h2>
-      <p>
-        When hdloffice is spawned by QDC with <code>+qdc_callback_addr=</code> and
-        <code>+qdc_session_id=</code>, it is expected to call
-        <code>QuestaServerRegistry.RegisterServer</code> back to QDC, advertising its
-        listen address and the gRPC services it exposes. QDC stores these in
-        <code>SessionInfo.services_available</code> and routes proxied RPCs to the backend channel.
-      </p>
-
-      <div class="note">
-        <strong>Implementation note:</strong> In <code>questaGrpcServer.cxx</code>, the
-        <code>qdcServerRegistrar.mRegister()</code> call is currently <em>commented out</em>
-        (lines 89–97), while <code>hdloffice_main.cxx</code> still requires QDC callback args when
-        gRPC is enabled in HDLSERVER mode. The registration flow below reflects the intended /
-        designed behavior documented in <code>qdcServerRegistrar.cxx</code>.
-      </div>
-
-      <h3>Services registered for a typical simulation session</h3>
-      <p>
-        <code>questaGrpcServer</code> registers three async gRPC services. Their protobuf
-        full names (used in <code>RegisterServerRequest.services</code>) are:
-      </p>
-      <table>
-        <thead>
-          <tr>
-            <th>Short name</th>
-            <th>Protobuf service full name</th>
-            <th>Handler module</th>
-            <th>RPC count</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td><code>design</code></td>
-            <td><code>questa.design.v1.questaDesignService</code></td>
-            <td><code>questaGrpcDesignService</code></td>
-            <td>11</td>
-          </tr>
-          <tr>
-            <td><code>wave</code></td>
-            <td><code>questa.wave.v1.questaWaveService</code></td>
-            <td><code>questaGrpcWaveService</code></td>
-            <td>8</td>
-          </tr>
-          <tr>
-            <td><code>DI</code></td>
-            <td><code>questa.di.v1.questaDIService</code></td>
-            <td><code>questaGrpcDIService</code></td>
-            <td>3</td>
-          </tr>
-        </tbody>
-      </table>
-
-      <h3><code>questa.design.v1.questaDesignService</code> RPCs</h3>
-      <table>
-        <thead>
-          <tr>
-            <th>RPC</th>
-            <th>Privilege</th>
-            <th>C++ handler</th>
-            <th>MCP tool (direct path)</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td><code>GetVersion</code></td>
-            <td>1</td>
-            <td>inline in service</td>
-            <td>connectivity check</td>
-          </tr>
-          <tr>
-            <td><code>GetTopModules</code></td>
-            <td>1</td>
-            <td><code>GetTopModules</code></td>
-            <td>yes</td>
-          </tr>
-          <tr>
-            <td><code>GetModuleInfo</code></td>
-            <td>1</td>
-            <td><code>GetModuleInfo</code></td>
-            <td>yes</td>
-          </tr>
-          <tr>
-            <td><code>GetModules</code></td>
-            <td>1</td>
-            <td><code>GetModules</code></td>
-            <td>yes</td>
-          </tr>
-          <tr>
-            <td><code>GetChildInst</code></td>
-            <td>1</td>
-            <td><code>GetChildInstInfo</code></td>
-            <td>yes</td>
-          </tr>
-          <tr>
-            <td><code>GetDUInstances</code></td>
-            <td>2</td>
-            <td><code>GetDuInstances</code></td>
-            <td>yes</td>
-          </tr>
-          <tr>
-            <td><code>GetInstanceSrcInfo</code></td>
-            <td>1</td>
-            <td><code>GetInstanceSrcProperties</code></td>
-            <td>yes</td>
-          </tr>
-          <tr>
-            <td><code>GetVariables</code></td>
-            <td>1</td>
-            <td><code>GetVariables</code></td>
-            <td>yes</td>
-          </tr>
-          <tr>
-            <td><code>FindSignalByName</code></td>
-            <td>2</td>
-            <td><code>FindSignalByName</code></td>
-            <td>yes</td>
-          </tr>
-          <tr>
-            <td><code>GetVariableProperty</code></td>
-            <td>1</td>
-            <td><code>GetVariableProperty</code></td>
-            <td>yes</td>
-          </tr>
-          <tr>
-            <td><code>GetSignalExpansion</code></td>
-            <td>1</td>
-            <td><code>GetSignalExpansion</code></td>
-            <td>yes</td>
-          </tr>
-        </tbody>
-      </table>
-
-      <h3><code>questa.wave.v1.questaWaveService</code> RPCs</h3>
-      <table>
-        <thead>
-          <tr>
-            <th>RPC</th>
-            <th>Privilege</th>
-            <th>C++ handler</th>
-            <th>MCP tool (direct path)</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td><code>GetVersion</code></td>
-            <td>1</td>
-            <td>inline</td>
-            <td>connectivity</td>
-          </tr>
-          <tr>
-            <td><code>LoadWaveform</code></td>
-            <td>2</td>
-            <td><code>mLoadWaveform</code></td>
-            <td>yes</td>
-          </tr>
-          <tr>
-            <td><code>UnloadWaveform</code></td>
-            <td>2</td>
-            <td><code>mUnloadWaveform</code></td>
-            <td>yes</td>
-          </tr>
-          <tr>
-            <td><code>GetLoadedWaveforms</code></td>
-            <td>1</td>
-            <td><code>mGetLoadedWaveforms</code></td>
-            <td>yes</td>
-          </tr>
-          <tr>
-            <td><code>GetTimeRange</code></td>
-            <td>1</td>
-            <td><code>mGetTimeRange</code></td>
-            <td>yes</td>
-          </tr>
-          <tr>
-            <td><code>GetWaveValuesRange</code></td>
-            <td>1</td>
-            <td><code>mGetWaveValuesRange</code></td>
-            <td>yes</td>
-          </tr>
-          <tr>
-            <td><code>GetWaveStatistics</code></td>
-            <td>2</td>
-            <td><code>mGetWaveStatistics</code></td>
-            <td>yes</td>
-          </tr>
-          <tr>
-            <td><code>DoWaveCompare</code></td>
-            <td>2</td>
-            <td><code>mDoWaveCompare</code></td>
-            <td>yes</td>
-          </tr>
-        </tbody>
-      </table>
-
-      <h3><code>questa.di.v1.questaDIService</code> RPCs</h3>
-      <table>
-        <thead>
-          <tr>
-            <th>RPC</th>
-            <th>Privilege</th>
-            <th>C++ handler</th>
-            <th>MCP tool (direct path)</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td><code>GetVersion</code></td>
-            <td>1</td>
-            <td>inline</td>
-            <td>connectivity</td>
-          </tr>
-          <tr>
-            <td><code>GetDriversReceivers</code></td>
-            <td>2</td>
-            <td><code>GetDriverReceiverInfo</code></td>
-            <td>yes</td>
-          </tr>
-          <tr>
-            <td><code>GetTraceXSignalList</code></td>
-            <td>2</td>
-            <td><code>GetTraceXSignalList</code></td>
-            <td>yes</td>
-          </tr>
-        </tbody>
-      </table>
-
-      <p>
-        <code>qdcServerRegistrar</code> introspects each service via the protobuf descriptor pool
-        and sends per-RPC metadata (name, streaming pattern, privilege level from
-        <code>questa.common.v1.privilege</code> options) in the registration payload.
-      </p>
-
-      <h3>Data-plane routing through QDC</h3>
-      <p>
-        After registration, clients call the <strong>same gRPC method paths</strong> against
-        QDC's listen address, not hdloffice directly. Example:
-      </p>
-      <pre><code>Metadata: qdc-session-id: &lt;uuid&gt;
-Method:   /questa.design.v1.questaDesignService/FindSignalByName
-
-QDC RequestManager → proxies ByteBuffer → hdloffice backend channel
-hdloffice questaDesignRpcHandler → runOnMainThread → design database</code></pre>
-    </section>
-
-    <section id="qdc-vs-mcp">
-      <h2>QDC vs MCP — two paths to the same RPC handlers</h2>
-      <div class="diagram-wrap">
-        <pre class="mermaid">
-flowchart LR
-    subgraph Agentic["Visualizer Agentic path (today)"]
-        CHAT["Chat :8765"]
-        MCP["mcp_server.py\nMCP SSE :8080"]
-        VIS["hdlclient / Visualizer\ngRPC :50051"]
-        RPC1["questa*RpcHandler"]
-        CHAT --> MCP --> VIS --> RPC1
-    end
-
-    subgraph QDCPath["QDC orchestration path"]
-        AG2["Agent / client\ngRPC to QDC"]
-        QDC["QDC :50051"]
-        HDL["hdloffice session"]
-        RPC2["questa*RpcHandler\n(same handlers)"]
-        AG2 --> QDC --> HDL --> RPC2
-    end
-        </pre>
-      </div>
-
-      <table>
-        <thead>
-          <tr>
-            <th>Aspect</th>
-            <th>MCP path</th>
-            <th>QDC path</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td>Protocol to agent</td>
-            <td>MCP over SSE (:8080)</td>
-            <td>Raw gRPC (no MCP in-tree)</td>
-          </tr>
-          <tr>
-            <td>Session model</td>
-            <td>Single Visualizer process</td>
-            <td>Multi-session; spawn/attach per tool</td>
-          </tr>
-          <tr>
-            <td>Routing key</td>
-            <td>Direct to Visualizer port</td>
-            <td><code>qdc-session-id</code> metadata</td>
-          </tr>
-          <tr>
-            <td>Backend processes</td>
-            <td>One embedded gRPC server</td>
-            <td>One hdloffice/qverify per session</td>
-          </tr>
-          <tr>
-            <td>RPC handlers</td>
-            <td colspan="2">Same <code>portal/rpc_handler</code> code (main-thread serialized)</td>
-          </tr>
-        </tbody>
-      </table>
-    </section>
-
-    <section id="combined">
-      <h2>Combined Stack — Chatbot + MCP + QDC</h2>
-      <div class="diagram-wrap">
-        <pre class="mermaid">
-flowchart TB
-    subgraph UI["Presentation"]
-        WE["WebEngine Chatbot"]
-        VITE["vite-app React"]
-        WE --> VITE
-    end
-
-    subgraph Orchestration["Orchestration"]
-        BUNDLE["bundle.py :8765"]
-        MCP["mcp_server.py MCP :8080"]
-        QDC["QDC optional :50051"]
-    end
-
-    subgraph Backends["Debug backends"]
-        VIS["Visualizer hdlclient gRPC"]
-        HDL["hdloffice via QDC session"]
-    end
-
-    subgraph Handlers["Shared RPC layer"]
-        DESIGN["questaDesignRpcHandler"]
-        WAVE["questaWaveRpcHandler"]
-        DI["questaDIRpcHandler"]
-    end
-
-    VITE --> BUNDLE --> MCP
-    MCP --> VIS
-    QDC --> HDL
-    VIS --> DESIGN & WAVE & DI
-    HDL --> DESIGN & WAVE & DI
-        </pre>
-      </div>
-      <p>
-        The chatbot stack and QDC stack are <strong>parallel integration paths</strong>. MCP tools
-        map to gRPC RPCs that execute in the same handler layer whether the call arrives directly
-        from <code>mcp_server.py</code> or is proxied through QDC.
-      </p>
-    </section>
-
     <section id="files">
       <h2>Key File Reference</h2>
       <table>
@@ -1685,29 +1155,8 @@ flowchart TB
             <td><code>visualizer-chatbot/python-chat-demon/mcp.json</code></td>
           </tr>
           <tr>
-            <td>QDC server entry</td>
-            <td><code>mainline/.../src/qdc/src/main.cxx</code></td>
-          </tr>
-          <tr>
-            <td>QDC protos</td>
-            <td><code>mainline/.../src/qdc/proto/qdc_service.proto</code>, <code>qdc_messages.proto</code>,
-              <code>registry/qdc_registration.proto</code></td>
-          </tr>
-          <tr>
-            <td>QDC session + proxy</td>
-            <td><code>mainline/.../src/qdc/src/session_manager.cxx</code>, <code>request_manager.cxx</code></td>
-          </tr>
-          <tr>
-            <td>hdloffice → QDC registration</td>
-            <td><code>mainline/.../src/hdloffice/portal/grpc_comm/src/qdcServerRegistrar.cxx</code></td>
-          </tr>
-          <tr>
             <td>Design / Wave / DI protos</td>
             <td><code>mainline/.../src/hdlcommon/visproto_shared/*_service.proto</code></td>
-          </tr>
-          <tr>
-            <td>Tool defaults (QDC spawn)</td>
-            <td><code>mainline/.../src/qdc/src/tools/tool_defaults.h</code></td>
           </tr>
         </tbody>
       </table>
@@ -1715,7 +1164,7 @@ flowchart TB
   </main>
 
   <footer>
-    Visualizer Agentic Architecture Reference · WebEngine Chatbot, MCP, QDC &amp; gRPC
+    Visualizer Agentic Architecture Reference · WebEngine Chatbot, MCP &amp; gRPC
   </footer>
 
   <script>
