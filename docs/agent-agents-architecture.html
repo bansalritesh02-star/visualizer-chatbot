@@ -1,0 +1,873 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Visualizer Chatbot Agent Architecture</title>
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+    <style>
+        :root {
+            --bg: #10151c;
+            --surface: #18212d;
+            --surface-2: #111923;
+            --border: #304052;
+            --text: #e8eef5;
+            --muted: #9aaabd;
+            --blue: #62b0ff;
+            --green: #54d17a;
+            --orange: #ffad66;
+            --pink: #e6a8ff;
+            --red: #ff7b82;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        html {
+            scroll-behavior: smooth;
+        }
+
+        body {
+            margin: 0;
+            background: var(--bg);
+            color: var(--text);
+            font: 16px/1.6 "Segoe UI", system-ui, sans-serif;
+        }
+
+        header {
+            padding: 3.5rem max(2rem, calc((100vw - 1160px) / 2));
+            background: linear-gradient(135deg, #172943 0%, #10201e 100%);
+            border-bottom: 1px solid var(--border);
+        }
+
+        header h1 {
+            margin: 0 0 .6rem;
+            font-size: clamp(2rem, 5vw, 3.25rem);
+            line-height: 1.1;
+        }
+
+        header p {
+            max-width: 780px;
+            margin: 0;
+            color: var(--muted);
+            font-size: 1.05rem;
+        }
+
+        nav {
+            position: sticky;
+            top: 0;
+            z-index: 5;
+            display: flex;
+            flex-wrap: wrap;
+            gap: .45rem 1.1rem;
+            padding: .75rem max(2rem, calc((100vw - 1160px) / 2));
+            background: rgba(16, 21, 28, .94);
+            backdrop-filter: blur(10px);
+            border-bottom: 1px solid var(--border);
+        }
+
+        nav a {
+            color: var(--blue);
+            text-decoration: none;
+            font-size: .9rem;
+        }
+
+        nav a:hover {
+            text-decoration: underline;
+        }
+
+        main {
+            max-width: 1160px;
+            margin: auto;
+            padding: 2.5rem 2rem 4rem;
+        }
+
+        section {
+            margin: 0 0 4rem;
+        }
+
+        h2 {
+            margin: 0 0 1.2rem;
+            color: var(--blue);
+            font-size: 1.65rem;
+            border-bottom: 2px solid var(--border);
+            padding-bottom: .55rem;
+        }
+
+        h3 {
+            margin: 1.35rem 0 .65rem;
+            color: var(--pink);
+            font-size: 1.15rem;
+        }
+
+        p {
+            margin: 0 0 1rem;
+        }
+
+        code,
+        .path {
+            padding: .12rem .38rem;
+            border-radius: 4px;
+            background: var(--surface-2);
+            color: var(--green);
+            font: .88em "Cascadia Code", "Fira Code", Consolas, monospace;
+        }
+
+        .card,
+        .diagram,
+        .callout {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 1.3rem 1.5rem;
+            margin: 1rem 0;
+        }
+
+        .callout {
+            border-left: 4px solid var(--orange);
+            background: rgba(255, 173, 102, .08);
+        }
+
+        .callout strong {
+            color: var(--orange);
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 1rem;
+        }
+
+        .metric {
+            padding: 1.1rem;
+            border: 1px solid var(--border);
+            border-radius: 7px;
+            background: var(--surface-2);
+        }
+
+        .metric strong {
+            display: block;
+            color: var(--green);
+            margin-bottom: .25rem;
+        }
+
+        .metric span {
+            color: var(--muted);
+            font-size: .92rem;
+        }
+
+        .agent {
+            border-top: 3px solid var(--blue);
+        }
+
+        .agent.claude {
+            border-top-color: var(--pink);
+        }
+
+        .agent.sdk {
+            border-top-color: var(--green);
+        }
+
+        .agent.fuse {
+            border-top-color: var(--orange);
+        }
+
+        .agent.copilot {
+            border-top-color: var(--blue);
+        }
+
+        .tag {
+            display: inline-block;
+            margin: 0 .25rem .3rem 0;
+            padding: .16rem .5rem;
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            color: var(--muted);
+            font-size: .78rem;
+        }
+
+        .pros-cons {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1rem;
+        }
+
+        .pros,
+        .cons {
+            padding: .9rem 1rem;
+            border-radius: 6px;
+        }
+
+        .pros {
+            background: rgba(84, 209, 122, .08);
+            border: 1px solid rgba(84, 209, 122, .35);
+        }
+
+        .cons {
+            background: rgba(255, 123, 130, .08);
+            border: 1px solid rgba(255, 123, 130, .35);
+        }
+
+        .pros h4,
+        .cons h4 {
+            margin: 0 0 .35rem;
+        }
+
+        .pros h4 {
+            color: var(--green);
+        }
+
+        .cons h4 {
+            color: var(--red);
+        }
+
+        ul {
+            margin: .5rem 0 .3rem;
+            padding-left: 1.25rem;
+        }
+
+        li {
+            margin: .3rem 0;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 1rem 0;
+            font-size: .92rem;
+        }
+
+        th,
+        td {
+            padding: .7rem .8rem;
+            border: 1px solid var(--border);
+            text-align: left;
+            vertical-align: top;
+        }
+
+        th {
+            background: var(--surface-2);
+            color: var(--blue);
+        }
+
+        tr:nth-child(even) td {
+            background: rgba(255, 255, 255, .018);
+        }
+
+        pre {
+            overflow-x: auto;
+            padding: 1.1rem 1.25rem;
+            border: 1px solid var(--border);
+            border-radius: 7px;
+            background: var(--surface-2);
+            font-size: .86rem;
+        }
+
+        pre code {
+            padding: 0;
+            background: none;
+            color: var(--text);
+        }
+
+        .diagram {
+            overflow-x: auto;
+        }
+
+        .diagram .mermaid {
+            min-width: 720px;
+            display: flex;
+            justify-content: center;
+        }
+
+        footer {
+            padding: 1.5rem 2rem;
+            border-top: 1px solid var(--border);
+            color: var(--muted);
+            text-align: center;
+            font-size: .85rem;
+        }
+
+        @media (max-width: 700px) {
+            main {
+                padding: 1.5rem 1rem 3rem;
+            }
+
+            header {
+                padding: 2.5rem 1rem;
+            }
+
+            nav {
+                padding: .7rem 1rem;
+            }
+
+            .pros-cons {
+                grid-template-columns: 1fr;
+            }
+
+            table {
+                display: block;
+                overflow-x: auto;
+                white-space: normal;
+            }
+
+            .card,
+            .diagram,
+            .callout {
+                padding: 1rem;
+            }
+        }
+
+        @media print {
+            nav {
+                display: none;
+            }
+
+            body {
+                background: #fff;
+                color: #111;
+            }
+
+            .card,
+            .diagram,
+            .callout,
+            .metric {
+                background: #f5f5f5;
+            }
+        }
+    </style>
+    <script>
+        mermaid.initialize({ startOnLoad: true, theme: "dark", securityLevel: "loose" });
+    </script>
+</head>
+
+<body>
+    <header>
+        <h1>Visualizer Chatbot Agent Architecture</h1>
+        <p>
+            A focused comparison of the five active <code>ask_*.py</code> implementations used by
+            the Python chat backend: how each one owns the agent loop, connects to models and MCP,
+            manages state, streams responses, handles permissions, and where it fits best.
+        </p>
+    </header>
+
+    <nav>
+        <a href="#scope">Scope</a>
+        <a href="#topology">Topology</a>
+        <a href="#comparison">Comparison</a>
+        <a href="#dvt">DVT</a>
+        <a href="#claude">Claude API</a>
+        <a href="#claude-sdk">Claude SDK</a>
+        <a href="#fuse">FuSe</a>
+        <a href="#copilot">Copilot</a>
+        <a href="#lifecycle">Lifecycle</a>
+        <a href="#decision">Decision Guide</a>
+    </nav>
+
+    <main>
+        <section id="scope">
+            <h2>Scope and Active Set</h2>
+            <div class="callout">
+                <strong>Included:</strong> <code>ask_agent.py</code>, <code>ask_claude_agent.py</code>,
+                <code>ask_claude_sdk_agent.py</code>, <code>ask_fuse_agent.py</code>, and
+                <code>ask_githubcopilot.py</code>.
+                <br />
+                <strong>Excluded:</strong> <code>ask.py</code> and <code>ask_langraph.py</code> are legacy
+                standalone implementations and are not selected by the current application routing.
+            </div>
+            <p>
+                The backend creates and caches one agent instance per <code>(lm_type, session_id)</code>.
+                Every adapter exposes the same frontend-facing contract: it receives a prompt, emits
+                normalized text/tool/permission/error events through SSE, and supports interruption.
+                The internal implementation behind that contract is different for every provider family.
+            </p>
+            <div class="grid">
+                <div class="metric"><strong>Framework-managed</strong><span><code>ask_agent.py</code> delegates the loop
+                        to LangChain's agent runtime.</span></div>
+                <div class="metric"><strong>Python-managed</strong><span><code>ask_claude_agent.py</code> and
+                        <code>ask_fuse_agent.py</code> explicitly repeat model/tool turns.</span></div>
+                <div class="metric"><strong>SDK-managed</strong><span><code>ask_claude_sdk_agent.py</code> and
+                        <code>ask_githubcopilot.py</code> delegate the loop to vendor sessions.</span></div>
+            </div>
+        </section>
+
+        <section id="topology">
+            <h2>Architecture Topology</h2>
+            <div class="diagram">
+                <pre class="mermaid">
+flowchart TB
+    UI["React SPA\nPOST /chat/{sessionId}"] --> BE["backend.py\nnormalize + route + SSE"]
+    BE --> DVT["dvt llms\nask_agent.py"]
+    BE --> CA["claude agent\nask_claude_agent.py"]
+    BE --> SDK["claude sdk agent\nask_claude_sdk_agent.py"]
+    BE --> FUSE["fuse ai\nask_fuse_agent.py"]
+    BE --> GH["github copilot\nask_githubcopilot.py"]
+
+    DVT --> LCR["LangChain create_agent\nLangGraph checkpointer"]
+    CA --> AN["Anthropic Messages API\nmanual tool loop"]
+    SDK --> CAS["Claude Agent SDK\nClaude Code subprocess"]
+    FUSE --> FA["FuSe OpenAI-compatible API\nmanual LangChain loop"]
+    GH --> CPS["Copilot SDK session\nevent callbacks"]
+
+    DVT & CA & SDK & FUSE & GH --> MCP["Visualizer MCP service\nSSE / streamable HTTP"]
+    MCP --> GRPC["Visualizer gRPC handlers\nmain-thread gate"]
+
+    classDef route fill:#3a2917,stroke:#ffad66,color:#e8eef5
+    classDef agent fill:#18382a,stroke:#54d17a,color:#e8eef5
+    classDef runtime fill:#1d304b,stroke:#62b0ff,color:#e8eef5
+    class UI,BE,MCP,GRPC route
+    class DVT,CA,SDK,FUSE,GH agent
+    class LCR,AN,CAS,FA,CPS runtime
+        </pre>
+            </div>
+            <p>
+                MCP is the common tool boundary. The selected agent decides when a tool is needed, but
+                the tool ultimately reaches the external MCP server and then Visualizer's gRPC layer.
+                The gRPC handlers serialize Visualizer work onto the application main thread.
+            </p>
+        </section>
+
+        <section id="comparison">
+            <h2>Architecture Comparison</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Agent</th>
+                        <th>Provider boundary</th>
+                        <th>Loop owner</th>
+                        <th>State</th>
+                        <th>Skills</th>
+                        <th>Primary tradeoff</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><code>ask_agent.py</code></td>
+                        <td>OpenAI-compatible endpoint</td>
+                        <td>LangChain / LangGraph</td>
+                        <td><code>InMemorySaver</code> thread state</td>
+                        <td>Middleware, progressive filesystem access</td>
+                        <td>Rich framework features with framework coupling</td>
+                    </tr>
+                    <tr>
+                        <td><code>ask_claude_agent.py</code></td>
+                        <td>Anthropic Messages API</td>
+                        <td>Python</td>
+                        <td>Bounded LRU message history</td>
+                        <td>Custom progressive <code>read_skill</code></td>
+                        <td>Maximum protocol control with more code to maintain</td>
+                    </tr>
+                    <tr>
+                        <td><code>ask_claude_sdk_agent.py</code></td>
+                        <td>Claude Agent SDK</td>
+                        <td>Claude SDK / Claude Code</td>
+                        <td>Persistent SDK client</td>
+                        <td>Native plugin and Skill tool</td>
+                        <td>Complete agent behavior with SDK/runtime dependency</td>
+                    </tr>
+                    <tr>
+                        <td><code>ask_fuse_agent.py</code></td>
+                        <td>FuSe OpenAI-compatible API</td>
+                        <td>Python</td>
+                        <td>Bounded LRU message history</td>
+                        <td>All skill documents in system prompt</td>
+                        <td>Hosted Siemens model integration with larger prompts</td>
+                    </tr>
+                    <tr>
+                        <td><code>ask_githubcopilot.py</code></td>
+                        <td>GitHub Copilot SDK</td>
+                        <td>Copilot session</td>
+                        <td>Persistent Copilot session</td>
+                        <td>SDK skill directories</td>
+                        <td>Strong integrated experience with external SDK behavior</td>
+                    </tr>
+                </tbody>
+            </table>
+        </section>
+
+        <section id="dvt">
+            <h2><code>ask_agent.py</code>: LangChain Agent Runtime</h2>
+            <div class="card agent">
+                <span class="tag">DVT LLMs</span><span class="tag">LangChain</span><span class="tag">LangGraph
+                    checkpointing</span><span class="tag">SkillsMiddleware</span>
+                <p>
+                    This route initializes an OpenAI-compatible chat model and gives its tools to
+                    LangChain's high-level <code>create_agent</code>. The model/tool/result loop is therefore
+                    a framework concern instead of an application-specific loop.
+                </p>
+                <h3>Internal flow</h3>
+                <pre><code>create_my_agent()
+  -> init_chat_model(...)
+  -> MultiServerMCPClient.get_tools()
+  -> SkillsMiddleware + FilesystemBackend
+  -> create_agent(..., checkpointer=InMemorySaver())
+
+invoke_model_stream()
+  -> agent.astream(..., thread_id=session_id)
+  -> consume message chunks
+  -> emit text, reasoning, tool_call, tool_result events</code></pre>
+                <h3>Design characteristics</h3>
+                <ul>
+                    <li>Uses <code>InMemorySaver</code> and a configurable thread ID for multi-turn conversations.</li>
+                    <li>Uses <code>SkillsMiddleware</code> to expose the shared skills tree without copying every
+                        document into the prompt.</li>
+                    <li>Normalizes the shared MCP configuration from the repository's <code>type</code> format to
+                        LangChain's <code>transport</code> format.</li>
+                    <li>Has framework-provided agent behavior, while Python remains responsible for cancellation and
+                        frontend event adaptation.</li>
+                </ul>
+                <div class="pros-cons">
+                    <div class="pros">
+                        <h4>Pros</h4>
+                        <ul>
+                            <li>Least custom agent-loop code.</li>
+                            <li>Built-in checkpointing and middleware extension points.</li>
+                            <li>Good fit for adding framework-native memory or middleware later.</li>
+                            <li>One consistent LangChain tool abstraction for MCP.</li>
+                        </ul>
+                    </div>
+                    <div class="cons">
+                        <h4>Cons</h4>
+                        <ul>
+                            <li>Behavior depends on LangChain and LangGraph version details.</li>
+                            <li>Debugging crosses several abstractions: model, agent, middleware, checkpointer, and
+                                adapter.</li>
+                            <li>In-memory state is lost when the process exits.</li>
+                            <li>Provider-specific behavior may not map cleanly to the generic agent interface.</li>
+                        </ul>
+                    </div>
+                </div>
+                <p><strong>Best fit:</strong> the DVT/OpenAI-compatible model path where framework extensibility is more
+                    valuable than direct provider control.</p>
+            </div>
+        </section>
+
+        <section id="claude">
+            <h2><code>ask_claude_agent.py</code>: Raw Anthropic API</h2>
+            <div class="card agent claude">
+                <span class="tag">Claude</span><span class="tag">Anthropic Messages API</span><span class="tag">Custom
+                    tool loop</span><span class="tag">Progressive skills</span>
+                <p>
+                    This route uses <code>anthropic.AsyncAnthropic</code> directly. Python owns the complete
+                    turn protocol: send messages, inspect the response for <code>tool_use</code>, execute MCP
+                    calls, append tool results, and call Claude again until the response is complete.
+                </p>
+                <h3>Internal flow</h3>
+                <pre><code>_invoke_model_stream()
+  -> append user message to bounded LRU history
+  -> client.messages.stream(...)
+  -> stream text deltas
+  -> collect tool_use blocks
+  -> _run_tool_with_permission(...)
+  -> append assistant content + tool_result messages
+  -> repeat until stop_reason != "tool_use"</code></pre>
+                <h3>Design characteristics</h3>
+                <ul>
+                    <li>Maintains one raw MCP SSE <code>ClientSession</code> and cached tool schemas for the process.
+                    </li>
+                    <li>Reconnects MCP when the cached session is unavailable, with a local-only skill fallback if MCP
+                        cannot connect.</li>
+                    <li>Builds a catalog of skill names and descriptions, then loads full skill content only through the
+                        local <code>read_skill</code> tool.</li>
+                    <li>Uses a queue-backed background task so streaming, cancellation, and permission events remain in
+                        one controlled async flow.</li>
+                </ul>
+                <div class="pros-cons">
+                    <div class="pros">
+                        <h4>Pros</h4>
+                        <ul>
+                            <li>Full control over Anthropic request shape, history, retries, and tool-result formatting.
+                            </li>
+                            <li>Progressive skills reduce the context sent on every request.</li>
+                            <li>Provider behavior is visible and straightforward to instrument.</li>
+                            <li>Can implement provider-specific policies without framework constraints.</li>
+                        </ul>
+                    </div>
+                    <div class="cons">
+                        <h4>Cons</h4>
+                        <ul>
+                            <li>Python owns many correctness details of the tool protocol.</li>
+                            <li>Custom history, reconnect, cancellation, and streaming code increases maintenance cost.
+                            </li>
+                            <li>Anthropic API changes must be tracked directly.</li>
+                            <li>Agent capabilities are narrower unless implemented explicitly.</li>
+                        </ul>
+                    </div>
+                </div>
+                <p><strong>Best fit:</strong> cases requiring precise control of Claude requests, MCP recovery, skill
+                    disclosure, or permission policy.</p>
+            </div>
+        </section>
+
+        <section id="claude-sdk">
+            <h2><code>ask_claude_sdk_agent.py</code>: Native Claude Agent SDK</h2>
+            <div class="card agent sdk">
+                <span class="tag">Claude Agent SDK</span><span class="tag">Claude Code subprocess</span><span
+                    class="tag">Native Skills</span><span class="tag">SDK permissions</span>
+                <p>
+                    This route creates a <code>ClaudeSDKClient</code> with MCP servers, strict MCP
+                    configuration, partial messages, and a local plugin containing the shared skills. The
+                    SDK and its Claude Code subprocess own the agent loop; this module is primarily an
+                    integration and event translation layer.
+                </p>
+                <h3>Internal flow</h3>
+                <pre><code>create_claude_sdk_agent()
+  -> create local skills plugin/symlink
+  -> build ClaudeAgentOptions
+  -> connect ClaudeSDKClient
+
+_invoke_model_stream()
+  -> client.query(prompt, session_id=session_id)
+  -> client.receive_response()
+  -> translate StreamEvent / AssistantMessage / ResultMessage
+  -> send permission requests through can_use_tool
+  -> interrupt SDK when cancellation is requested</code></pre>
+                <h3>Design characteristics</h3>
+                <ul>
+                    <li>Uses the SDK's native MCP and Skill mechanisms instead of manually constructing tool schemas.
+                    </li>
+                    <li>Creates a plugin wrapper because the repository skills already exist outside the SDK's expected
+                        plugin layout.</li>
+                    <li>Uses <code>can_use_tool</code> to connect SDK permission decisions to the shared frontend
+                        permission bridge.</li>
+                    <li>Consumes both partial stream events and complete assistant messages, with a fallback when
+                        partial events are unavailable.</li>
+                    <li>Cancellation is provider-aware: it sets a local event and calls the SDK's
+                        <code>interrupt()</code>.</li>
+                </ul>
+                <div class="pros-cons">
+                    <div class="pros">
+                        <h4>Pros</h4>
+                        <ul>
+                            <li>Native Claude agent behavior, tool planning, and Skill support.</li>
+                            <li>Less custom protocol code than the raw Anthropic route.</li>
+                            <li>Clear SDK permission callback integration.</li>
+                            <li>Persistent client sessions support conversational continuity.</li>
+                        </ul>
+                    </div>
+                    <div class="cons">
+                        <h4>Cons</h4>
+                        <ul>
+                            <li>Depends on the Claude Agent SDK and a Claude Code subprocess.</li>
+                            <li>Runtime behavior is less directly controllable from Python.</li>
+                            <li>SDK event and option changes can require adapter updates.</li>
+                            <li>Subprocess environment, proxy, and experimental feature settings affect reliability.
+                            </li>
+                        </ul>
+                    </div>
+                </div>
+                <p><strong>Best fit:</strong> the preferred Claude route when native agent capabilities and progressive
+                    Skills matter more than low-level API control.</p>
+            </div>
+        </section>
+
+        <section id="fuse">
+            <h2><code>ask_fuse_agent.py</code>: Hosted FuSe Model</h2>
+            <div class="card agent fuse">
+                <span class="tag">FuSe AI</span><span class="tag">OpenAI-compatible API</span><span
+                    class="tag">LangChain messages</span><span class="tag">PAT authentication</span>
+                <p>
+                    This route connects LangChain to a hosted FuSe endpoint. Although LangChain supplies the
+                    model interface, Python still owns the complete tool loop, just as it does in the raw
+                    Claude route. Its distinctive concerns are FuSe endpoint configuration and credential
+                    exchange.
+                </p>
+                <h3>Internal flow</h3>
+                <pre><code>create_fuse_agent()
+  -> load FUSE_API_URL and credentials
+  -> optionally exchange FUSE_APP_KEY for a PAT
+  -> init_chat_model(..., base_url=FUSE_API_URL)
+
+_invoke_fuse_stream()
+  -> append HumanMessage to bounded LRU history
+  -> model.astream(history, tools=mcp_tools)
+  -> accumulate tool_calls
+  -> _run_tool_with_permission(...)
+  -> append ToolMessage results
+  -> repeat until no tool_calls remain</code></pre>
+                <h3>Design characteristics</h3>
+                <ul>
+                    <li>Uses an OpenAI-compatible LangChain boundary, allowing the hosted FuSe model to fit the existing
+                        message/tool interface.</li>
+                    <li>Loads all skill documents into the system prompt at startup rather than using progressive
+                        disclosure.</li>
+                    <li>Keeps a persistent MCP SSE session and retries a failed tool call after reconnecting.</li>
+                    <li>Uses a Siemens CA bundle when available and supports stored personal access tokens with
+                        restricted file permissions.</li>
+                </ul>
+                <div class="pros-cons">
+                    <div class="pros">
+                        <h4>Pros</h4>
+                        <ul>
+                            <li>Integrates a hosted enterprise model behind a familiar API shape.</li>
+                            <li>Reuses LangChain message and tool-call handling.</li>
+                            <li>Explicit credential and PAT lifecycle support.</li>
+                            <li>Custom loop makes tool execution and retry behavior visible.</li>
+                        </ul>
+                    </div>
+                    <div class="cons">
+                        <h4>Cons</h4>
+                        <ul>
+                            <li>Full skill injection increases prompt size and request cost.</li>
+                            <li>Depends on FuSe availability, endpoint compatibility, and credentials.</li>
+                            <li>Python must maintain the same tool-loop machinery as the raw Claude route.</li>
+                            <li>Model-specific tool-call quirks can surface through the OpenAI-compatible boundary.</li>
+                        </ul>
+                    </div>
+                </div>
+                <p><strong>Best fit:</strong> deployments that require the Siemens FuSe-hosted model, enterprise
+                    routing, or FuSe authentication.</p>
+            </div>
+        </section>
+
+        <section id="copilot">
+            <h2><code>ask_githubcopilot.py</code>: GitHub Copilot SDK</h2>
+            <div class="card agent copilot">
+                <span class="tag">GitHub Copilot SDK</span><span class="tag">Event-driven</span><span class="tag">MCP
+                    servers</span><span class="tag">Interactive permissions</span>
+                <p>
+                    This route starts a <code>CopilotClient</code> and creates a persistent Copilot session.
+                    Copilot owns planning and tool execution; Python subscribes to session events and maps
+                    them into the frontend's normalized stream.
+                </p>
+                <h3>Internal flow</h3>
+                <pre><code>create_gh_agent()
+  -> CopilotClient.start()
+  -> client.create_session(..., mcp_servers, skill_directories)
+
+_invoke_model_stream()
+  -> subscribe agent.on(handler)
+  -> agent.send(prompt)
+  -> handler receives text/reasoning/tool/idle/error events
+  -> queue events for the SSE adapter
+  -> permission handler pauses through permission_bridge
+  -> agent.abort() for cancellation</code></pre>
+                <h3>Design characteristics</h3>
+                <ul>
+                    <li>Uses SDK lifecycle events rather than polling a model response or manually parsing tool blocks.
+                    </li>
+                    <li>Supports both stream events and complete-message fallbacks for providers that do not emit
+                        deltas.</li>
+                    <li>Uses a permission callback with approve-once, approve-all, and deny behavior.</li>
+                    <li>Registers a websocket for the legacy in-band permission transport while the current backend uses
+                        the shared bridge.</li>
+                    <li>Displays MCP tool names and Tcl command arguments from tool execution events.</li>
+                </ul>
+                <div class="pros-cons">
+                    <div class="pros">
+                        <h4>Pros</h4>
+                        <ul>
+                            <li>SDK supplies a complete persistent agent session.</li>
+                            <li>Event model naturally represents streaming, reasoning, tools, idle, and errors.</li>
+                            <li>Permission workflow is a first-class SDK callback.</li>
+                            <li>Minimal provider-specific protocol logic in Python.</li>
+                        </ul>
+                    </div>
+                    <div class="cons">
+                        <h4>Cons</h4>
+                        <ul>
+                            <li>Behavior and lifecycle are controlled by the Copilot SDK.</li>
+                            <li>Requires Copilot client startup and compatible authentication/runtime support.</li>
+                            <li>Event ordering and fallback behavior must be understood when adapting to SSE.</li>
+                            <li>Provider portability is lower than with the generic LangChain routes.</li>
+                        </ul>
+                    </div>
+                </div>
+                <p><strong>Best fit:</strong> the default interactive experience when Copilot availability and its
+                    managed agent workflow are desired.</p>
+            </div>
+        </section>
+
+        <section id="lifecycle">
+            <h2>Common Request Lifecycle</h2>
+            <div class="diagram">
+                <pre class="mermaid">
+sequenceDiagram
+    autonumber
+    participant UI as React SPA
+    participant BE as backend.py
+    participant A as Selected ask_* adapter
+    participant LLM as Model or SDK
+    participant MCP as Visualizer MCP
+    participant V as Visualizer gRPC
+
+    UI->>BE: POST /chat/{sessionId} {message, lm_type}
+    BE->>BE: Normalize lm_type and get cached agent
+    BE->>A: Invoke adapter stream
+    A->>LLM: Prompt / query
+    alt Tool is needed
+        LLM-->>A: Tool request
+        A-->>BE: tool_call event
+        BE-->>UI: SSE tool_call
+        A->>MCP: Execute Visualizer tool
+        MCP->>V: gRPC request
+        V-->>MCP: Result
+        MCP-->>A: Tool result
+        A->>LLM: Continue with tool result
+    end
+    LLM-->>A: Text or final result
+    A-->>BE: text / reasoning / error events
+    BE-->>UI: SSE events + done
+        </pre>
+            </div>
+            <p>
+                The visible frontend contract is intentionally provider-neutral. The adapter hides whether
+                a tool call came from a LangChain message, an Anthropic content block, a Claude SDK event,
+                a FuSe LangChain response, or a Copilot session event.
+            </p>
+        </section>
+
+        <section id="decision">
+            <h2>Decision Guide</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Need</th>
+                        <th>Best candidate</th>
+                        <th>Reason</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>Framework middleware, checkpointing, and generic agent composition</td>
+                        <td><code>ask_agent.py</code></td>
+                        <td>LangChain/LangGraph own the orchestration and extension points.</td>
+                    </tr>
+                    <tr>
+                        <td>Precise control over Claude requests and MCP recovery</td>
+                        <td><code>ask_claude_agent.py</code></td>
+                        <td>Python owns the Anthropic protocol and tool loop.</td>
+                    </tr>
+                    <tr>
+                        <td>Native Claude Skills and managed agent behavior</td>
+                        <td><code>ask_claude_sdk_agent.py</code></td>
+                        <td>The Claude SDK supplies the agent runtime and Skill mechanism.</td>
+                    </tr>
+                    <tr>
+                        <td>Siemens-hosted FuSe model or enterprise authentication</td>
+                        <td><code>ask_fuse_agent.py</code></td>
+                        <td>It is built around the FuSe endpoint and PAT/token flow.</td>
+                    </tr>
+                    <tr>
+                        <td>Managed interactive agent with event-based streaming</td>
+                        <td><code>ask_githubcopilot.py</code></td>
+                        <td>Copilot owns the session and exposes rich lifecycle events.</td>
+                    </tr>
+                </tbody>
+            </table>
+            <div class="callout">
+                <strong>Shared limitation:</strong> all five routes currently keep important session resources
+                in process memory. Agent state, MCP sessions, or SDK clients are not automatically shared
+                across multiple backend processes, and in-memory conversation state is lost on process restart.
+            </div>
+        </section>
+    </main>
+
+    <footer>
+        Visualizer Chatbot architecture reference | Active agents only | Excludes <code>ask.py</code> and
+        <code>ask_langraph.py</code>
+    </footer>
+</body>
+
+</html>
