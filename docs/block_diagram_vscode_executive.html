@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Visualizer Agentic AI - Executive Architecture View</title>
+    <style>
+        :root {
+            --bg: #f7fafc;
+            --card: #ffffff;
+            --text: #1f2b37;
+            --muted: #4d6073;
+            --accent: #0f766e;
+            --line: #d8e2ec;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+            color: var(--text);
+            background: linear-gradient(180deg, #eef6f7 0%, var(--bg) 35%);
+        }
+
+        .wrap {
+            max-width: 1120px;
+            margin: 0 auto;
+            padding: 24px 16px 40px;
+        }
+
+        .hero {
+            background: var(--card);
+            border: 1px solid var(--line);
+            border-left: 6px solid var(--accent);
+            border-radius: 12px;
+            padding: 16px;
+            margin-bottom: 14px;
+        }
+
+        .card {
+            background: var(--card);
+            border: 1px solid var(--line);
+            border-radius: 12px;
+            padding: 14px;
+            margin-bottom: 14px;
+        }
+
+        h1 {
+            margin: 0 0 8px;
+            font-size: 1.5rem;
+        }
+
+        h2 {
+            margin: 0 0 10px;
+            font-size: 1.1rem;
+            color: #184765;
+        }
+
+        p {
+            margin: 6px 0;
+            color: var(--muted);
+        }
+
+        .chips span {
+            display: inline-block;
+            margin: 4px 6px 0 0;
+            padding: 3px 8px;
+            border-radius: 999px;
+            border: 1px solid #c9d9e7;
+            background: #ebf3fb;
+            font-size: 0.82rem;
+        }
+
+        .mermaid {
+            overflow-x: auto;
+            border: 1px dashed #cdd8e3;
+            border-radius: 8px;
+            padding: 8px;
+            background: #fcfdff;
+        }
+
+        ul {
+            margin: 6px 0 0 18px;
+            color: var(--muted);
+        }
+    </style>
+</head>
+
+<body>
+    <div class="wrap">
+        <section class="hero">
+            <h1>Visualizer Agentic AI: Executive One-Page View</h1>
+            <p>This page presents the core architecture and value flow without implementation-level detail.</p>
+            <div class="chips">
+                <span>UI: Vite + Embedded WebEngine</span>
+                <span>Chat API: FastAPI (8765)</span>
+                <span>MCP Bridge: mcp_server.py (8080)</span>
+                <span>Simulation Services: hdlclient + hdloffice gRPC</span>
+            </div>
+        </section>
+
+        <section class="card">
+            <h2>System Block Diagram</h2>
+            <div class="mermaid">
+                flowchart LR
+                U[Debug Engineer] --> UI[Vite Chat UI in Visualizer]
+                UI --> API[Python Chat Daemon\nFastAPI /chat and /permission]
+                API --> LLM[Copilot/LLM Session\nwith Skills]
+                LLM --> MCP[mcp_server.py\nMCP SSE endpoint]
+                MCP --> C1[hdlclient gRPC\nWindow service]
+                MCP --> C2[hdloffice gRPC\nWave + Design + DI]
+
+                classDef app fill:#e9f7f2,stroke:#0f766e,color:#0e2930;
+                classDef svc fill:#eef4fb,stroke:#285e8e,color:#0f2a3d;
+                class UI,API,LLM app;
+                class MCP,C1,C2 svc;
+            </div>
+        </section>
+
+        <section class="card">
+            <h2>Business Flow</h2>
+            <div class="mermaid">
+                sequenceDiagram
+                participant User
+                participant UI as Chat UI
+                participant API as FastAPI
+                participant Agent as LLM Agent
+                participant MCP as MCP Bridge
+                participant Sim as Visualizer gRPC Services
+
+                User->>UI: Ask debug question
+                UI->>API: POST /chat/{session}
+                API->>Agent: Stream prompt
+                Agent->>MCP: Invoke tool when needed
+                MCP->>Sim: Execute gRPC operation
+                Sim-->>MCP: Data / status
+                MCP-->>Agent: Tool result
+                Agent-->>API: Stream response tokens
+                API-->>UI: SSE events
+                UI-->>User: Explain issue / next action
+            </div>
+        </section>
+
+        <section class="card">
+            <h2>Executive Notes</h2>
+            <ul>
+                <li>The architecture keeps LLM reasoning outside simulator internals while exposing controlled
+                    operations through MCP tools.</li>
+                <li>Interactive permission prompts provide governance for non-exempt tool calls.</li>
+                <li>The same runtime supports multiple agent backends (GitHub Copilot, Claude variants, Fuse AI).</li>
+                <li>Service availability probing in MCP allows graceful degradation if some gRPC domains are
+                    unavailable.</li>
+            </ul>
+        </section>
+    </div>
+
+    <script type="module">
+        import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+        mermaid.initialize({
+            startOnLoad: true,
+            securityLevel: 'loose',
+            theme: 'base',
+            themeVariables: {
+                fontFamily: 'Segoe UI, Arial, sans-serif',
+                lineColor: '#48637d',
+                primaryColor: '#e9f7f2',
+                primaryTextColor: '#1f2b37',
+                primaryBorderColor: '#0f766e'
+            }
+        });
+    </script>
+</body>
+
+</html>

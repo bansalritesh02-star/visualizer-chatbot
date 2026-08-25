@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Visualizer Agentic AI Architecture - Block and Flow Diagrams</title>
+    <style>
+        :root {
+            --bg: #f6f8fb;
+            --card: #ffffff;
+            --text: #1d2733;
+            --muted: #4a5a6a;
+            --accent: #0d6e6e;
+            --accent-2: #b25f2e;
+            --border: #d6dde6;
+            --code-bg: #eef3f8;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
+            background: radial-gradient(circle at 20% 0%, #e9f5f7 0%, var(--bg) 40%), var(--bg);
+            color: var(--text);
+            line-height: 1.45;
+        }
+
+        .container {
+            max-width: 1250px;
+            margin: 0 auto;
+            padding: 28px 20px 48px;
+        }
+
+        .hero {
+            background: linear-gradient(130deg, #ffffff, #f3f8fb);
+            border: 1px solid var(--border);
+            border-left: 6px solid var(--accent);
+            border-radius: 12px;
+            padding: 18px 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 3px 12px rgba(20, 30, 40, 0.06);
+        }
+
+        h1 {
+            margin: 0 0 8px;
+            font-size: 1.6rem;
+            letter-spacing: 0.2px;
+        }
+
+        h2 {
+            margin: 0 0 12px;
+            font-size: 1.2rem;
+            color: #15384f;
+        }
+
+        h3 {
+            margin: 14px 0 8px;
+            font-size: 1rem;
+            color: #1e4662;
+        }
+
+        p {
+            margin: 6px 0 10px;
+            color: var(--muted);
+        }
+
+        .meta {
+            font-size: 0.92rem;
+            color: #415667;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 16px;
+        }
+
+        .card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 16px;
+            box-shadow: 0 2px 10px rgba(30, 45, 60, 0.05);
+        }
+
+        .mermaid {
+            overflow-x: auto;
+            background: #fcfdff;
+            border: 1px dashed #ccd7e2;
+            border-radius: 8px;
+            padding: 10px;
+        }
+
+        code {
+            background: var(--code-bg);
+            border: 1px solid #d7e3ef;
+            border-radius: 6px;
+            padding: 1px 6px;
+            color: #27455d;
+        }
+
+        ul {
+            margin: 6px 0 0 18px;
+            color: var(--muted);
+        }
+
+        li {
+            margin: 4px 0;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 8px;
+            font-size: 0.95rem;
+        }
+
+        th,
+        td {
+            border: 1px solid #d7e1eb;
+            padding: 8px 10px;
+            text-align: left;
+            vertical-align: top;
+        }
+
+        th {
+            background: #edf4fb;
+            color: #1f425b;
+        }
+
+        .foot {
+            margin-top: 18px;
+            padding-top: 10px;
+            border-top: 1px solid var(--border);
+            font-size: 0.9rem;
+            color: #5b6e80;
+        }
+
+        .badge {
+            display: inline-block;
+            margin-right: 8px;
+            margin-bottom: 6px;
+            padding: 3px 8px;
+            border-radius: 999px;
+            font-size: 0.82rem;
+            color: #183247;
+            background: #e6f1f8;
+            border: 1px solid #c8deef;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <section class="hero">
+            <h1>Visualizer Agentic AI Architecture</h1>
+            <p>
+                Architectural block diagrams, runtime flow, startup sequencing, and MCP tool map for
+                Visualizer agentic support across hdlclient, hdlserver (hdloffice), Python chat daemon,
+                and Vite frontend.
+            </p>
+        </section>
+
+        <section class="grid">
+            <article class="card">
+                <h2>1) High-Level Block Architecture</h2>
+                <div class="mermaid">
+                    flowchart LR
+                    user[Engineer / Debug User]
+
+                    subgraph UI[Embedded UI Layer]
+                    plugin[vxcWebEngineChatBot.so\ninside Visualizer]
+                    vite[Vite React App\nport 8765 served by FastAPI bundle]
+                    prompt[Permission Prompt UI]
+                    end
+
+                    subgraph Chat[Python Chat Daemon]
+                    fastapi[FastAPI Server\nSSE endpoint /chat/:session\nPOST /permission/:session]
+                    ask[ask_* provider adapters\nask_githubcopilot, ask_claude_*, ask_fuse]
+                    bridge[permission_bridge.py\ninteractive gating + bypass]
+                    cfg[mcp.json config\nquesta-visualizer-service]
+                    copilot[Copilot/LLM session\nwith skills + MCP servers]
+                    end
+
+                    subgraph Client[hdlclient Process]
+                    mainc[hdlstudio_main.cxx]
+                    clientgrpc[Client gRPC server\nBase Window Service\nVIS_GRPC_PORT]
+                    mcp[mcp_server.py process\nport 8080 SSE]
+                    end
+
+                    subgraph Server[hdlserver / hdloffice Process]
+                    officeMain[hdloffice_main.cxx]
+                    servergrpc[hdloffice gRPC services\nDesign, Wave, DI\n+grpc_port]
+                    end
+
+                    user --> plugin --> vite
+                    vite --> fastapi
+                    fastapi --> ask --> copilot
+                    ask --> bridge
+                    ask --> cfg
+                    copilot --> mcp
+
+                    mcp --> clientgrpc
+                    mcp --> servergrpc
+
+                    mainc --> clientgrpc
+                    mainc --> mcp
+                    mainc --> fastapi
+
+                    officeMain --> servergrpc
+                    prompt --> fastapi
+
+                    classDef core fill:#ddf3f1,stroke:#0d6e6e,color:#123;
+                    classDef service fill:#f8eadf,stroke:#b25f2e,color:#123;
+                    class mcp,clientgrpc,servergrpc core;
+                    class fastapi,ask,cfg,bridge,copilot service;
+                </div>
+                <p>
+                    The main integration spine is:
+                    <code>LLM Session -> MCP client config -> mcp_server.py -> gRPC services in Visualizer stack</code>.
+                    hdlclient launches gRPC and optional sidecar processes; hdloffice exposes deeper design/wave/DI gRPC
+                    services.
+                </p>
+            </article>
+
+            <article class="card">
+                <h2>2) Runtime Message and Control Flow</h2>
+                <div class="mermaid">
+                    sequenceDiagram
+                    participant U as User
+                    participant FE as Vite UI (App.tsx)
+                    participant BE as FastAPI backend.py
+                    participant AG as ask_githubcopilot.py
+                    participant PB as permission_bridge.py
+                    participant LL as Copilot/LLM Session
+                    participant MCP as mcp_server.py (8080 SSE)
+                    participant C as hdlclient gRPC (window)
+                    participant S as hdloffice gRPC (wave/design/DI)
+
+                    U->>FE: Enter prompt
+                    FE->>BE: POST /chat/{session_id} (SSE)
+                    BE->>AG: get_agent(lm_type, session_id)
+                    AG->>LL: send(prompt) and stream events
+                    LL-->>AG: text/reasoning/tool_call events
+                    AG-->>BE: SSE event stream
+                    BE-->>FE: data: {type, content}
+
+                    alt Tool call requires approval
+                    LL->>AG: permission request
+                    AG->>PB: request_permission(session_id, payload)
+                    PB-->>FE: SSE permission_request event
+                    U->>FE: approve_once / approve_all / deny
+                    FE->>BE: POST /permission/{session_id}
+                    BE->>PB: resolve_permission(...)
+                    PB-->>AG: decision
+                    AG-->>LL: permission decision
+                    end
+
+                    alt Visualizer MCP tool selected
+                    LL->>MCP: MCP tool invocation
+                    MCP->>C: gRPC window service calls
+                    MCP->>S: gRPC wave/design/DI calls
+                    C-->>MCP: RPC reply
+                    S-->>MCP: RPC reply
+                    MCP-->>LL: tool result
+                    LL-->>AG: formatted response
+                    end
+
+                    AG-->>BE: done event
+                    BE-->>FE: data: {done:true}
+                </div>
+            </article>
+
+            <article class="card">
+                <h2>3) Visualizer Startup and Sidecar Lifecycle</h2>
+                <div class="mermaid">
+                    flowchart TD
+                    start[Visualizer launch]
+                    env{VIS_GRPC_PORT set?}
+                    start --> env
+
+                    env -- no --> normal[Run without agentic gRPC sidecars]
+
+                    env -- yes --> cgrpc[Start hdlclient gRPC server\nwindow service on VIS_GRPC_PORT]
+                    cgrpc --> mcpFlag{VIS_START_MCP_SERVER set?}
+
+                    mcpFlag -- no --> appOnly[Continue app runtime]
+
+                    mcpFlag -- yes --> pycheck{Python executable + mcp_server.py present?}
+                    pycheck -- no --> warn1[Warn and continue]
+
+                    pycheck -- yes --> p8080{Port 8080 free?}
+                    p8080 -- no --> warn2[Warn: MCP not started]
+                    p8080 -- yes --> spawnMCP[Spawn mcp_server.py\nlog: /tmp/visualizer_mcp.log]
+
+                    spawnMCP --> chatEnv{VISUALIZER_CHATBOT_BACKEND set?}
+                    chatEnv -- no --> warn3[Warn: chatbot backend path missing]
+
+                    chatEnv -- yes --> p8765{Port 8765 free?}
+                    p8765 -- no --> warn4[Warn: chatbot server not started]
+                    p8765 -- yes --> spawnChat[Spawn bundle.py\nlog: /tmp/visualizer_chatbot.log]
+
+                    spawnChat --> run[Run main event loop]
+                    appOnly --> run
+                    warn1 --> run
+                    warn2 --> run
+                    warn3 --> run
+                    warn4 --> run
+
+                    run --> quit[aboutToQuit / shutdown]
+                    quit --> stop1[Terminate MCP process]
+                    quit --> stop2[Terminate chatbot process]
+                </div>
+            </article>
+
+            <article class="card">
+                <h2>4) MCP Tool Surface and Service Mapping</h2>
+                <div class="mermaid">
+                    flowchart LR
+                    MCPServer[mcp_server.py\nFastMCP registration]
+
+                    subgraph WIN[Window tools count 11]
+                    w1[minimize]
+                    w2[maximize]
+                    w3[restore]
+                    w4[close window]
+                    w5[raise window]
+                    w6[dock]
+                    w7[undock]
+                    w8[toggle expand]
+                    w9[collapse]
+                    w10[get state]
+                    w11[execute tcl]
+                    end
+
+                    subgraph WAV[Wave tools count 7]
+                    a1[load waveform]
+                    a2[unload waveform]
+                    a3[get loaded waveforms]
+                    a4[get time range]
+                    a5[get wave values]
+                    a6[get wave statistics]
+                    a7[do wave compare]
+                    end
+
+                    subgraph DSG[Design tools count 10]
+                    d1[get top modules]
+                    d2[get child inst]
+                    d3[get du instances]
+                    d4[get module info]
+                    d5[get modules]
+                    d6[get variables]
+                    d7[find signal by name]
+                    d8[get variable property]
+                    d9[get instance src info]
+                    d10[get signal expansion]
+                    end
+
+                    subgraph DIG[DI tools count 3]
+                    i1[di get version]
+                    i2[di get drivers receivers]
+                    i3[di get trace x signal list]
+                    end
+
+                    R[Resource questa window types]
+
+                    MCPServer --> WIN
+                    MCPServer --> WAV
+                    MCPServer --> DSG
+                    MCPServer --> DIG
+                    MCPServer --> R
+
+                    WIN --> svcW[Base window gRPC service]
+                    WAV --> svcS[Wave Design DI gRPC services]
+                    DSG --> svcS
+                    DIG --> svcS
+
+                    classDef grp fill:#edf6ff,stroke:#3f6b96
+                    classDef svc fill:#e8f6ef,stroke:#2f7a55
+                    class WIN,WAV,DSG,DIG grp
+                    class svcW,svcS svc
+                </div>
+                <p>
+                    At startup, MCP probes services using <code>GetVersion</code>. Only available service groups are
+                    registered.
+                    This enables graceful partial operation when one service is down.
+                </p>
+            </article>
+
+            <article class="card">
+                <h2>5) Transport and Port Topology</h2>
+                <div class="mermaid">
+                    flowchart LR
+                    subgraph BR[Embedded browser runtime]
+                    UI[Vite UI]
+                    end
+
+                    subgraph CH[Python chat host]
+                    SSE[SSE chat endpoint]
+                    PAPI[Permission Interrupt Health endpoints]
+                    end
+
+                    subgraph MH[MCP host]
+                    MCPHTTP[MCP SSE endpoint localhost 8080]
+                    G1[gRPC channel host port]
+                    G2[gRPC channel host port plus one]
+                    end
+
+                    subgraph SH[Visualizer simulation host]
+                    HC[hdlclient gRPC service window control]
+                    HS[hdloffice gRPC services wave design di]
+                    end
+
+                    UI -->|HTTP 8765| SSE
+                    UI -->|HTTP 8765| PAPI
+                    SSE -->|SDK MCP client| MCPHTTP
+                    MCPHTTP --> G1
+                    G1 --> HC
+                    MCPHTTP --> G2
+                    G2 --> HS
+                </div>
+            </article>
+
+            <article class="card">
+                <h2>6) Key Files Mapped to Architecture Roles</h2>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Layer</th>
+                            <th>File</th>
+                            <th>Role</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>Visualizer client bootstrap</td>
+                            <td><code>src/hdlclient/core/hdlstudio_main.cxx</code></td>
+                            <td>Starts hdlclient gRPC, optionally launches <code>mcp_server.py</code> and chatbot
+                                <code>bundle.py</code>, handles shutdown.
+                            </td>
+                        </tr>
+                        <tr>
+                            <td>MCP bridge server</td>
+                            <td><code>src/hdlclient/grpc_client/mcp_server.py</code></td>
+                            <td>Registers MCP tools and forwards calls to gRPC window/wave/design/DI services.</td>
+                        </tr>
+                        <tr>
+                            <td>Visualizer server bootstrap</td>
+                            <td><code>src/hdloffice/main/src/hdloffice_main.cxx</code></td>
+                            <td>Enables hdloffice gRPC with <code>+grpc_port</code>, starts and manages gRPC thread
+                                lifecycle.</td>
+                        </tr>
+                        <tr>
+                            <td>Chat backend API</td>
+                            <td><code>python-chat-demon/backend.py</code></td>
+                            <td>SSE chat endpoint, interrupt endpoint, permission resolution endpoint, per-session agent
+                                cache.</td>
+                        </tr>
+                        <tr>
+                            <td>Provider adapter</td>
+                            <td><code>python-chat-demon/ask_githubcopilot.py</code></td>
+                            <td>Creates Copilot session with MCP servers and skills, streams tokens and tool events.
+                            </td>
+                        </tr>
+                        <tr>
+                            <td>Permission orchestration</td>
+                            <td><code>python-chat-demon/permission_bridge.py</code></td>
+                            <td>Blocks tool execution until user decision; supports approve-once/approve-all/deny.</td>
+                        </tr>
+                        <tr>
+                            <td>Frontend app</td>
+                            <td><code>vite-app/src/App.tsx</code> + <code>hooks/useChatStream.ts</code></td>
+                            <td>Renders chat, consumes SSE events, displays permission prompts, posts decisions.</td>
+                        </tr>
+                        <tr>
+                            <td>Bundled deployment</td>
+                            <td><code>python-chat-demon/bundle.py</code> + <code>python-chat-demon/frontend.py</code>
+                            </td>
+                            <td>Single-process FastAPI server that serves both APIs and built Vite assets on port 8765.
+                            </td>
+                        </tr>
+                        <tr>
+                            <td>MCP endpoint config</td>
+                            <td><code>python-chat-demon/mcp.json</code></td>
+                            <td>Declares <code>questa-visualizer-service</code> MCP SSE URL
+                                (<code>http://localhost:8080/sse/</code>).</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </article>
+
+            <article class="card">
+                <h2>7) Notes and Assumptions</h2>
+                <div>
+                    <span class="badge">Port 8765: chat backend + frontend</span>
+                    <span class="badge">Port 8080: MCP SSE server</span>
+                    <span class="badge">Port 50051: client gRPC base</span>
+                    <span class="badge">Port 50052: wave/design/DI gRPC channel target</span>
+                </div>
+                <ul>
+                    <li>mcp_server.py uses two channels: host:port (window) and host:port+1 (wave/design/DI).</li>
+                    <li>Tool registration is dynamic and depends on service availability probes at MCP startup.</li>
+                    <li>Permission prompts are interactive by default, with an exempt MCP server allowlist for
+                        Visualizer MCP calls.</li>
+                    <li>Frontend supports SSE streaming by default; websocket support exists in alternate server
+                        entrypoint.</li>
+                </ul>
+            </article>
+        </section>
+
+        <div class="foot">
+            Render requires internet access for Mermaid JS from CDN. If offline rendering is required, vendor mermaid
+            locally and update script source.
+        </div>
+    </div>
+
+    <script type="module">
+        import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+        mermaid.initialize({
+            startOnLoad: true,
+            securityLevel: 'loose',
+            theme: 'base',
+            themeVariables: {
+                primaryColor: '#e8f6ef',
+                primaryTextColor: '#1b2d3c',
+                primaryBorderColor: '#2f7a55',
+                lineColor: '#48637d',
+                secondaryColor: '#f8eadf',
+                tertiaryColor: '#edf4fb',
+                fontFamily: 'Segoe UI, Helvetica, Arial, sans-serif'
+            }
+        });
+    </script>
+</body>
+
+</html>

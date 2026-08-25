@@ -1,0 +1,1578 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Visualizer Agentic AI — System Block Diagram (Detailed)</title>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <style>
+    :root {
+      --bg: #0c1016;
+      --bg-elev: #141b24;
+      --bg-card: #1a2330;
+      --border: #2c3a4e;
+      --text: #e8eef5;
+      --muted: #8b97a8;
+      --blue: #4da3ff;
+      --green: #3ecf8e;
+      --purple: #c084fc;
+      --orange: #f0a05a;
+      --pink: #f472b6;
+      --cyan: #22d3ee;
+      --red: #f87171;
+      --client: #1e3a5f;
+      --server: #1a3d32;
+      --mcp: #3b2a55;
+      --chat: #3d2a12;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "IBM Plex Sans", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+    }
+
+    header {
+      background:
+        radial-gradient(1200px 400px at 10% -20%, rgba(77, 163, 255, 0.18), transparent 60%),
+        radial-gradient(800px 300px at 90% 0%, rgba(192, 132, 252, 0.14), transparent 55%),
+        linear-gradient(180deg, #152033 0%, #0c1016 100%);
+      border-bottom: 1px solid var(--border);
+      padding: 2.4rem 2rem 1.8rem;
+    }
+
+    header h1 {
+      margin: 0 0 0.4rem;
+      font-size: 1.9rem;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+    }
+
+    header p {
+      margin: 0;
+      color: var(--muted);
+      max-width: 68rem;
+    }
+
+    .badge-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      margin-top: 1rem;
+    }
+
+    .badge {
+      font-size: 0.75rem;
+      font-family: ui-monospace, Consolas, monospace;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 0.18rem 0.65rem;
+      color: var(--blue);
+      background: rgba(77, 163, 255, 0.1);
+    }
+
+    nav {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem 1.1rem;
+      padding: 0.7rem 2rem;
+      background: rgba(12, 16, 22, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    nav a {
+      color: var(--blue);
+      text-decoration: none;
+      font-size: 0.84rem;
+    }
+
+    nav a:hover { text-decoration: underline; }
+
+    main {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 2rem;
+    }
+
+    section { margin-bottom: 3.2rem; }
+
+    h2 {
+      margin: 0 0 0.75rem;
+      padding-bottom: 0.45rem;
+      border-bottom: 2px solid var(--border);
+      color: var(--blue);
+      font-size: 1.35rem;
+    }
+
+    h3 {
+      margin: 1.4rem 0 0.6rem;
+      color: var(--purple);
+      font-size: 1.05rem;
+    }
+
+    h4 {
+      margin: 1.15rem 0 0.45rem;
+      color: var(--cyan);
+      font-size: 0.96rem;
+    }
+
+    p { margin: 0 0 0.9rem; }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.15rem 1.35rem;
+      margin: 1rem 0;
+    }
+
+    .diagram {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.25rem;
+      margin: 1rem 0 1.4rem;
+      overflow-x: auto;
+    }
+
+    .diagram .mermaid { display: flex; justify-content: center; }
+
+    .caption {
+      color: var(--muted);
+      font-size: 0.86rem;
+      margin: -0.5rem 0 1.2rem;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 0.85rem;
+      margin: 1rem 0;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 0.9rem;
+      margin: 1rem 0;
+    }
+
+    .tile {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.95rem 1.05rem;
+      background: var(--bg-card);
+    }
+
+    .tile strong { display: block; margin-bottom: 0.3rem; }
+    .tile span, .tile p { color: var(--muted); font-size: 0.86rem; margin: 0; }
+
+    .t-client { border-color: rgba(77, 163, 255, 0.45); background: rgba(77, 163, 255, 0.08); }
+    .t-server { border-color: rgba(62, 207, 142, 0.45); background: rgba(62, 207, 142, 0.08); }
+    .t-mcp { border-color: rgba(192, 132, 252, 0.45); background: rgba(192, 132, 252, 0.08); }
+    .t-chat { border-color: rgba(240, 160, 90, 0.45); background: rgba(240, 160, 90, 0.08); }
+    .t-user { border-color: rgba(244, 114, 182, 0.45); background: rgba(244, 114, 182, 0.08); }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+      margin: 0.8rem 0 1.1rem;
+    }
+
+    th, td {
+      border: 1px solid var(--border);
+      padding: 0.55rem 0.75rem;
+      text-align: left;
+      vertical-align: top;
+    }
+
+    th {
+      background: #101722;
+      color: var(--blue);
+      font-weight: 600;
+    }
+
+    tr:nth-child(even) td { background: rgba(255, 255, 255, 0.02); }
+
+    code, .mono {
+      font-family: "Cascadia Code", "Fira Code", ui-monospace, Consolas, monospace;
+      font-size: 0.8rem;
+      background: #0d131b;
+      color: var(--green);
+      padding: 0.12rem 0.38rem;
+      border-radius: 4px;
+    }
+
+    .port {
+      display: inline-block;
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 0.75rem;
+      color: var(--cyan);
+      border: 1px solid rgba(34, 211, 238, 0.35);
+      background: rgba(34, 211, 238, 0.08);
+      border-radius: 999px;
+      padding: 0.1rem 0.5rem;
+    }
+
+    .note {
+      border-left: 4px solid var(--orange);
+      background: rgba(240, 160, 90, 0.08);
+      padding: 0.8rem 1rem;
+      border-radius: 0 8px 8px 0;
+      font-size: 0.9rem;
+      margin: 1rem 0;
+    }
+
+    .note-blue {
+      border-left-color: var(--blue);
+      background: rgba(77, 163, 255, 0.08);
+    }
+
+    .note-green {
+      border-left-color: var(--green);
+      background: rgba(62, 207, 142, 0.08);
+    }
+
+    .note-purple {
+      border-left-color: var(--purple);
+      background: rgba(192, 132, 252, 0.08);
+    }
+
+    .arrow-id {
+      display: inline-block;
+      min-width: 1.6rem;
+      text-align: center;
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 0.72rem;
+      color: var(--orange);
+      border: 1px solid rgba(240, 160, 90, 0.4);
+      background: rgba(240, 160, 90, 0.1);
+      border-radius: 4px;
+      padding: 0.05rem 0.35rem;
+      margin-right: 0.25rem;
+    }
+
+    .tool-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 0.75rem;
+    }
+
+    .tool-card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.85rem 0.95rem;
+      background: var(--bg-card);
+    }
+
+    .tool-card h4 {
+      margin: 0 0 0.45rem;
+      font-size: 0.92rem;
+    }
+
+    .tool-card ul {
+      margin: 0;
+      padding-left: 1.1rem;
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+
+    .tool-card li { margin: 0.18rem 0; }
+
+    .count {
+      float: right;
+      font-size: 0.72rem;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 0.05rem 0.45rem;
+    }
+
+    ul.explain {
+      margin: 0.4rem 0 1rem;
+      padding-left: 1.2rem;
+    }
+
+    ul.explain li { margin: 0.35rem 0; }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 1.4rem 2rem 2rem;
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+
+    @media print {
+      nav { display: none; }
+      body { background: #fff; color: #111; }
+      .diagram, .card, th { background: #f4f6f8; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Visualizer Agentic AI Architecture</h1>
+    <p>
+      Detailed variant of the system block diagram. Same two-process Visualizer stack
+      (<strong>hdlclient</strong> + <strong>hdlserver / hdloffice</strong>), MCP bridge,
+      python-chat-demon, vite-app, and skills — with section 2 expanded so each
+      box, process, and arrow is explained.
+    </p>
+    <div class="badge-row">
+      <span class="badge">companion to block_diagram.html</span>
+      <span class="badge">hdlclient :50051 window + Tcl</span>
+      <span class="badge">hdlserver :50052 wave / design / DI</span>
+      <span class="badge">MCP SSE :8080</span>
+      <span class="badge">chat bundle :8765</span>
+    </div>
+  </header>
+
+  <nav>
+    <a href="#overview">Overview</a>
+    <a href="#block">System Block</a>
+    <a href="#ports">Ports &amp; Processes</a>
+    <a href="#startup">Startup Flow</a>
+    <a href="#chat-flow">Chat Flow</a>
+    <a href="#mcp-map">MCP Mapping</a>
+    <a href="#mcp-tools">MCP Tools</a>
+    <a href="#agents">Agents</a>
+    <a href="#skills">Skills</a>
+    <a href="#permission">Permissions</a>
+    <a href="#ide">Cursor / VS Code</a>
+    <a href="#files">Key Files</a>
+  </nav>
+
+  <main>
+    <section id="overview">
+      <h2>1. Layer Overview</h2>
+      <p>
+        Visualizer is a simulation debug GUI. The GUI process (<code>hdlclient</code>) owns
+        windows and Tcl. The backend process (<code>hdlserver</code> / <code>hdloffice</code>)
+        owns design hierarchy, waveform data, and design-intelligence traces. Agentic AI
+        sits beside both processes: a FastMCP server exposes their gRPC APIs as tools,
+        and a chat daemon routes user questions through LLM agents that call those tools.
+      </p>
+      <div class="grid">
+        <div class="tile t-client">
+          <strong>hdlclient (GUI)</strong>
+          <span>Qt windows, Tcl interpreter, WebEngine chat dock, window gRPC on <span class="port">VIS_GRPC_PORT</span></span>
+        </div>
+        <div class="tile t-server">
+          <strong>hdlserver / hdloffice</strong>
+          <span>Design DB, wave DB, drivers/receivers, TraceX. gRPC on <span class="port">VIS_GRPC_PORT + 1</span></span>
+        </div>
+        <div class="tile t-mcp">
+          <strong>mcp_server.py</strong>
+          <span>FastMCP SSE on <span class="port">8080</span>. Dual gRPC client to both Visualizer processes.</span>
+        </div>
+        <div class="tile t-chat">
+          <strong>Chat stack</strong>
+          <span>vite-app UI + python-chat-demon agents + skills. Embedded in QWebEngineView.</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="block">
+      <h2>2. System Block Diagram</h2>
+
+      <p>
+        The system is five cooperating runtimes, not a single process. Visualizer itself
+        has always been two processes: <strong>hdlclient</strong> (Qt GUI, window manager,
+        Tcl) and <strong>hdlserver / hdloffice</strong> (design database, waveform engine,
+        design intelligence). Agentic support adds three more: a Python
+        <strong>MCP server</strong> that is a dual gRPC client, a
+        <strong>python-chat-demon</strong> FastAPI process that hosts LLM agents, and a
+        <strong>vite-app</strong> React UI that is loaded inside a Qt WebEngine dock
+        (and can also be opened from a browser during development).
+      </p>
+      <p>
+        <code>hdlstudio_main.cxx</code> is the orchestrator. After the GUI application
+        initializes, it reads <code>VIS_GRPC_PORT</code> and starts an in-process gRPC
+        server for window/Tcl operations. Independently, when the client launches
+        hdloffice, <code>tclRPCCommCls.cxx</code> appends
+        <code>+grpc_port=VIS_GRPC_PORT+1</code> so the backend process opens its own
+        gRPC server for wave, design, and DI. If <code>VIS_START_MCP_SERVER</code> is
+        set, the same main then <code>QProcess</code>-spawns <code>mcp_server.py</code>
+        (SSE on 8080) and, when <code>VISUALIZER_CHATBOT_BACKEND</code> is set,
+        <code>bundle.py</code> (FastAPI on 8765). Those child processes are stopped
+        on <code>aboutToQuit</code>.
+      </p>
+
+      <div class="diagram">
+        <pre class="mermaid">
+flowchart TB
+    subgraph USER["A. User / IDE"]
+      U["Engineer in Visualizer"]
+      IDE["Cursor / VS Code / Copilot"]
+    end
+
+    subgraph CLIENT["B. hdlclient  —  GUI process"]
+      MAIN["hdlstudio_main.cxx\norchestrator"]
+      WINS["windowMgr + Tcl\nwave / source / schematic / ..."]
+      VXC["vxcWebEngineChatBot.so\nvisualizer_chat_window"]
+      CGRPC["questaGrpcClientServer\nquestaBaseWindowService :N"]
+      MAIN --> CGRPC
+      MAIN --> WINS
+      MAIN --> VXC
+      CGRPC -->|"TclCommand / window chrome"| WINS
+    end
+
+    subgraph SERVER["C. hdlserver / hdloffice  —  backend process"]
+      SMAIN["hdloffice_main.cxx"]
+      SGRPC["questaGrpcServer :N+1"]
+      WAVE["questaWaveService"]
+      DES["questaDesignService"]
+      DI["questaDIService"]
+      SMAIN --> SGRPC
+      SGRPC --> WAVE
+      SGRPC --> DES
+      SGRPC --> DI
+    end
+
+    subgraph MCP["D. MCP bridge"]
+      MCPY["mcp_server.py  FastMCP"]
+      PROBE["Startup probe GetVersion"]
+      REG["Register available tools"]
+      MCPY --> PROBE --> REG
+    end
+
+    subgraph CHAT["E. visualizer-chatbot"]
+      BUNDLE["bundle.py FastAPI :8765"]
+      BE["backend.py"]
+      AG["ask_* agents"]
+      SK["skills/ Tcl catalogs"]
+      FE["vite-app React UI"]
+      BUNDLE --> BE --> AG
+      AG --> SK
+      BUNDLE --> FE
+    end
+
+    U -->|"1 view visualizer_chat_window"| VXC
+    VXC -->|"2 HTTP GET :8765"| FE
+    FE -->|"3 POST /chat SSE"| BE
+    AG -->|"4 MCP SSE :8080"| MCPY
+    IDE -->|"5 MCP SSE :8080"| MCPY
+    MCPY -->|"6 gRPC :N window+Tcl"| CGRPC
+    MCPY -->|"7 gRPC :N+1 wave/design/DI"| SGRPC
+    MAIN -->|"8 QProcess spawn"| MCPY
+    MAIN -->|"9 QProcess spawn bundle.py"| BUNDLE
+    MAIN -->|"10 +grpc_port=N+1"| SMAIN
+
+    classDef c fill:#1e3a5f,stroke:#4da3ff,color:#e8eef5
+    classDef s fill:#1a3d32,stroke:#3ecf8e,color:#e8eef5
+    classDef m fill:#3b2a55,stroke:#c084fc,color:#e8eef5
+    classDef h fill:#3d2a12,stroke:#f0a05a,color:#e8eef5
+    classDef u fill:#2a2438,stroke:#f472b6,color:#e8eef5
+    class MAIN,WINS,VXC,CGRPC c
+    class SMAIN,SGRPC,WAVE,DES,DI s
+    class MCPY,PROBE,REG m
+    class BUNDLE,BE,AG,SK,FE h
+    class U,IDE u
+        </pre>
+      </div>
+      <p class="caption">
+        Numbered arrows are the runtime connections. Boxes A–E are the five runtimes
+        explained below. Default ports: N = 50051, N+1 = 50052.
+      </p>
+
+      <h3>2.1 Why two Visualizer processes</h3>
+      <p>
+        This split predates agentic AI. The GUI process must stay on the Qt main
+        thread so docking, painting, and Tcl stay responsive. Design load, waveform
+        value extraction, and driver/receiver traces are heavy and live in the
+        hdloffice address space. IPC between the two has historically been Tcl/RPC
+        style; gRPC is an additional, structured API on top of each process so
+        external tools (MCP, QDC, scripts) can call them without going through the
+        GUI event loop as a client.
+      </p>
+      <div class="grid-2">
+        <div class="tile t-client">
+          <strong>hdlclient owns UI-safe work</strong>
+          <p>
+            Window chrome (dock, raise, minimize), the Tcl interpreter, and the
+            WebEngine chat dock all require <code>windowMgr</code> and the Qt
+            application object. That is why <code>questaBaseWindowService</code>
+            is registered in <code>questaGrpcClientServer</code> inside the client
+            process, and why <code>mStartGrpcServer(port, hWindowMgr, &amp;lApp)</code>
+            injects those pointers.
+          </p>
+        </div>
+        <div class="tile t-server">
+          <strong>hdlserver owns data-plane work</strong>
+          <p>
+            Waveform files, hierarchical design objects, and DI traces are
+            implemented under <code>src/hdloffice</code>.
+            <code>questaGrpcServer</code> registers Design, Wave, and DI services
+            on the server port. MCP never talks to these through the client; it
+            opens a second gRPC channel to N+1.
+          </p>
+        </div>
+      </div>
+      <div class="note note-blue">
+        The two processes still talk to each other for ordinary Visualizer
+        operation (design open, wave display, and so on). MCP is <em>not</em> that
+        IPC path. MCP is a third party that independently dials both gRPC servers.
+      </div>
+
+      <h3>2.2 Block A — User / IDE</h3>
+      <p>
+        Two kinds of operator sit on the left of the diagram. They share the same
+        MCP endpoint but enter the system differently.
+      </p>
+      <ul class="explain">
+        <li>
+          <strong>Engineer in Visualizer.</strong> Uses the native GUI: wave,
+          source, schematic, and the chat dock. Typical path is
+          <code>view visualizer_chat_window</code> or the Ask Agent toolbar on any
+          <code>basicWindow</code>. They never speak gRPC or MCP themselves.
+        </li>
+        <li>
+          <strong>Cursor / VS Code / Copilot.</strong> These IDEs attach directly to
+          <code>http://localhost:8080/sse</code> using
+          <code>cursor_visualizer_mcp/.cursor/mcp.json</code> (or the VS Code
+          equivalent). They skip the chat daemon and vite-app entirely. Skills
+          are loaded from the mirrored skill trees under those folders.
+        </li>
+      </ul>
+
+      <h3>2.3 Block B — hdlclient (GUI process)</h3>
+      <p>
+        This is the process the user sees. Most Visualizer C++ under
+        <code>src/hdlclient</code> lives here. Four boxes matter for agentic AI:
+      </p>
+
+      <h4>hdlstudio_main.cxx — orchestrator</h4>
+      <p>
+        After license check and <code>lApp.mInit()</code>, the
+        <code>USE_GRPC</code> block reads <code>VIS_GRPC_PORT</code>. A valid port
+        enables gRPC. On Linux x86_64, if <code>VIS_START_MCP_SERVER</code> is set
+        and <code>QUESTASIM_DIR/grpc_client/mcp_server.py</code> exists, it starts
+        that Python file with a dedicated interpreter and logs to
+        <code>$TMP/visualizer_mcp.log</code>. Only after MCP starts does it look
+        at <code>VISUALIZER_CHATBOT_BACKEND</code> and start <code>bundle.py</code>
+        (log: <code>$TMP/visualizer_chatbot.log</code>). Ports 8080 and 8765 are
+        probed first; if they are already in use the child is skipped. On
+        <code>aboutToQuit</code> both <code>QProcess</code> objects are terminated
+        (5 s grace, then kill).
+      </p>
+
+      <h4>windowMgr + Tcl</h4>
+      <p>
+        The existing Visualizer window system. Wave, source, schematic, variables,
+        timecone, and the rest are <code>basicWindow</code> subclasses. Tcl is the
+        historic automation surface (<code>wave add</code>, <code>view wave</code>,
+        <code>Atd::Environment</code>, …). gRPC <code>TclCommand</code> is a thin
+        RPC wrapper around that interpreter. Window-chrome RPCs
+        (Minimize, Dock, Raise, …) call into <code>windowMgr</code> rather than Tcl.
+        Ask Agent is also here: <code>basicWindow::mAskAgent()</code> builds a
+        prompt from the query box, window title, and current selection, then
+        forwards it to the chat window.
+      </p>
+
+      <h4>vxcWebEngineChatBot.so / visualizer_chat_window</h4>
+      <p>
+        Loaded with <code>+external_client=.../vxcWebEngineChatBot.so</code>.
+        <code>registerWebEngineWindows()</code> registers type
+        <code>visualizer_chat_window</code> as a left-dock <code>basicWindow</code>.
+        The window hosts a <code>QWebEngineView</code> pointed at
+        <code>http://127.0.0.1:8765/?visualizerTheme=...</code>. There is no
+        QWebChannel. Theme updates and Ask Agent text are injected as browser
+        <code>CustomEvent</code>s via <code>runJavaScript</code>
+        (<code>visualizer-theme-change</code>, <code>visualizer-send-message</code>).
+        The SPA talks only to the Python API; it never calls Qt or gRPC.
+      </p>
+
+      <h4>questaGrpcClientServer / questaBaseWindowService</h4>
+      <p>
+        In-process gRPC server on <span class="port">VIS_GRPC_PORT</span>
+        (typically 50051). Implemented under <code>src/hdlclient/grpc/</code>.
+        Proto: <code>window_service.proto</code>. RPCs: GetVersion, Minimize,
+        Maximize, Restore, Close, Raise, GetState, Dock, Undock, ToggleExpand,
+        Collapse, TclCommand. The MCP window tools and <code>execute_tcl</code>
+        all terminate here.
+      </p>
+
+      <h3>2.4 Block C — hdlserver / hdloffice (backend process)</h3>
+      <p>
+        Most code under <code>src/hdloffice</code>. Started by the client as a
+        child (qsim / visualizer server). <code>hdloffice_main.cxx</code> honors
+        <code>+grpc_port=</code> and starts <code>questaGrpcContext</code> on that
+        port. <code>questaGrpcServer</code> registers three services from
+        <code>src/hdloffice/portal/grpc_comm/</code>:
+      </p>
+      <ul class="explain">
+        <li>
+          <strong>questaWaveService</strong> — load/unload waveform databases,
+          time range, value-change dumps, statistics, compare. Proto:
+          <code>wave_service.proto</code>.
+        </li>
+        <li>
+          <strong>questaDesignService</strong> — tops, children, DU instances,
+          module info, variables, find-by-name, properties, expansion, source
+          location. Proto: <code>design_service.proto</code>.
+        </li>
+        <li>
+          <strong>questaDIService</strong> — drivers/receivers and TraceX.
+          Proto: <code>di_service.proto</code>.
+        </li>
+      </ul>
+      <p>
+        All three share the same listening port (N+1). MCP distinguishes them
+        by stub type on one channel, not by extra ports. Handlers typically
+        marshal work onto Visualizer’s main/server thread because Tcl/VPI and
+        on-demand design load are not thread-safe.
+      </p>
+      <div class="note note-green">
+        If hdloffice is not running or was started without
+        <code>+grpc_port=</code>, the MCP probe marks wave/design/DI as DOWN and
+        those tools are never registered. Window/Tcl tools can still work
+        against the client alone.
+      </div>
+
+      <h3>2.5 Block D — MCP bridge</h3>
+      <p>
+        <code>src/hdlclient/grpc_client/mcp_server.py</code> is a FastMCP process,
+        not a Visualizer plugin. It is the only component that holds gRPC stubs
+        to <em>both</em> processes. Defaults: <code>--host localhost --port 50051
+        --transport sse --mcp-port 8080</code>.
+      </p>
+      <ul class="explain">
+        <li>
+          Opens <code>localhost:50051</code> for
+          <code>questaBaseWindowServiceStub</code>.
+        </li>
+        <li>
+          Opens <code>localhost:50052</code> (port+1) for wave, design, and DI
+          stubs on a second channel.
+        </li>
+        <li>
+          Calls <code>GetVersion</code> on each stub with a short timeout and
+          prints a UP/DOWN report to stderr.
+        </li>
+        <li>
+          Registers tools only for UP services, plus the
+          <code>questa://window-types</code> resource. Total when everything is
+          up: 31 tools + 1 resource.
+        </li>
+        <li>
+          Serves MCP over SSE at <code>http://0.0.0.0:8080/sse</code> (stdio is
+          also supported for local IDE wiring).
+        </li>
+      </ul>
+      <p>
+        Agents and IDEs never open gRPC themselves. They speak MCP; this process
+        translates tool names into protobuf RPCs and returns text/JSON.
+      </p>
+
+      <h3>2.6 Block E — visualizer-chatbot</h3>
+      <p>
+        Lives in <code>/home/asingh/VISUALIZER_CHATBOT_MAIN/visualizer-chatbot</code>,
+        not inside the Visualizer source tree. It is the conversational product
+        surface.
+      </p>
+      <ul class="explain">
+        <li>
+          <strong>bundle.py</strong> — single FastAPI process on
+          <span class="port">8765</span>. Wires <code>setup_backend</code> and
+          <code>setup_frontend</code>. Production path used when Visualizer
+          spawns the chatbot.
+        </li>
+        <li>
+          <strong>backend.py</strong> — <code>POST /chat/{session_id}</code> SSE,
+          interrupt, permission, health. Normalizes <code>lm_type</code> and
+          caches one agent per <code>(lm_type, session_id)</code>. Provider SDKs
+          are imported lazily.
+        </li>
+        <li>
+          <strong>ask_*.py agents</strong> — GitHub Copilot SDK, DVT LangChain,
+          raw Anthropic, Claude Agent SDK, FuSe. Each attaches to
+          <code>questa-visualizer-service</code> from <code>mcp.json</code>
+          (<code>http://localhost:8080/sse/</code>) and uses the shared
+          <code>permission_bridge</code>.
+        </li>
+        <li>
+          <strong>skills/</strong> — 19 SKILL.md trees that teach Tcl and when
+          to use structured MCP tools. Loading strategy differs by agent
+          (progressive catalog, SkillsMiddleware, or full dump).
+        </li>
+        <li>
+          <strong>vite-app</strong> — React chat UI (header, agent picker,
+          message list, composer, permission modal). In production, static
+          <code>dist/</code> is served by bundle. In development,
+          <code>npm run dev</code> on <span class="port">5173</span> proxies
+          API routes to 8765.
+        </li>
+      </ul>
+
+      <h3>2.7 What each numbered arrow means</h3>
+      <table>
+        <thead>
+          <tr>
+            <th></th>
+            <th>From → To</th>
+            <th>Protocol</th>
+            <th>What actually happens</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="arrow-id">1</span></td>
+            <td>User → WebEngine chat window</td>
+            <td>Visualizer Tcl / UI</td>
+            <td><code>view visualizer_chat_window</code> (or Ask Agent, which opens the same window). This is in-process Qt, not HTTP.</td>
+          </tr>
+          <tr>
+            <td><span class="arrow-id">2</span></td>
+            <td>QWebEngineView → bundle.py</td>
+            <td>HTTP GET</td>
+            <td>Loads <code>http://127.0.0.1:8765/?visualizerTheme=&lt;JSON palette&gt;</code>. Subsequent theme changes are JS events, not reloads.</td>
+          </tr>
+          <tr>
+            <td><span class="arrow-id">3</span></td>
+            <td>vite-app → backend.py</td>
+            <td>HTTP SSE</td>
+            <td><code>POST /chat/{session_id}</code> with <code>{ message, lm_type }</code>. Streamed events: text, reasoning, tool_call, permission_request, done, error.</td>
+          </tr>
+          <tr>
+            <td><span class="arrow-id">4</span></td>
+            <td>ask_* agent → mcp_server.py</td>
+            <td>MCP SSE</td>
+            <td>Tool list + tool calls against <code>questa-visualizer-service</code>. Persistent SSE session for Claude/FuSe; SDK-managed for Copilot and Claude SDK.</td>
+          </tr>
+          <tr>
+            <td><span class="arrow-id">5</span></td>
+            <td>Cursor / VS Code → mcp_server.py</td>
+            <td>MCP SSE</td>
+            <td>Same endpoint as the chat agents. No FastAPI hop. Skills come from the IDE skill trees.</td>
+          </tr>
+          <tr>
+            <td><span class="arrow-id">6</span></td>
+            <td>MCP → hdlclient gRPC</td>
+            <td>gRPC insecure :N</td>
+            <td>Window chrome and <code>execute_tcl</code>. Requires an application context (design loaded) for most Tcl.</td>
+          </tr>
+          <tr>
+            <td><span class="arrow-id">7</span></td>
+            <td>MCP → hdlserver gRPC</td>
+            <td>gRPC insecure :N+1</td>
+            <td>Waveform, hierarchy, signal properties, drivers/receivers, TraceX. Independent of the GUI window layout.</td>
+          </tr>
+          <tr>
+            <td><span class="arrow-id">8</span></td>
+            <td>hdlstudio_main → mcp_server.py</td>
+            <td>QProcess</td>
+            <td>Spawned only if <code>VIS_START_MCP_SERVER</code> is set, Python is executable, and 8080 is free. Working dir: <code>$QUESTASIM_DIR/grpc_client</code>.</td>
+          </tr>
+          <tr>
+            <td><span class="arrow-id">9</span></td>
+            <td>hdlstudio_main → bundle.py</td>
+            <td>QProcess</td>
+            <td>Spawned after MCP, only if <code>VISUALIZER_CHATBOT_BACKEND</code> is set and 8765 is free. Working dir is that env path.</td>
+          </tr>
+          <tr>
+            <td><span class="arrow-id">10</span></td>
+            <td>hdlclient → hdloffice</td>
+            <td>process argv</td>
+            <td>Not MCP. <code>tclRPCCommCls</code> adds <code>+grpc_port=N+1</code> when starting the server so block C exposes gRPC for arrow 7.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>2.8 Exploded view — internals of each runtime</h3>
+      <p>
+        The overview diagram collapses each process. This view shows the objects
+        that actually exist at runtime and how data moves through them for one
+        agent tool call.
+      </p>
+      <div class="diagram">
+        <pre class="mermaid">
+flowchart LR
+    subgraph E["E chatbot"]
+      direction TB
+      FE2["vite-app App.tsx"]
+      BE2["backend.py get_agent"]
+      ASK2["ask_githubcopilot / ask_agent /\nask_claude_* / ask_fuse_agent"]
+      SK2["skills/ + permission_bridge"]
+      FE2 --> BE2 --> ASK2
+      ASK2 --- SK2
+    end
+
+    subgraph D["D MCP"]
+      direction TB
+      SSE["FastMCP SSE :8080"]
+      FN["_execute_tcl / _get_wave_values /\n_find_signal_by_name / ..."]
+      ST["4 gRPC stubs"]
+      SSE --> FN --> ST
+    end
+
+    subgraph B["B hdlclient"]
+      direction TB
+      WIN["questaBaseWindowService"]
+      TCL["Tcl interpreter"]
+      WM["windowMgr"]
+      QWE["QWebEngineView"]
+      WIN --> TCL
+      WIN --> WM
+    end
+
+    subgraph C["C hdlserver"]
+      direction TB
+      WV["Wave service"]
+      DS["Design service"]
+      DX["DI service"]
+    end
+
+    FE2 -->|"chat SSE"| BE2
+    ASK2 -->|"MCP tools"| SSE
+    ST -->|"port N"| WIN
+    ST -->|"port N+1"| WV
+    ST -->|"port N+1"| DS
+    ST -->|"port N+1"| DX
+    QWE -.->|"embeds SPA"| FE2
+
+    classDef h fill:#3d2a12,stroke:#f0a05a,color:#e8eef5
+    classDef m fill:#3b2a55,stroke:#c084fc,color:#e8eef5
+    classDef c fill:#1e3a5f,stroke:#4da3ff,color:#e8eef5
+    classDef s fill:#1a3d32,stroke:#3ecf8e,color:#e8eef5
+    class FE2,BE2,ASK2,SK2 h
+    class SSE,FN,ST m
+    class WIN,TCL,WM,QWE c
+    class WV,DS,DX s
+        </pre>
+      </div>
+      <p class="caption">
+        Read left to right for a chat-originated tool call. The dashed line is
+        embedding only: WebEngine hosts the SPA; it is not on the tool-call path.
+      </p>
+
+      <h3>2.9 Trust and control boundaries</h3>
+      <div class="grid-2">
+        <div class="tile t-chat">
+          <strong>What the SPA is allowed to do</strong>
+          <p>
+            Render messages, pick an agent, stream tokens, show a permission
+            modal, apply a Visualizer theme. It cannot dock a window, run Tcl,
+            or read a waveform. Those require an LLM (or IDE) to call MCP.
+          </p>
+        </div>
+        <div class="tile t-mcp">
+          <strong>What MCP is allowed to do</strong>
+          <p>
+            Only the RPCs exposed by the four gRPC services. <code>execute_tcl</code>
+            is the wide door into the GUI. Wave/design/DI tools are narrower
+            query APIs. Visualizer MCP tools are exempt from the interactive
+            permission prompt because they stay inside the running debug session.
+          </p>
+        </div>
+        <div class="tile t-client">
+          <strong>What stays on the Qt main thread</strong>
+          <p>
+            Window mutations and Tcl execution. gRPC worker threads accept the
+            call, then gate work onto the Visualizer main thread so the GUI and
+            interpreter stay single-threaded.
+          </p>
+        </div>
+        <div class="tile t-user">
+          <strong>What the IDE path skips</strong>
+          <p>
+            bundle.py, vite-app, WebEngine, Ask Agent, and permission_bridge.
+            Cursor talks MCP → gRPC only. That is why MCP must be a standalone
+            HTTP server, not a library loaded only inside the chat daemon.
+          </p>
+        </div>
+      </div>
+
+      <div class="note note-purple">
+        Mental model: Visualizer remains a two-process debug tool. MCP is a
+        dual-homed adapter in front of both gRPC ports. The chat stack is an
+        optional LLM operator of that adapter. An IDE is another operator of
+        the same adapter.
+      </div>
+    </section>
+
+    <section id="ports">
+      <h2>3. Process, Port, and Protocol Map</h2>
+      <div class="diagram">
+        <pre class="mermaid">
+flowchart LR
+    SPA["vite-app\nReact"] -->|"HTTP / SSE"| API["python-chat-demon\n:8765"]
+    API -->|"MCP SSE"| MCP["mcp_server.py\n:8080 /sse"]
+    MCP -->|"gRPC insecure"| C["hdlclient window service\n:50051"]
+    MCP -->|"gRPC insecure"| S["hdlserver wave+design+DI\n:50052"]
+    DEV["vite :5173"] -.->|"proxy /chat /permission /health"| API
+    QWE["QWebEngineView"] -->|"GET / ?visualizerTheme="| API
+
+    classDef a fill:#3d2a12,stroke:#f0a05a,color:#e8eef5
+    classDef b fill:#3b2a55,stroke:#c084fc,color:#e8eef5
+    classDef c fill:#1e3a5f,stroke:#4da3ff,color:#e8eef5
+    classDef d fill:#1a3d32,stroke:#3ecf8e,color:#e8eef5
+    class SPA,API,DEV,QWE a
+    class MCP b
+    class C c
+    class S d
+        </pre>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Port</th>
+            <th>Process</th>
+            <th>Protocol</th>
+            <th>How it is started</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="port">50051</span></td>
+            <td>hdlclient</td>
+            <td>gRPC — <code>questaBaseWindowService</code></td>
+            <td><code>VIS_GRPC_PORT</code> → <code>questaGrpcClientContext::mStartGrpcServer()</code></td>
+          </tr>
+          <tr>
+            <td><span class="port">50052</span></td>
+            <td>hdlserver / hdloffice</td>
+            <td>gRPC — Wave, Design, DI</td>
+            <td>Client adds <code>+grpc_port=VIS_GRPC_PORT+1</code> when spawning the server</td>
+          </tr>
+          <tr>
+            <td><span class="port">8080</span></td>
+            <td>mcp_server.py</td>
+            <td>MCP over HTTP SSE</td>
+            <td>Visualizer spawn, or manual <code>python mcp_server.py</code></td>
+          </tr>
+          <tr>
+            <td><span class="port">8765</span></td>
+            <td>bundle.py / start-sse</td>
+            <td>FastAPI: chat SSE, permission, static SPA</td>
+            <td><code>VISUALIZER_CHATBOT_BACKEND</code> → <code>bundle.py</code></td>
+          </tr>
+          <tr>
+            <td><span class="port">5173</span></td>
+            <td>vite-app (dev only)</td>
+            <td>Vite HMR; proxies API to 8765</td>
+            <td><code>npm run dev</code></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="note">
+        <code>mcp_server.py</code> defaults to <code>--port 50051</code> and opens a second
+        channel at <code>port+1</code> for wave, design, and DI stubs. Window tools use
+        the first channel; everything else uses the second.
+      </div>
+    </section>
+
+    <section id="startup">
+      <h2>4. Startup and Shutdown Flow</h2>
+      <div class="diagram">
+        <pre class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Env as Environment
+    participant Main as hdlstudio_main
+    participant CG as Client gRPC :50051
+    participant HS as hdlserver +grpc_port=N+1
+    participant SG as Server gRPC :50052
+    participant MCP as mcp_server.py :8080
+    participant Chat as bundle.py :8765
+    participant UI as QWebEngineView
+
+    Env->>Main: VIS_GRPC_PORT=50051
+    Main->>CG: mStartGrpcServer(port, windowMgr, app)
+    Main->>HS: spawn hdloffice with +grpc_port=50052
+    HS->>SG: questaGrpcServer Design+Wave+DI
+    opt VIS_START_MCP_SERVER and port 8080 free
+        Main->>MCP: QProcess mcp_server.py
+        MCP->>CG: GetVersion window
+        MCP->>SG: GetVersion wave / design / DI
+        MCP-->>MCP: register only UP services
+        opt VISUALIZER_CHATBOT_BACKEND set and 8765 free
+            Main->>Chat: QProcess bundle.py
+        end
+    end
+    Note over UI: view visualizer_chat_window
+    UI->>Chat: GET http://127.0.0.1:8765/?visualizerTheme=...
+    Chat-->>UI: SPA + assets
+    Main-->>MCP: aboutToQuit terminate
+    Main-->>Chat: aboutToQuit terminate
+    Main->>CG: mRequestGrpcShutdown / wait
+        </pre>
+      </div>
+
+      <h3>Environment contract</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Variable</th>
+            <th>Effect</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>VIS_GRPC_PORT</code></td>
+            <td>Enables client gRPC and causes the server to be started on port+1</td>
+          </tr>
+          <tr>
+            <td><code>VIS_START_MCP_SERVER</code></td>
+            <td>After gRPC is up, spawn MCP (Linux x86_64 only in <code>hdlstudio_main.cxx</code>)</td>
+          </tr>
+          <tr>
+            <td><code>VISUALIZER_CHATBOT_BACKEND</code></td>
+            <td>Working directory for <code>bundle.py</code> (python-chat-demon)</td>
+          </tr>
+          <tr>
+            <td><code>QUESTASIM_DIR</code></td>
+            <td>Locates <code>grpc_client/mcp_server.py</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="chat-flow">
+      <h2>5. Chat and Ask-Agent Flow</h2>
+      <p>
+        There are two user entry points. Both converge on the same FastAPI
+        <code>POST /chat/{session_id}</code> SSE path.
+      </p>
+      <div class="diagram">
+        <pre class="mermaid">
+flowchart TB
+    subgraph A["Path A — type in the chat dock"]
+      U1["User types in vite-app"] --> SSE1["useChatStream\nPOST /chat"]
+    end
+
+    subgraph B["Path B — Ask Agent toolbar"]
+      U2["User selects objects + query"] --> ASK["basicWindow::mAskAgent()"]
+      ASK --> CTX["Build prompt with window + selection"]
+      CTX --> WE["WebEngineWindow::mSendAgentMessage"]
+      WE --> EV["CustomEvent visualizer-send-message"]
+      EV --> SSE1
+    end
+
+    SSE1 --> BE["backend.py get_agent(lm_type, session)"]
+    BE --> LOOP["LLM agent loop"]
+    LOOP --> TOOL{"Needs Visualizer action?"}
+    TOOL -->|yes| MCP["MCP tool call"]
+    TOOL -->|no| TXT["SSE text / reasoning / done"]
+    MCP --> GRPC["gRPC to client or server"]
+    GRPC --> RES["Tool result back to agent"]
+    RES --> LOOP
+    TXT --> UI["MessageList + PermissionPrompt"]
+        </pre>
+      </div>
+
+      <div class="diagram">
+        <pre class="mermaid">
+sequenceDiagram
+    autonumber
+    participant User
+    participant Wave as Wave / Source / ...
+    participant Chat as visualizer_chat_window
+    participant SPA as vite-app
+    participant API as backend.py
+    participant Agent as ask_* agent
+    participant MCP as mcp_server.py
+    participant Vis as hdlclient or hdlserver
+
+    User->>Wave: Ask Agent with selection
+    Wave->>Chat: mSendAgentMessage(context)
+    Chat->>SPA: CustomEvent visualizer-send-message
+    SPA->>API: POST /chat/{session} {message, lm_type}
+    API->>Agent: lazy-create + stream
+    loop Until model stops or user interrupts
+        Agent->>API: SSE text / reasoning / tool_call
+        API-->>SPA: event-stream
+        Agent->>MCP: tool over SSE :8080
+        MCP->>Vis: gRPC RPC
+        Vis-->>MCP: reply
+        MCP-->>Agent: tool result
+    end
+    Agent-->>API: done
+    API-->>SPA: {"done": true}
+        </pre>
+      </div>
+      <p class="caption">
+        Qt and the SPA do not use QWebChannel. Theme and Ask-Agent payloads are
+        <code>CustomEvent</code>s injected with <code>runJavaScript</code>. All Visualizer
+        control from the agent goes MCP → gRPC, never SPA → Qt.
+      </p>
+    </section>
+
+    <section id="mcp-map">
+      <h2>6. MCP Server Internals and gRPC Mapping</h2>
+      <div class="diagram">
+        <pre class="mermaid">
+flowchart TB
+    subgraph MCP["mcp_server.py"]
+      MAIN["main()"]
+      CH1["channel localhost:50051"]
+      CH2["channel localhost:50052"]
+      STUBW["questaBaseWindowServiceStub"]
+      STUBV["questaWaveServiceStub"]
+      STUBD["questaDesignServiceStub"]
+      STUBI["questaDIServiceStub"]
+      AVAIL["ServiceAvailability probe"]
+      FAST["FastMCP Questa Window Service"]
+      MAIN --> CH1 --> STUBW
+      MAIN --> CH2
+      CH2 --> STUBV
+      CH2 --> STUBD
+      CH2 --> STUBI
+      STUBW &amp; STUBV &amp; STUBD &amp; STUBI --> AVAIL
+      AVAIL --> FAST
+    end
+
+    FAST -->|"11 window tools + execute_tcl"| W["hdlclient window service"]
+    FAST -->|"7 wave tools"| V["hdlserver wave service"]
+    FAST -->|"10 design tools"| D["hdlserver design service"]
+    FAST -->|"3 DI tools"| I["hdlserver DI service"]
+    FAST -->|"resource questa://window-types"| R["WINDOW_TYPES list"]
+        </pre>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>gRPC service</th>
+            <th>Process / port</th>
+            <th>Proto</th>
+            <th>MCP tools registered if GetVersion succeeds</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>questaBaseWindowService</code></td>
+            <td>hdlclient <span class="port">N</span></td>
+            <td><code>window_service.proto</code></td>
+            <td>minimize, maximize, restore, close_window, raise_window, dock, undock, toggle_expand, collapse, get_state, execute_tcl</td>
+          </tr>
+          <tr>
+            <td><code>questaWaveService</code></td>
+            <td>hdlserver <span class="port">N+1</span></td>
+            <td><code>wave_service.proto</code></td>
+            <td>load_waveform, unload_waveform, get_loaded_waveforms, get_time_range, get_wave_values, get_wave_statistics, do_wave_compare</td>
+          </tr>
+          <tr>
+            <td><code>questaDesignService</code></td>
+            <td>hdlserver <span class="port">N+1</span></td>
+            <td><code>design_service.proto</code></td>
+            <td>get_top_modules, get_child_inst, get_du_instances, get_module_info, get_modules, get_variables, find_signal_by_name, get_variable_property, get_instance_src_info, get_signal_expansion</td>
+          </tr>
+          <tr>
+            <td><code>questaDIService</code></td>
+            <td>hdlserver <span class="port">N+1</span></td>
+            <td><code>di_service.proto</code></td>
+            <td>di_get_version, di_get_drivers_receivers, di_get_trace_x_signal_list</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="mcp-tools">
+      <h2>7. MCP Tools Catalog</h2>
+      <p>
+        Tools are plain Python functions registered with FastMCP only when the matching
+        gRPC service is up. Function names in code are prefixed with <code>_</code>;
+        MCP exposes them without that prefix (for example <code>_execute_tcl</code> →
+        <code>execute_tcl</code>).
+      </p>
+      <div class="diagram">
+        <pre class="mermaid">
+flowchart LR
+    subgraph WIN["Window + Tcl  11"]
+      W1["minimize / maximize / restore"]
+      W2["close / raise / dock / undock"]
+      W3["toggle_expand / collapse / get_state"]
+      W4["execute_tcl"]
+    end
+    subgraph WAV["Wave  7"]
+      V1["load / unload / list waveforms"]
+      V2["get_time_range"]
+      V3["get_wave_values"]
+      V4["get_wave_statistics"]
+      V5["do_wave_compare"]
+    end
+    subgraph DES["Design  10"]
+      D1["get_top_modules / get_modules"]
+      D2["get_child_inst / get_du_instances"]
+      D3["get_module_info / get_instance_src_info"]
+      D4["get_variables / find_signal_by_name"]
+      D5["get_variable_property / get_signal_expansion"]
+    end
+    subgraph DIN["Design Intelligence  3"]
+      I1["di_get_version"]
+      I2["di_get_drivers_receivers"]
+      I3["di_get_trace_x_signal_list"]
+    end
+
+    classDef w fill:#1e3a5f,stroke:#4da3ff,color:#e8eef5
+    classDef v fill:#1a3d32,stroke:#3ecf8e,color:#e8eef5
+    classDef d fill:#3b2a55,stroke:#c084fc,color:#e8eef5
+    classDef i fill:#3d2a12,stroke:#f0a05a,color:#e8eef5
+    class W1,W2,W3,W4 w
+    class V1,V2,V3,V4,V5 v
+    class D1,D2,D3,D4,D5 d
+    class I1,I2,I3 i
+        </pre>
+      </div>
+
+      <div class="tool-grid">
+        <div class="tool-card t-client">
+          <h4>Window tools <span class="count">11 + resource</span></h4>
+          <ul>
+            <li><code>minimize / maximize / restore</code> — chrome state</li>
+            <li><code>close_window / raise_window</code> — focus and lifetime</li>
+            <li><code>dock / undock / toggle_expand / collapse</code></li>
+            <li><code>get_state</code> — open, docked, visible, geometry, title</li>
+            <li><code>execute_tcl</code> — run any Visualizer Tcl command</li>
+            <li>Resource <code>questa://window-types</code> — 130+ window type names</li>
+          </ul>
+        </div>
+        <div class="tool-card t-server">
+          <h4>Wave tools <span class="count">7</span></h4>
+          <ul>
+            <li><code>load_waveform</code> — open a WLF/QWave and return a tag</li>
+            <li><code>unload_waveform</code> — by tag or filename</li>
+            <li><code>get_loaded_waveforms</code> — tag → filename map</li>
+            <li><code>get_time_range</code> — start/end + unit</li>
+            <li><code>get_wave_values</code> — value-change dumps, radix + timespan</li>
+            <li><code>get_wave_statistics</code> — first/last activity, toggles</li>
+            <li><code>do_wave_compare</code> — cross-signal or cross-db diffs</li>
+          </ul>
+        </div>
+        <div class="tool-card t-mcp">
+          <h4>Design tools <span class="count">10</span></h4>
+          <ul>
+            <li><code>get_top_modules / get_modules</code> — hierarchy roots</li>
+            <li><code>get_child_inst / get_du_instances</code> — instances of a DU</li>
+            <li><code>get_module_info</code> — kind, language, source</li>
+            <li><code>get_variables</code> — signals/ports/params in a scope</li>
+            <li><code>find_signal_by_name</code> — wildcard / regex search</li>
+            <li><code>get_variable_property</code> — type, direction, dimensions</li>
+            <li><code>get_instance_src_info / get_signal_expansion</code></li>
+          </ul>
+        </div>
+        <div class="tool-card t-chat">
+          <h4>DI tools <span class="count">3</span></h4>
+          <ul>
+            <li><code>di_get_version</code> — connectivity / API version</li>
+            <li><code>di_get_drivers_receivers</code> — DRIVERS, RECEIVERS, or active-only</li>
+            <li><code>di_get_trace_x_signal_list</code> — X-propagation at a timepoint</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>Typical tool choreography</h3>
+      <div class="diagram">
+        <pre class="mermaid">
+flowchart TD
+    Q["User: why is top.dut.data X at 120ns?"] --> S1["get_loaded_waveforms"]
+    S1 --> S2["find_signal_by_name data"]
+    S2 --> S3["get_wave_values around 120ns"]
+    S3 --> S4["di_get_drivers_receivers DRIVERS"]
+    S4 --> S5["get_instance_src_info / get_module_info"]
+    S5 --> S6["execute_tcl: view wave; wave add; wave seetime"]
+    S6 --> S7["Optional window chrome: raise_window wave"]
+
+    classDef n fill:#1a2330,stroke:#4da3ff,color:#e8eef5
+    class Q,S1,S2,S3,S4,S5,S6,S7 n
+        </pre>
+      </div>
+      <p class="caption">
+        Skills tell the agent when to use a dedicated MCP query versus
+        <code>execute_tcl</code> for window-specific Tcl (wave add, cursor, cone, and so on).
+      </p>
+    </section>
+
+    <section id="agents">
+      <h2>8. Multi-Agent Backend</h2>
+      <p>
+        <code>backend.py</code> caches one agent per <code>(lm_type, session_id)</code>
+        and lazy-imports provider SDKs so unused stacks do not delay <code>/health</code>.
+      </p>
+      <div class="diagram">
+        <pre class="mermaid">
+flowchart TB
+    UI["vite-app AgentSelection"] --> BE["backend.py"]
+    BE --> GH["github copilot\nask_githubcopilot.py"]
+    BE --> DVT["DVT LLMs\nask_agent.py"]
+    BE --> CA["claude agent\nask_claude_agent.py"]
+    BE --> CS["claude sdk agent\nask_claude_sdk_agent.py"]
+    BE --> FU["fuse ai\nask_fuse_agent.py"]
+
+    GH --> GHS["Copilot SDK session\nMCP + skill_directories"]
+    DVT --> LC["LangChain create_agent\nMultiServerMCPClient + SkillsMiddleware"]
+    CA --> RAW["Anthropic Messages API\nmanual tool loop + progressive skills"]
+    CS --> SDK["ClaudeSDKClient\nplugin skills + MCP"]
+    FU --> FAPI["FuSe OpenAI-compatible API\nfull skills in system prompt"]
+
+    GHS &amp; LC &amp; RAW &amp; SDK &amp; FAPI --> MCP["questa-visualizer-service\nhttp://localhost:8080/sse/"]
+
+    classDef ui fill:#3d2a12,stroke:#f0a05a,color:#e8eef5
+    classDef ag fill:#1e3a5f,stroke:#4da3ff,color:#e8eef5
+    classDef rt fill:#1a3d32,stroke:#3ecf8e,color:#e8eef5
+    classDef m fill:#3b2a55,stroke:#c084fc,color:#e8eef5
+    class UI,BE ui
+    class GH,DVT,CA,CS,FU ag
+    class GHS,LC,RAW,SDK,FAPI rt
+    class MCP m
+        </pre>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>lm_type</th>
+            <th>Module</th>
+            <th>Who owns the agent loop</th>
+            <th>How MCP is attached</th>
+            <th>How skills are loaded</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>github copilot</td>
+            <td><code>ask_githubcopilot.py</code></td>
+            <td>Copilot SDK session</td>
+            <td><code>mcp.json</code> via <code>load_mcp_servers(include_tools=True)</code></td>
+            <td>SDK <code>skill_directories=[skills/]</code></td>
+          </tr>
+          <tr>
+            <td>DVT LLMs</td>
+            <td><code>ask_agent.py</code></td>
+            <td>LangChain / LangGraph</td>
+            <td><code>MultiServerMCPClient</code></td>
+            <td>Critical-command summary + <code>SkillsMiddleware</code></td>
+          </tr>
+          <tr>
+            <td>claude agent</td>
+            <td><code>ask_claude_agent.py</code></td>
+            <td>Custom Python tool loop</td>
+            <td>Persistent MCP SSE <code>ClientSession</code></td>
+            <td>Progressive: catalog in prompt, <code>read_skill</code> on demand</td>
+          </tr>
+          <tr>
+            <td>claude sdk agent</td>
+            <td><code>ask_claude_sdk_agent.py</code></td>
+            <td>Claude Agent SDK / Claude Code</td>
+            <td>SDK MCP servers from <code>mcp.json</code></td>
+            <td>Local plugin symlink <code>.claude_skills_plugin/skills</code></td>
+          </tr>
+          <tr>
+            <td>fuse ai</td>
+            <td><code>ask_fuse_agent.py</code></td>
+            <td>Custom LangChain tool loop</td>
+            <td>Persistent MCP SSE session</td>
+            <td>Full skill markdown concatenated into the system prompt</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="card">
+        FastAPI surface used by the SPA:
+        <code>POST /chat/{session_id}</code> (SSE),
+        <code>POST /interrupt/{session_id}</code>,
+        <code>POST /permission/{session_id}</code>,
+        <code>GET /health</code>, plus static <code>vite-app/dist</code> in bundled mode.
+      </div>
+    </section>
+
+    <section id="skills">
+      <h2>9. Skills Layer</h2>
+      <p>
+        Skills live in <code>visualizer-chatbot/skills/</code> and are mirrored into
+        Cursor and VS Code skill trees. They teach agents <em>which Tcl to run</em>
+        and <em>when to prefer a structured MCP query</em>.
+      </p>
+      <div class="diagram">
+        <pre class="mermaid">
+flowchart LR
+    ROOT["skills/"] --> BASE["visualizer-tcl-commands-user"]
+    ROOT --> WAVE["wavewin-tcl-commands\nwave-operation-guide"]
+    ROOT --> WIN["src / var / schem / dut\ntimecone / cone / search\ntranscript / message / ..."]
+    ROOT --> DBG["fault-masking-rootcause\ndrvRecWinAdv / deltaWinCmd"]
+
+    BASE --> AG["ask_* agents"]
+    WAVE --> AG
+    WIN --> AG
+    DBG --> AG
+    AG --> TCL["execute_tcl"]
+    AG --> QRY["wave / design / DI tools"]
+        </pre>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Skill</th>
+            <th>Used for</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>visualizer-tcl-commands-user</code></td>
+            <td>vcm::, vwm::, pref::, theme, layout, environment, view/noview</td>
+          </tr>
+          <tr>
+            <td><code>wavewin-tcl-commands</code>, <code>wave-operation-guide</code></td>
+            <td>wave add/zoom/cursor/marker plus MCP waveform queries</td>
+          </tr>
+          <tr>
+            <td><code>dutwin / schemwin / srcWin / varwin</code></td>
+            <td>Hierarchy, schematic, source, variables windows</td>
+          </tr>
+          <tr>
+            <td><code>conewin / timeconewin / drvRecWinAdv</code></td>
+            <td>Cone, time-cone, driver/receiver debug</td>
+          </tr>
+          <tr>
+            <td><code>searchWin / transcriptWin / messageWin / organizedTextWin / findAndReplaceWin / contextsListWin / assertionTreeWin / deltaWinCmd</code></td>
+            <td>Remaining Visualizer window Tcl</td>
+          </tr>
+          <tr>
+            <td><code>fault-masking-rootcause</code></td>
+            <td>FuSa / fault-masking methodology</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="permission">
+      <h2>10. Permission Bridge</h2>
+      <div class="diagram">
+        <pre class="mermaid">
+sequenceDiagram
+    participant Agent
+    participant PB as permission_bridge
+    participant SSE as /chat SSE stream
+    participant UI as PermissionPrompt
+    participant API as POST /permission
+
+    Agent->>PB: request_permission(payload)
+    alt Visualizer MCP server questa-visualizer-service
+        PB-->>Agent: auto-approve once
+    else Shell / file / other tool
+        PB->>SSE: permission_request event
+        SSE-->>UI: modal
+        UI->>API: approve_once / approve_all / deny
+        API->>PB: resolve_permission
+        PB-->>Agent: decision
+    end
+        </pre>
+      </div>
+      <p>
+        <code>EXEMPT_MCP_SERVERS = {"questa-visualizer-service"}</code> so Visualizer
+        queries and UI commands do not interrupt the user on every tool call. Deny is
+        the fail-safe if no frontend is attached.
+      </p>
+    </section>
+
+    <section id="ide">
+      <h2>11. Direct IDE Attachment</h2>
+      <p>
+        The same MCP SSE endpoint can be used without the chat daemon. Cursor and
+        VS Code workspaces in this repo point at <code>http://localhost:8080/sse</code>
+        and reuse the shared skills tree.
+      </p>
+      <div class="diagram">
+        <pre class="mermaid">
+flowchart LR
+    CUR["cursor_visualizer_mcp\n.cursor/mcp.json"] --> MCP["mcp_server.py :8080"]
+    VS["vscode_visualizer_mcp\n.github/skills"] --> MCP
+    CHAT["python-chat-demon mcp.json"] --> MCP
+    MCP --> C["hdlclient :50051"]
+    MCP --> S["hdlserver :50052"]
+        </pre>
+      </div>
+    </section>
+
+    <section id="files">
+      <h2>12. Key Files</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Role</th>
+            <th>Path</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Client process entry / MCP + chat spawn</td>
+            <td><code>src/hdlclient/core/hdlstudio_main.cxx</code></td>
+          </tr>
+          <tr>
+            <td>Client gRPC server + window service</td>
+            <td><code>src/hdlclient/grpc/</code></td>
+          </tr>
+          <tr>
+            <td>Pass <code>+grpc_port=N+1</code> to hdloffice</td>
+            <td><code>src/hdlclient/comms/tclRPCCommCls.cxx</code></td>
+          </tr>
+          <tr>
+            <td>Server process entry</td>
+            <td><code>src/hdloffice/main/src/hdloffice_main.cxx</code></td>
+          </tr>
+          <tr>
+            <td>Server gRPC Design / Wave / DI</td>
+            <td><code>src/hdloffice/portal/grpc_comm/</code></td>
+          </tr>
+          <tr>
+            <td>Shared protos</td>
+            <td><code>src/hdlcommon/visproto_shared/*.proto</code></td>
+          </tr>
+          <tr>
+            <td>MCP tool host</td>
+            <td><code>src/hdlclient/grpc_client/mcp_server.py</code></td>
+          </tr>
+          <tr>
+            <td>Ask Agent toolbar</td>
+            <td><code>src/hdlclient/core/basicWindow.cxx</code></td>
+          </tr>
+          <tr>
+            <td>WebEngine chat dock</td>
+            <td><code>src/hdlclient/vxcSamples/WebEngineChatBot/</code></td>
+          </tr>
+          <tr>
+            <td>Chat daemon + agents</td>
+            <td><code>visualizer-chatbot/python-chat-demon/</code></td>
+          </tr>
+          <tr>
+            <td>React UI</td>
+            <td><code>visualizer-chatbot/vite-app/</code></td>
+          </tr>
+          <tr>
+            <td>Tcl skills</td>
+            <td><code>visualizer-chatbot/skills/</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  </main>
+
+  <footer>
+    Detailed companion to <code>block_diagram.html</code>. Section 2 expands each
+    runtime and numbered connection. Remaining sections match the original page.
+  </footer>
+
+  <script>
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: "dark",
+      securityLevel: "loose",
+      flowchart: { curve: "basis", htmlLabels: true },
+      sequence: { actorMargin: 24, messageMargin: 18 }
+    });
+  </script>
+</body>
+</html>
