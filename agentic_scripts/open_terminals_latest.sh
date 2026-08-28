@@ -39,7 +39,7 @@ fi
 VISUALIZER_PATH="$(dirname "$MTI_HOME")"  # Base path for visualizer (derived from MTI_HOME)
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VISUALIZER_CHAT_APP_PATH="$(dirname "$SCRIPT_DIR")"  # Parent folder of this script's directory
-TEST="cd /home/$USER/agentic_demo/Arteries_debug_demo_2/ ; rm -rf .qsim/ ~/.qsim/ ; qsim design.bin faults_dir/wavefiles/qwave.db -do chatbot.do"
+TEST="cd /home/$USER/agentic_demo/Arteries_debug_demo_2/ ; rm -rf .qsim/ ~/.qsim/ ; qsim design.bin faults_dir/wavefiles/qwave.db +native_ai_support -do chatbot.do"
 #TEST="cd /home/asingh/agentic_demo/Arteries_debug_demo_2/ ; rm -rf ~/.qsim .qsim; qsim +designfile+design.bin +fusadebugdb=faults_dir/arteris.fdb::questa_session -do chatbot.do"
 
 #End
@@ -57,7 +57,7 @@ export VISUALIZER_PATH CHAT_DAEMON_PATH VITE_APP_PATH  # Export so subshells can
 # command: shell command to run (empty "" = just open shell prompt)
 # title: tab title/name
 declare -a TABS=(
-    "csh|echo 'Running Visualizer'; setenv PATH $VISUALIZER_PATH/modeltech//linux_x86_64:\$PATH ; setenv VIS_GRPC_PORT 50051 ; setenv VIS_START_MCP_SERVER 1; setenv VISUALIZER_CHATBOT_BACKEND $CHAT_DAEMON_PATH  ; $TEST  +external_client+$VISUALIZER_PATH/devapps/visualizer/linux_x86_64/vxcWebEngineChatBot.so|Visualizer (QSIM)"                                        
+    "csh|echo 'Running Visualizer'; setenv PATH $VISUALIZER_PATH/modeltech//linux_x86_64:\$PATH ; setenv VIS_AGENT_PYTHON "/home/$USER/python_custom_venvs/python_agentic_package_08_25_2026_v1/venv/bin/python3";  setenv VIS_GRPC_PORT 50051 ; setenv VIS_START_MCP_SERVER 1; setenv VISUALIZER_CHATBOT_BACKEND $CHAT_DAEMON_PATH  ; $TEST  +external_client+$VISUALIZER_PATH/devapps/visualizer/linux_x86_64/vxcWebEngineChatBot.so|Visualizer (QSIM)"                                        
 )
 
 # EXAMPLE configurations (uncomment to use):
