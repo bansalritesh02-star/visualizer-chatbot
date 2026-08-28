@@ -1,5 +1,6 @@
 import json
 import asyncio
+import os
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -15,6 +16,25 @@ from fastapi.responses import StreamingResponse, JSONResponse
 # lm_type, inside the functions below.
 
 agents: dict[tuple[str, str], Any] = {}
+
+# --- Stream delivery tuning ---------------------------------------------------
+# How often the client-disconnect check runs while a stream is flowing.
+_DISCONNECT_POLL_INTERVAL_S = 0.25
+# Set CHAT_STREAM_DEBUG=1 to trace raw provider events and outgoing SSE frames.
+_STREAM_DEBUG = os.getenv("CHAT_STREAM_DEBUG", "0").strip().lower() not in ("", "0", "false", "no")
+# Truncation limit so a debug line never dumps a whole answer.
+_STREAM_DEBUG_MAX_CHARS = 300
+# -----------------------------------------------------------------------------
+
+
+def _debug_stream(label: str, payload: Any) -> None:
+    if not _STREAM_DEBUG:
+        return
+    text = payload if isinstance(payload, str) else repr(payload)
+    if len(text) > _STREAM_DEBUG_MAX_CHARS:
+        text = f"{text[:_STREAM_DEBUG_MAX_CHARS]}... (+{len(text) - _STREAM_DEBUG_MAX_CHARS} chars)"
+    print(f"[stream-debug] {label}: {text}", flush=True)
+# -----------------------------------------------------------------------------
 
 # --- Per-key agent creation locks --------------------------------------------
 # A single global asyncio.Lock() would serialize ALL agent creation requests,
@@ -77,47 +97,64 @@ async def get_agent(lm_type: str, session_id: str) -> Any:
         return agent
 
 
-async def sse_token_stream(request: Request, agent, user_message: str, lm_type: str, session_id: str):
-    try:
-        if lm_type == "dvt llms":
-            from ask_agent import invoke_model_stream
-            async for event in invoke_model_stream(agent, user_message, session_id):
-                if await request.is_disconnected():
-                    print(f"Client disconnected - stopping stream for message: {user_message}")
-                    break
-                yield f"data: {json.dumps(event)}\n\n"
-        elif lm_type == "claude agent":
-            from ask_claude_agent import invoke_claude_model_stream
-            async for event in invoke_claude_model_stream(agent, user_message, session_id):
-                if await request.is_disconnected():
-                    print(f"Client disconnected - stopping stream for message: {user_message}")
-                    break
-                yield f"data: {json.dumps(event)}\n\n"
-        elif lm_type == "claude sdk agent":
-            from ask_claude_sdk_agent import invoke_claude_sdk_model_stream
-            async for event in invoke_claude_sdk_model_stream(agent, user_message, session_id):
-                if await request.is_disconnected():
-                    print(f"Client disconnected - stopping stream for message: {user_message}")
-                    break
-                yield f"data: {json.dumps(event)}\n\n"
-        elif lm_type == "fuse ai":
-            from ask_fuse_agent import invoke_fuse_model_stream
-            async for event in invoke_fuse_model_stream(agent, user_message, session_id):
-                if await request.is_disconnected():
-                    print(f"Client disconnected - stopping stream for message: {user_message}")
-                    break
-                yield f"data: {json.dumps(event)}\n\n"
-        else:
-            from ask_githubcopilot import invoke_gh_model_stream
-            async for event in invoke_gh_model_stream(agent, user_message, session_id):
-                if await request.is_disconnected():
-                    print(f"Client disconnected - stopping stream for message: {user_message}")
-                    break
-                yield f"data: {json.dumps(event)}\n\n"
-    except Exception as e:
-        yield f"data: {json.dumps({'error': str(e)})}\n\n"
+def _provider_event_stream(agent, user_message: str, lm_type: str, session_id: str):
+    """Return the provider-specific event generator for *lm_type*.
 
-    yield f"data: {json.dumps({'done': True})}\n\n"
+    The SDK imports stay inside the branches for the same reason as in
+    get_agent(): only the selected provider should pay their import cost.
+    """
+    if lm_type == "dvt llms":
+        from ask_agent import invoke_model_stream
+        return invoke_model_stream(agent, user_message, session_id)
+    if lm_type == "claude agent":
+        from ask_claude_agent import invoke_claude_model_stream
+        return invoke_claude_model_stream(agent, user_message, session_id)
+    if lm_type == "claude sdk agent":
+        from ask_claude_sdk_agent import invoke_claude_sdk_model_stream
+        return invoke_claude_sdk_model_stream(agent, user_message, session_id)
+    if lm_type == "fuse ai":
+        from ask_fuse_agent import invoke_fuse_model_stream
+        return invoke_fuse_model_stream(agent, user_message, session_id)
+    from ask_githubcopilot import invoke_gh_model_stream
+    return invoke_gh_model_stream(agent, user_message, session_id)
+
+
+async def sse_token_stream(request: Request, agent, user_message: str, lm_type: str, session_id: str):
+    loop = asyncio.get_running_loop()
+    next_disconnect_check = 0.0
+    source = None
+    try:
+        source = _provider_event_stream(agent, user_message, lm_type, session_id)
+        async for event in source:
+            _debug_stream("provider-event", event)
+            # Polling on a timer rather than once per event: each check builds an
+            # anyio cancel scope and pulls from the ASGI receive channel, which
+            # is wasted work at token rates.
+            now = loop.time()
+            if now >= next_disconnect_check:
+                next_disconnect_check = now + _DISCONNECT_POLL_INTERVAL_S
+                if await request.is_disconnected():
+                    print(f"Client disconnected - stopping stream for message: {user_message}")
+                    break
+            frame = f"data: {json.dumps(event)}\n\n"
+            _debug_stream(f"sse-out[{session_id}]", frame)
+            yield frame
+    except Exception as e:
+        error_frame = f"data: {json.dumps({'error': str(e)})}\n\n"
+        _debug_stream(f"sse-error[{session_id}]", error_frame)
+        yield error_frame
+    finally:
+        # Close deterministically instead of waiting for GC finalization.
+        aclose = getattr(source, "aclose", None)
+        if aclose is not None:
+            try:
+                await aclose()
+            except (asyncio.CancelledError, Exception):
+                pass
+
+    done_frame = f"data: {json.dumps({'done': True})}\n\n"
+    _debug_stream(f"sse-done[{session_id}]", done_frame)
+    yield done_frame
 
 
 def setup_backend(app: FastAPI) -> None:
@@ -143,6 +180,13 @@ def setup_backend(app: FastAPI) -> None:
         return StreamingResponse(
             sse_token_stream(request, agent, user_message, lm_type, session_id),
             media_type="text/event-stream",
+            headers={
+                # no-transform stops intermediaries from gzipping (and therefore
+                # buffering) the stream; X-Accel-Buffering does the same for nginx.
+                "Cache-Control": "no-cache, no-transform",
+                "X-Accel-Buffering": "no",
+                "Connection": "keep-alive",
+            },
         )
 
     @app.post("/interrupt/{session_id}")
