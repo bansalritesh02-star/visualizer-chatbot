@@ -31,16 +31,22 @@ if [ "$1" = "--help" ] || [ "$1" = "-h" ]; then
 fi
 
 #EDIT these  settings
-VISUALIZER_PATH="/bata/asingh/2026x_visualizer_agentic_07_15_2026"  # Base path for visualizer
-#VISUALIZER_CHAT_APP_PATH="/home/asingh/agentic_demo/visualizer_chat_app_2"
-VISUALIZER_CHAT_APP_PATH="/home/asingh/temp222/visualizer-chatbot-main/"
-TEST="cd /home/asingh/agentic_demo/Arteries_debug_demo_2/ ; rm -rf .qsim/ ~/.qsim/ ; qsim design.bin faults_dir/wavefiles/qwave.db -do chatbot.do"
+#Start
+if [ -z "$MTI_HOME" ]; then
+    echo "❌ MTI_HOME is not set. Please export MTI_HOME before running this script."
+    exit 1
+fi
+VISUALIZER_PATH="$(dirname "$MTI_HOME")"  # Base path for visualizer (derived from MTI_HOME)
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+VISUALIZER_CHAT_APP_PATH="$(dirname "$SCRIPT_DIR")"  # Parent folder of this script's directory
+TEST="cd /home/$USER/agentic_demo/Arteries_debug_demo_2/ ; rm -rf .qsim/ ~/.qsim/ ; qsim design.bin faults_dir/wavefiles/qwave.db  +native_ai_support"
 #TEST="cd /home/asingh/agentic_demo/Arteries_debug_demo_2/ ; rm -rf ~/.qsim .qsim; qsim +designfile+design.bin +fusadebugdb=faults_dir/arteris.fdb::questa_session -do chatbot.do"
+
 #End
 
 
 # CONFIGURATION SECTION - Customize these variables
-DELAY_BETWEEN_TABS=2        # Delay in seconds between opening each tab
+DELAY_BETWEEN_TABS=5        # Delay in seconds between opening each tab
 TERMINAL_EMULATOR="xfce4-terminal"  # Options: gnome-terminal, xfce4-terminal, konsole
 VITE_APP_PATH=$VISUALIZER_CHAT_APP_PATH/vite-app  # Directory for Vite app
 CHAT_DAEMON_PATH=$VISUALIZER_CHAT_APP_PATH/python-chat-demon  # Directory for Chat Daemon
@@ -51,8 +57,7 @@ export VISUALIZER_PATH CHAT_DAEMON_PATH VITE_APP_PATH  # Export so subshells can
 # command: shell command to run (empty "" = just open shell prompt)
 # title: tab title/name
 declare -a TABS=(
-    "csh|echo 'Running Visualizer'; setenv PATH $VISUALIZER_PATH/modeltech//linux_x86_64:\$PATH ; setenv VIS_GRPC_PORT 50051 ; setenv VIS_START_MCP_SERVER 1; $TEST  +external_client+$VISUALIZER_PATH/devapps/visualizer/linux_x86_64/vxcWebEngineChatBot.so|Visualizer (QSIM)"                                        # Tab 2: CSH - run qsim
-#"csh|echo 'Running MCP server'; cd $VISUALIZER_PATH/src/hdlclient/grpc_client;  uv run python mcp_server.py|MCP Server"                          # Tab 3: CSH shell
+    "csh|echo 'Running Visualizer'; setenv PATH $VISUALIZER_PATH/modeltech//linux_x86_64:\$PATH ; ; setenv VIS_AGENT_PYTHON "/home/$USER/python_custom_venvs/python_agentic_package_08_25_2026_v1/venv/bin/python3" ; $TEST |Visualizer (QSIM)"                                        
 )
 
 # EXAMPLE configurations (uncomment to use):
