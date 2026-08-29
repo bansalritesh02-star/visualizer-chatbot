@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>QDC HDLClient Attach Design</title>
+    <style>
+        body {
+            margin: 2rem;
+            background: #fff;
+            color: #111;
+            font: 16px/1.5 monospace;
+        }
+
+        pre {
+            margin: 0;
+            white-space: pre-wrap;
+            overflow-wrap: break-word;
+        }
+    </style>
+</head>
+
+<body>
+    <pre>**Recommended Design**
+
+Keep the existing `hdlclient &lt;-&gt; hdlserver` TclRPC channel untouched. Add a second, independent gRPC control/data path so QDC can proxy the already-running HDLServer to the MCP adapter.
+
+```mermaid
+sequenceDiagram
+    participant HC as hdlclient / MCP adapter
+    participant HS as hdlserver
+    participant QDC as qdc_server
+    participant Agent as AI client
+
+    HC-&gt;&gt;HS: Spawn and establish existing TclRPC connection
+    HC-&gt;&gt;HS: Start HDLServer gRPC endpoint on known port
+    HC-&gt;&gt;QDC: Start qdc_server on known port
+    HC-&gt;&gt;QDC: CreateSession(running_tool = HS endpoint)
+    QDC-&gt;&gt;HS: RequestAttach(callback address, new session ID, token)
+    HS-&gt;&gt;HS: Bind the QDC session without changing TclRPC
+    HS-&gt;&gt;QDC: RegisterServer(session ID, endpoint, services/RPCs)
+    QDC-&gt;&gt;QDC: Mark session Active and store backend channel
+    Agent-&gt;&gt;QDC: HDLServer gRPC RPC + qdc-session-id
+    QDC-&gt;&gt;HS: Proxy unchanged unary RPC
+    HS--&gt;&gt;QDC: Response
+    QDC--&gt;&gt;Agent: Response
+```
+
+There are two essential points:
+
+- `hdlclient` remains the **owner** of the HDLServer process and its TclRPC lifecycle.
+- QDC is an **attached proxy**, not the process owner. `DestroySession` detaches from HDLServer but does not terminate it, which is already the behavior of [`AttachServerManager`](src/qdc/src/attach_server_manager.h).
+
+**Commands**
+
+Start `hdlclient` as today, but arrange for the HDLServer process it launches to expose a stable gRPC address. Do **not** use `VIS_GRPC_PORT` for this purpose: that currently starts the embedded gRPC server in *hdlclient*, not HDLServer.
+
+For example, introduce a dedicated environment variable read by `tclRPCCommCls`, such as `VIS_HDLSERVER_GRPC_PORT`:
+
+```sh
+export VIS_HDLSERVER_GRPC_PORT=51051
+hdlclient &lt;existing hdlclient arguments&gt;
+```
+
+That makes hdlclient append this when it spawns its child:
+
+```sh
+hdlserver ... +grpc_port=51051
+```
+
+Then start QDC without design files or `--tool-path`, since QDC must not spawn another HDLServer:
+
+```sh
+qdc_server \
+  --listen=0.0.0.0:50051 \
+  --log-dir=/tmp/qdc-logs \
+  --log-level=info
+```
+
+The MCP adapter, hosted by hdlclient, then invokes QDC’s existing `CreateSession`:
+
+```text
+target.running_tool.tool_name     = "hdlserver"
+target.running_tool.tool_address  = ["127.0.0.1:51051"]
+wait_for_active                   = true
+spawn_timeout_ms                  = 30000
+```
+
+It receives `session_id`, then routes every HDLServer gRPC request to `qdc_server:50051` with:
+
+```text
+qdc-session-id: &lt;session_id&gt;
+```
+
+**Required Code Changes**
+
+1. **Start the existing HDLServer gRPC server from hdlclient**
+
+   Modify [`src/hdlclient/comms/tclRPCCommCls.cxx`](src/hdlclient/comms/tclRPCCommCls.cxx), at the child `lArgs` construction point:
+
+   - Read `VIS_HDLSERVER_GRPC_PORT`.
+   - Validate it as a nonzero port.
+   - Append `+grpc_port=&lt;port&gt;` to `hdlserver`’s arguments.
+   - Log the address hdlclient will attach to, preferably `127.0.0.1:&lt;port&gt;`.
+
+   This preserves TclRPC arguments and simply adds the already-supported `+grpc_port` mechanism parsed in [`src/hdloffice/main/src/hdloffice_main.cxx`](src/hdloffice/main/src/hdloffice_main.cxx).
+
+2. **Implement `QuestaAttachService` in HDLServer**
+
+   QDC already invokes `RequestAttach`, but HDLServer currently does not host this service. Add an HDLServer-side implementation of the QDC attach proto:
+
+   ```text
+   RequestAttach(qdc_callback_address, session_id, attach_token)
+   ```
+
+   On success it must:
+
+   - Validate the requested attachment.
+   - Store the active QDC binding safely.
+   - return `STATUS_CODE_OK` immediately.
+   - asynchronously call existing `qdcServerRegistrar::mRegister(...)`, using the callback address and QDC session ID received in the request.
+
+   The registration machinery already exists in [`src/hdloffice/portal/grpc_comm/src/qdcServerRegistrar.cxx`](src/hdloffice/portal/grpc_comm/src/qdcServerRegistrar.cxx). Today it only obtains callback/session values from startup arguments; refactor it so an attach request can supply those values at runtime.
+
+   Register this attach service on the same `grpc::ServerBuilder` as HDLServer’s Design, Wave, and DI services in [`src/hdloffice/portal/grpc_comm/src/questaGrpcServer.cxx`](src/hdloffice/portal/grpc_comm/src/questaGrpcServer.cxx).
+
+3. **Make registration state attach-safe**
+
+   HDLServer’s current startup path treats `+grpc_port` without QDC startup parameters as fatal. Change this condition in [`src/hdloffice/main/src/hdloffice_main.cxx`](src/hdloffice/main/src/hdloffice_main.cxx):
+
+   - QDC-spawned case: startup plusargs supply callback/session; register immediately.
+   - hdlclient-spawned case: start gRPC normally with no QDC binding; await `RequestAttach`.
+   - Never block or disrupt TclRPC while waiting for QDC.
+
+   This is the primary behavioral change needed for your usage model.
+
+4. **Enforce one attached QDC owner per HDLServer**
+
+   Start conservatively:
+
+   - Allow one active QDC session per HDLServer gRPC endpoint.
+   - Reject another `RequestAttach` with `ALREADY_EXISTS` unless it has the same session ID and token.
+   - Make attachment idempotent for retries with identical credentials.
+   - Have `DestroySession` detach QDC-side state only. No QDC call should shut down HDLServer.
+
+   The attach token exists in QDC’s protocol but is currently not sent back in `RegisterServer`, so it cannot validate callback ownership end-to-end. For real multi-user or remote use, add `attach_token` to `RegisterServerRequest` and validate it in [`src/qdc/src/qdc_registry_service.cxx`](src/qdc/src/qdc_registry_service.cxx). For a local first version, the session ID plus loopback binding is sufficient for functional testing, but it is not strong authentication.
+
+5. **Tests**
+
+   Extend the current attach tests in [`src/unit_tests/qdc/test_session_manager.cxx`](src/unit_tests/qdc/test_session_manager.cxx) with an integration-level fake HDLServer that:
+
+   - hosts `RequestAttach`;
+   - accepts the callback/session ID;
+   - calls QDC `RegisterServer`;
+   - verifies a post-registration generic unary RPC is proxied through QDC;
+   - verifies `DestroySession` leaves the fake server alive.
+
+**No QDC API Change Needed**
+
+QDC already supports this flow through `CreateSession.running_tool`, `AttachServerManager`, `RequestAttach`, and `RegisterServer`. The necessary implementation work is chiefly in HDLServer and the hdlclient launch point. The missing piece is not the QDC command line: it is making an HDLServer that was launched by hdlclient capable of accepting QDC’s dynamic attach handshake.</pre>
+</body>
+
+</html>
