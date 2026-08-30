@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>QDC ↔ hdlserver Connection</title>
+    <link rel="stylesheet" href="assets/qdc-docs.css" />
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+    <script src="assets/qdc-docs.js"></script>
+</head>
+<body>
+    <header>
+        <h1>QDC connection with hdlserver</h1>
+        <p>
+            How QDC spawns <code>hdloffice</code> for tool key <code>hdlserver</code>,
+            what plusargs are passed, how <code>RegisterServer</code> completes the
+            handshake, and how data-plane RPCs are proxied afterward.
+        </p>
+        <div class="badge-row">
+            <span class="badge">tool key: hdlserver</span>
+            <span class="badge green">binary: hdloffice</span>
+            <span class="badge orange">+grpc_port explicit</span>
+            <span class="badge purple">+qdc_callback_addr</span>
+        </div>
+    </header>
+    <nav class="top">
+        <a href="index.html">Index</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="block-diagrams.html">Block diagrams</a>
+        <a href="class-diagrams.html">Class diagrams</a>
+        <a class="active" href="hdlserver.html">hdlserver connection</a>
+        <a href="sequences.html">Sequences</a>
+        <a href="source-map.html">Source map</a>
+        <a href="review.html">Implementation review</a>
+    </nav>
+    <main>
+        <section id="naming">
+            <h2>Naming: hdlserver vs hdloffice</h2>
+            <p>
+                In QDC, <code>hdlserver</code> is a <em>tool registry key</em>, not a
+                distinct executable. <code>ToolProperties</code> for both
+                <code>hdlserver</code> and <code>hdloffice</code> set
+                <code>dToolPath = "hdloffice"</code>. The CLI flag
+                <code>--tool-path=</code> is stored as the default path for
+                <code>hdlserver</code>. CSF GUI rebind treats both keys as the GUI backend.
+            </p>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Property</th>
+                        <th>hdlserver / hdloffice</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr><td><code>dUsesExplicitPort</code></td><td>true — QDC allocates a TCP port</td></tr>
+                    <tr><td><code>dPassesDesignFiles</code></td><td>true — <code>-designfile</code> / <code>-wavefile</code></td></tr>
+                    <tr><td><code>dAlwaysSpawns</code></td><td>false — no child unless design files or attach</td></tr>
+                    <tr><td><code>dArgStyle</code></td><td><code>Plusarg</code> (<code>+key=value</code>)</td></tr>
+                    <tr><td><code>dPassLogFile</code></td><td>true</td></tr>
+                    <tr><td><code>dPassSessionId</code></td><td>true → <code>+qdc_session_id=</code></td></tr>
+                    <tr><td><code>dPassCallbackAddr</code></td><td>true → <code>+qdc_callback_addr=</code></td></tr>
+                    <tr><td>Port arg name</td><td><code>grpc_port</code></td></tr>
+                </tbody>
+            </table>
+        </section>
+
+        <section id="block">
+            <h2>Connection block diagram</h2>
+            <div class="diagram-wrap">
+                <pre class="mermaid">
+flowchart TB
+    subgraph ClientPlane["Client"]
+        C["CreateSession tool_context\ntool_name=hdlserver\ndesign_files[] / wave_files[]"]
+        D["Later: questa.design.v1 / wave / DI\nmetadata qdc-session-id"]
+    end
+
+    subgraph QDCListen["QDC listen hostname:port"]
+        GW["QuestaDebugController"]
+        REG["QuestaServerRegistry.RegisterServer"]
+        PX["Generic proxy"]
+    end
+
+    subgraph SpawnPath["Spawn path"]
+        MERGE["Merge ToolConfig\n+ CLI defaults\n+ ToolProperties"]
+        ALLOC["mFindFreePort"]
+        BUILD["Build argv"]
+        FORK["platform::mSpawnProcess"]
+        WD["Watchdog 1s liveness"]
+        WAIT["optional wait_for_active\nCV until registered or death"]
+    end
+
+    subgraph Child["hdloffice child"]
+        ARG["Parse plusargs"]
+        DB["Load design.bin / qwave.db"]
+        BIND["Bind gRPC on +grpc_port"]
+        ADV["Advertise actual host:port"]
+    end
+
+    subgraph After["After RegisterServer"]
+        CH["grpc::CreateChannel advertised host:port"]
+        READY["ResponseHandler ready=true"]
+        ACT["SessionState Active"]
+        SVC["SessionInfo.services_available"]
+    end
+
+    C --> GW --> MERGE --> ALLOC --> BUILD --> FORK --> ARG
+    ARG --> DB --> BIND --> ADV --> REG
+    REG --> CH --> READY --> ACT
+    REG --> SVC
+    FORK --> WD
+    MERGE --> WAIT
+    REG --> WAIT
+    D --> PX --> CH
+                </pre>
+            </div>
+        </section>
+
+        <section id="argv">
+            <h2>Command line QDC actually execs</h2>
+            <p>
+                Built in <code>ToolProcess::_mBuildCommandLine</code>. Design/wave flags
+                use a single dash even when plusarg style is selected for the other options.
+            </p>
+            <pre><code>hdloffice \
+  -designfile &lt;path&gt; … \
+  -wavefile &lt;path&gt; … \
+  [extra_args from proto / CLI --extra_args] \
+  +grpc_port=&lt;allocated&gt; \
+  +log_file=&lt;qdc_log_dir&gt;/hdlserver_&lt;session_id&gt;.log \
+  +qdc_session_id=qdc-sess-N \
+  +qdc_callback_addr=&lt;qdc_hostname&gt;:&lt;qdc_port&gt;</code></pre>
+            <div class="note info">
+                <code>+qdc_callback_addr</code> uses QDC’s real hostname, not loopback, so a
+                tool on another machine can call RegisterServer. If the tool advertises a
+                bare <code>:port</code> with no host, QDC falls back to <code>localhost</code>
+                when creating the return channel.
+            </div>
+        </section>
+
+        <section id="handshake">
+            <h2>RegisterServer handshake</h2>
+            <p>
+                After DB load, hdloffice is expected to call
+                <code>siemens.eda.questa.qdc.registry.v1.QuestaServerRegistry/RegisterServer</code>
+                on the callback address, with metadata <code>qdc-session-id</code> equal to
+                the plusarg it received.
+            </p>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Field</th>
+                        <th>Meaning in QDC</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><code>server_address</code></td>
+                        <td>host:port QDC must dial. Channel is created here, not at spawn.</td>
+                    </tr>
+                    <tr>
+                        <td><code>server_version</code></td>
+                        <td>Copied into the Active state message.</td>
+                    </tr>
+                    <tr>
+                        <td><code>services[].service_full_name</code></td>
+                        <td>Stored as <code>SessionEntry.dServicesAvailable</code> (e.g. design/wave/DI full names).</td>
+                    </tr>
+                </tbody>
+            </table>
+            <p>Handler chain:</p>
+            <ol>
+                <li><code>QdcRegistryService::RegisterServer</code> extracts session id from metadata.</li>
+                <li><code>SessionManager::mNotifyServerRegistration</code> → <code>IServerManager::mOnServerRegistered</code>.</li>
+                <li><code>ServerManager</code> logs a warning if the advertised port ≠ the allocated port, then still proceeds with the advertised port.</li>
+                <li><code>ToolProcess::mOnServerRegistered</code> parses host/port and <code>CreateChannel</code>.</li>
+                <li><code>SessionManager::mOnServerRegistered</code> replaces the proxy channel, sets ready, records RSS as <code>db_loading_memory_bytes</code>, elapsed as <code>db_loading_time_ms</code>, notifies the wait CV.</li>
+            </ol>
+            <div class="note">
+                A comment in <code>ServerManager::mOnServerRegistered</code> still says
+                “for hdloffice it is a no-op”. That is stale. <code>ToolProcess</code>
+                now creates the channel for both explicit-port and registry-port tools.
+            </div>
+        </section>
+
+        <section id="why-defer">
+            <h2>Why the channel is deferred</h2>
+            <p>
+                <code>ToolProcess::mSpawn</code> returns as soon as <code>fork/exec</code> succeeds.
+                It does not wait for gRPC READY. Reasons in the code:
+            </p>
+            <ul>
+                <li>Holding <code>SessionManager::dMutex</code> across a multi-minute design load would starve the RegisterServer handler (same mutex).</li>
+                <li>The tool may run on a remote host; QDC must use the advertised address, not assume loopback.</li>
+                <li>hdlserver starts gRPC services <em>after</em> DB load, so a channel dialed at spawn would sit idle/failing for most of Pending.</li>
+            </ul>
+            <p>
+                Consequently, loading-phase health must not treat “no channel” or
+                TRANSIENT_FAILURE as death. Only <code>mIsAlive()</code> (waitpid) is
+                authoritative for spawned hdlserver.
+            </p>
+        </section>
+
+        <section id="proxy">
+            <h2>After Active: proxy vs CSF</h2>
+            <div class="diagram-wrap">
+                <pre class="mermaid">
+flowchart LR
+    subgraph AgentPath["Agent path"]
+        A["Agent"] -->|"ByteBuffer\nqdc-session-id"| P["RequestManager"]
+        P --> H["hdloffice Design/Wave/DI"]
+    end
+
+    subgraph GuiPath["GUI path --gui"]
+        G["GUI"] --> CSF["CSF Design v4 / Trace v4"]
+        CSF --> ST["questaGrpcClient"]
+        ST --> H2["same hdloffice channel"]
+    end
+                </pre>
+            </div>
+            <p>
+                Both paths share the channel registered on <code>ResponseHandler</code>
+                (agent) or rebound into <code>questaGrpcClient</code> (GUI). The GUI path
+                deserializes CSF protos and issues typed hdloffice stubs; the agent path
+                never parses the payload.
+            </p>
+        </section>
+
+        <section id="attach">
+            <h2>Attach to a running hdlserver</h2>
+            <p>
+                <code>CreateSession</code> with <code>running_tool</code> sets
+                <code>dAttachMode</code>. <code>AttachServerManager::mAddServer</code>:
+            </p>
+            <ol>
+                <li>Requires <code>tool_address</code> and QDC callback address.</li>
+                <li>Creates a channel to that address immediately (this <em>is</em> the command channel unless RegisterServer advertises a different one).</li>
+                <li>Calls <code>QuestaAttachService.RequestAttach</code> with callback, session id, and a 128-bit hex attach token. RPC deadline min(30s, spawn_timeout_ms).</li>
+                <li>On OK, session stays Pending until the tool’s RegisterServer.</li>
+                <li><code>mTerminate</code> only drops the channel — process is not killed.</li>
+                <li>Liveness is channel SHUTDOWN only (no PID). TRANSIENT_FAILURE is still “alive”.</li>
+            </ol>
+        </section>
+
+        <section id="cli">
+            <h2>CLI session shortcut</h2>
+            <p>
+                If QDC is started with <code>--designfile</code> and <code>--tool-path</code>,
+                <code>main</code> creates session name <code>cli-session</code>, server id
+                <code>cli</code>, tool <code>hdlserver</code>, <code>wait_for_registration=true</code>,
+                after the gRPC server is already listening. Combined with
+                <code>--registry_addr</code> this is legacy CSF mode: the CLI session is bound
+                as the GUI backend at startup and later CreateSession calls will not rebind it.
+            </p>
+        </section>
+
+        <section id="failure">
+            <h2>Failure modes specific to hdlserver</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Symptom</th>
+                        <th>QDC behavior</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>Binary missing (exit 127)</td>
+                        <td>Startup diagnostic: “binary is missing or not executable”</td>
+                    </tr>
+                    <tr>
+                        <td>Child dies during DB load</td>
+                        <td>Watchdog / health probe reaps PID, scans tool log for last FATAL/ERROR, session Failed, wait CV wakes</td>
+                    </tr>
+                    <tr>
+                        <td>Never calls RegisterServer</td>
+                        <td>Pending until spawn_timeout_ms + 30s, then tool is terminated and session Failed</td>
+                    </tr>
+                    <tr>
+                        <td>RegisterServer missing metadata</td>
+                        <td><code>INVALID_ARGUMENT</code> “missing qdc-session-id metadata”</td>
+                    </tr>
+                    <tr>
+                        <td>Malformed server_address</td>
+                        <td>Session Failed; RegisterServer returns error</td>
+                    </tr>
+                    <tr>
+                        <td>Port mismatch vs allocated</td>
+                        <td>Warning only; advertised port wins</td>
+                    </tr>
+                    <tr>
+                        <td>Data RPC while Pending</td>
+                        <td><code>FAILED_PRECONDITION</code> with state message (e.g. “Backend process started, loading DB”)</td>
+                    </tr>
+                </tbody>
+            </table>
+        </section>
+    </main>
+    <footer>QDC architecture pack · <a href="index.html">Index</a> · next: <a href="sequences.html">Sequences</a></footer>
+</body>
+</html>

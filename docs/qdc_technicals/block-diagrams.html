@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>QDC Block Diagrams</title>
+    <link rel="stylesheet" href="assets/qdc-docs.css" />
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+    <script src="assets/qdc-docs.js"></script>
+</head>
+<body>
+    <header>
+        <h1>QDC block diagrams</h1>
+        <p>
+            System context, internal QDC blocks, the hdlserver connection, gRPC
+            multiplex on one port, CSF translation, and service-registry discovery.
+        </p>
+    </header>
+    <nav class="top">
+        <a href="index.html">Index</a>
+        <a href="architecture.html">Architecture</a>
+        <a class="active" href="block-diagrams.html">Block diagrams</a>
+        <a href="class-diagrams.html">Class diagrams</a>
+        <a href="hdlserver.html">hdlserver connection</a>
+        <a href="sequences.html">Sequences</a>
+        <a href="source-map.html">Source map</a>
+        <a href="review.html">Implementation review</a>
+    </nav>
+    <main>
+        <section id="context">
+            <h2>1. System context</h2>
+            <div class="diagram-wrap">
+                <pre class="mermaid">
+flowchart LR
+    subgraph Visualizer["Visualizer host"]
+        AGENT["Agent / chatbot<br/>gRPC client"]
+        GUI["Legacy GUI"]
+        REG["Service registry"]
+        FILE["FileService"]
+        QDC["QDC<br/>qdc_server"]
+    end
+
+    subgraph Tools["Tool processes"]
+        HDL["hdloffice<br/>hdlserver mode"]
+        QV["qverify"]
+    end
+
+    AGENT -->|"InitServer / CreateSession"| QDC
+    AGENT -->|"design/wave/DI + qdc-session-id"| QDC
+    GUI -->|"CSF Design/Trace v4"| QDC
+    QDC -->|"RegisterService qdc"| REG
+    QDC -->|"RegisterService Design/Trace after bind"| REG
+    GUI -->|"discover"| REG
+    QDC -->|"AddFile"| FILE
+    QDC -->|"spawn + plusargs"| HDL
+    QDC -->|"spawn -lint/-cdc"| QV
+    HDL -->|"RegisterServer"| QDC
+    QV -->|"RegisterServer"| QDC
+    QDC -->|"proxy / CSF stubs"| HDL
+                </pre>
+            </div>
+            <p class="caption">QDC is the only process that both accepts client RPCs and owns the hdloffice child lifecycle.</p>
+        </section>
+
+        <section id="internal">
+            <h2>2. Internal QDC blocks</h2>
+            <div class="diagram-wrap">
+                <pre class="mermaid">
+flowchart TB
+    subgraph Ingress["Ingress — one gRPC Server"]
+        direction LR
+        GW["QdcApiGateway"]
+        REGSVC["QdcRegistryService"]
+        CSF["CSF Design + Trace"]
+        PROXY["RequestManager"]
+    end
+
+    subgraph Session["Session core"]
+        direction LR
+        SM["SessionManager"]
+        RH["ResponseHandler"]
+        STORE["InMemorySessionStore"]
+        CSFMAN["CsfAdapterManager"]
+    end
+
+    subgraph Backend["Per-session backend"]
+        direction LR
+        SMGR["ServerManager"]
+        AMGR["AttachServerManager"]
+        TP["ToolProcess"]
+        WD["Watchdog"]
+    end
+
+    subgraph Support["Process support"]
+        direction LR
+        TR["ToolRegistry"]
+        PLAT["process_utils"]
+        LOG["Logger"]
+        SHUT["GracefulShutdownManager"]
+    end
+
+    GW --> SM
+    REGSVC --> SM
+    PROXY --> RH
+    CSF --> CSFMAN
+    SM --> STORE
+    SM --> SMGR
+    SM --> AMGR
+    SM --> RH
+    CSFMAN --> RH
+    SMGR --> TP
+    SMGR --> WD
+    SMGR --> TR
+    TP --> PLAT
+    SHUT --> SM
+    LOG -.-> SM
+                </pre>
+            </div>
+            <p class="caption">Objects constructed in <code>main</code> and owned by <code>qdc_lib</code>.</p>
+        </section>
+
+        <section id="hdl-block">
+            <h2>3. QDC ↔ hdlserver connection (spawn)</h2>
+            <div class="diagram-wrap">
+                <pre class="mermaid">
+flowchart TB
+    subgraph QDC["QDC process"]
+        direction TB
+        CS["CreateSession\ntool_name=hdlserver"]
+        SM["SessionManager"]
+        SMGR["ServerManager"]
+        TP["ToolProcess"]
+        PORT["mFindFreePort()"]
+        REG["QdcRegistryService"]
+        RH["ResponseHandler"]
+        PX["RequestManager"]
+        CS --> SM --> SMGR --> TP
+        SMGR --> PORT
+        PORT -->|"dPort"| TP
+        REG --> SM
+        SM --> RH
+        PX --> RH
+    end
+
+    subgraph OS["OS"]
+        FORK["fork / exec"]
+    end
+
+    subgraph HDL["hdloffice process (hdlserver)"]
+        direction TB
+        CLI["argv:\n-designfile\n-wavefile\n+grpc_port\n+qdc_session_id\n+qdc_callback_addr\n+log_file"]
+        LOAD["Load design / wave DB"]
+        GRPC["Bind gRPC\nquestaDesignService\nquestaWaveService\nquestaDIService"]
+        CB["RegisterServer client"]
+        CLI --> LOAD --> GRPC --> CB
+    end
+
+    TP -->|"mSpawnProcess"| FORK
+    FORK --> CLI
+    CB -->|"host:port + services\nmetadata qdc-session-id"| REG
+    REG -->|"mOnServerRegistered\nCreateChannel advertised host:port"| TP
+    TP -->|"channel"| RH
+    PX -->|"UnaryCall ByteBuffer"| GRPC
+                </pre>
+            </div>
+            <p class="caption">
+                Channel creation is deferred until RegisterServer. Spawn must not dial the
+                child while holding <code>SessionManager::dMutex</code> — design load can take minutes.
+            </p>
+        </section>
+
+        <section id="attach-block">
+            <h2>4. QDC ↔ already-running hdlserver (attach)</h2>
+            <div class="diagram-wrap">
+                <pre class="mermaid">
+flowchart LR
+    subgraph Client
+        C["CreateSession\nrunning_tool"]
+    end
+
+    subgraph QDC
+        GW["QdcApiGateway"]
+        SM["SessionManager"]
+        AM["AttachServerManager"]
+        REG["QuestaServerRegistry"]
+        RH["ResponseHandler"]
+    end
+
+    subgraph HDL["Running hdloffice"]
+        ATT["QuestaAttachService\nRequestAttach"]
+        SVC["Design / Wave / DI"]
+    end
+
+    C --> GW --> SM --> AM
+    AM -->|"RequestAttach\ncallback + session_id + token"| ATT
+    ATT -->|"async RegisterServer"| REG
+    REG --> SM
+    SM --> RH
+    RH --> SVC
+                </pre>
+            </div>
+            <p class="caption">
+                DestroySession on an attach session drops the channel only. The foreign
+                process is left running.
+            </p>
+        </section>
+
+        <section id="grpc-mux">
+            <h2>5. gRPC multiplex on the QDC listen port</h2>
+            <div class="diagram-wrap">
+                <pre class="mermaid">
+flowchart TB
+    IN["Inbound HTTP/2 on --listen"]
+    IN --> DISP["gRPC method dispatcher"]
+
+    DISP -->|"siemens.eda.questa.qdc.v1.QuestaDebugController/*"| GW["QdcApiGateway"]
+    DISP -->|"siemens.eda.questa.qdc.registry.v1.QuestaServerRegistry/RegisterServer"| REG["QdcRegistryService"]
+    DISP -->|"siemens.eda.design.v4.DesignService/*"| DS["csfQuestaDesignService"]
+    DISP -->|"siemens.eda.trace.v4.TraceService/*"| TS["csfQuestaTraceService"]
+    DISP -->|"everything else\nquesta.design.v1 / questa.wave.v1 / questa.di.v1 / …"| GEN["RequestManager\nCallbackGenericService"]
+
+    GW --> SM["SessionManager"]
+    REG --> SM
+    GEN --> RH["ResponseHandler"]
+    DS --> STUB["questaGrpcClient stubs"]
+    TS --> STUB
+    STUB --> HDL["hdloffice"]
+    RH --> HDL
+                </pre>
+            </div>
+        </section>
+
+        <section id="csf-block">
+            <h2>6. CSF translation block</h2>
+            <div class="diagram-wrap">
+                <pre class="mermaid">
+flowchart LR
+    GUI["GUI"] --> DS["csfQuestaDesignService\nCQ thread"]
+    GUI --> TS["csfQuestaTraceService\nCQ thread"]
+    DS --> DH["csfQuestaDesignHandler"]
+    TS --> TH["csfQuestaTraceHandler"]
+    DH --> QC["questaGrpcClient"]
+    TH --> QC
+    QC --> D["questaDesignService"]
+    QC --> W["questaWaveService"]
+    QC --> DI["questaDIService"]
+    D --> HDL["hdloffice"]
+    W --> HDL
+    DI --> HDL
+    DH --> FM["FilesManager"]
+    FM --> FS["FileService"]
+                </pre>
+            </div>
+            <p class="caption">
+                Stub swap is drain-and-fail: readers hold a <code>shared_ptr</code> snapshot so an
+                in-flight RPC survives a GUI rebind. Unbound uses lame-duck stubs to an
+                unroutable address (UNAVAILABLE, not null deref).
+            </p>
+        </section>
+
+        <section id="registry-block">
+            <h2>7. Service registry</h2>
+            <div class="diagram-wrap">
+                <pre class="mermaid">
+flowchart TB
+    QDC["QDC"] -->|"RegisterService name=qdc\nhostname + bound port"| SR["RegistryService"]
+    CSF["CsfAdapterManager"] -->|"after successful bind:\nDesignService full name\nTraceService full name"| SR
+    CSF -->|"GetServiceChannel\nsiemens.eda.file.v3.FileService"| SR
+    GUI["GUI"] -->|"lookup Design/Trace"| SR
+    SR -->|"host:port of QDC"| GUI
+                </pre>
+            </div>
+            <p>
+                CSF names are registered only after a working backend bind. A failed bind
+                unbinds stubs and deregisters those names so the GUI cannot discover an
+                adapter with no hdloffice behind it.
+            </p>
+        </section>
+    </main>
+    <footer>QDC architecture pack · <a href="index.html">Index</a> · next: <a href="class-diagrams.html">Class diagrams</a></footer>
+</body>
+</html>

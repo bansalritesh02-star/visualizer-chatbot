@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>QDC Class Diagrams</title>
+    <link rel="stylesheet" href="assets/qdc-docs.css" />
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+    <script src="assets/qdc-docs.js"></script>
+</head>
+<body>
+    <header>
+        <h1>QDC class diagrams</h1>
+        <p>
+            UML derived from headers under <code>src/qdc/src</code>. Namespaces:
+            <code>qdc</code>, <code>qdc::internal</code>, <code>qdc::csf</code>,
+            <code>qdc::registry</code>. CSF adapter classes sit in the global
+            namespace (legacy).
+        </p>
+    </header>
+    <nav class="top">
+        <a href="index.html">Index</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="block-diagrams.html">Block diagrams</a>
+        <a class="active" href="class-diagrams.html">Class diagrams</a>
+        <a href="hdlserver.html">hdlserver connection</a>
+        <a href="sequences.html">Sequences</a>
+        <a href="source-map.html">Source map</a>
+        <a href="review.html">Implementation review</a>
+    </nav>
+    <main>
+        <section id="control">
+            <h2>1. Process entry and control plane</h2>
+            <div class="diagram-wrap">
+                <pre class="mermaid">
+classDiagram
+    class QdcMain {
+        +ProgramArgs
+        +sParseArgs()
+        +sCreateCliSessionIfConfigured()
+        +sRegisterServicesIfConfigured()
+    }
+
+    class QdcApiGateway {
+        -SessionManager dSessionMgr
+        -CsfAdapterManager dCsfMgr
+        -string dServerId
+        -bool dInitialized
+        +InitServer()
+        +Shutdown()
+        +HealthCheck()
+        +GetVersion()
+        +CreateSession()
+        +DestroySession()
+        +GetSession()
+        +ListSessions()
+    }
+
+    class QdcRegistryService {
+        -SessionManager dSessionMgr
+        +RegisterServer()
+    }
+
+    class RequestManager {
+        -ResponseHandler dChannelMgr
+        +CreateReactor()
+    }
+
+    class CsfAdapterManager {
+        +Config
+        +BindResult
+        +mIsEnabled()
+        +mAllowsGuiRebind()
+        +mAppliesToTool()
+        +mRegisterServices()
+        +mStartServices()
+        +mBindSession()
+        +mBindGuiSession()
+        +mQuiesceHandlers()
+        +mShutdown()
+    }
+
+    class GracefulShutdownManager {
+        &lt;&lt;singleton&gt;&gt;
+        +mInstallSignalHandlers()
+        +mOnShutdown()
+        +mRequestShutdown()
+    }
+
+    class Logger {
+        &lt;&lt;singleton&gt;&gt;
+        +mSetLevel()
+        +mSetLogPath()
+        +mDebug()
+        +mInfo()
+        +mWarn()
+        +mError()
+        +mCritical()
+    }
+
+    class ServiceRegistryClient {
+        -string dRegistryAddress
+        +mRegisterService()
+        +mDeregisterService()
+        +mGetServiceChannel()
+    }
+
+    class SessionManager {
+        +mCreateSession()
+    }
+
+    class ResponseHandler {
+        +mGetChannel()
+    }
+
+    QdcApiGateway --&gt; SessionManager : uses
+    QdcApiGateway --&gt; CsfAdapterManager : GUI bind
+    QdcRegistryService --&gt; SessionManager : uses
+    RequestManager --&gt; ResponseHandler : lookup channel
+    CsfAdapterManager --&gt; ServiceRegistryClient : register CSF
+    CsfAdapterManager --&gt; SessionManager : BindGuiSession
+    QdcMain --&gt; QdcApiGateway
+    QdcMain --&gt; QdcRegistryService
+    QdcMain --&gt; RequestManager
+    QdcMain --&gt; SessionManager
+    QdcMain --&gt; CsfAdapterManager
+    QdcMain --&gt; GracefulShutdownManager
+    QdcMain --&gt; Logger
+                </pre>
+            </div>
+            <p class="caption"><code>QdcApiGateway</code> extends <code>QuestaDebugController::CallbackService</code>. <code>QdcRegistryService</code> extends <code>QuestaServerRegistry::CallbackService</code>. <code>RequestManager</code> extends <code>grpc::CallbackGenericService</code>. <code>QdcMain</code> is <code>main.cxx</code>.</p>
+        </section>
+
+        <section id="session-uml">
+            <h2>2. Session and backend managers</h2>
+            <div class="diagram-wrap">
+                <pre class="mermaid">
+classDiagram
+    class SessionManager {
+        -mutex dMutex
+        -condition_variable dRegistrationCv
+        -SessionStore dStore
+        -map dServerManagers
+        -ToolRegistry dToolRegistry
+        -ResponseHandler dChannelMgr
+        -ToolConfig dDefaultToolConfig
+        -string dCallbackAddress
+        -optional dCLISessionEntry
+        +mCreateSession()
+        +mDestroySession()
+        +mGetSession()
+        +mListSessions()
+        +mOnServerRegistered()
+        +mNotifyServerRegistration()
+        +mCheckLoadingSessionsHealth()
+        +mTerminateAllSessions()
+        +mGetSessionChannel()
+    }
+
+    class SessionStore {
+        &lt;&lt;interface&gt;&gt;
+        +mPut()
+        +mGet()
+        +mRemove()
+        +mListAll()
+        +mUpdate()
+        +mClear()
+        +mFindIdleSessions()
+    }
+
+    class InMemorySessionStore {
+        -map dSessions
+    }
+
+    class SessionEntry {
+        +string dSessionId
+        +string dToolName
+        +SessionState dState
+        +string dStateMessage
+        +vector dDesignFiles
+        +vector dServicesAvailable
+        +uint64 dCreatedAt
+        +uint32 dSpawnTimeoutMs
+        +bool dIsAttached
+        +string dAttachAddress
+    }
+
+    class IServerManager {
+        &lt;&lt;interface&gt;&gt;
+        +mAddServer()
+        +mTerminate()
+        +mExecuteDirect()
+        +mIsAlive()
+        +mBackendChannel()
+        +mGetProcessStats()
+        +mOnServerRegistered()
+        +mHasDied()
+        +mGetDeathReason()
+        +mSetDeathNotifier()
+    }
+
+    class ServerManager {
+        -unique_ptr dProcess
+        -unique_ptr dWatchdog
+        -queue dQueue
+        -thread dProcessorThread
+        +mEnqueueCommand()
+        +mExecuteInterrupt()
+        +mPort()
+    }
+
+    class AttachServerManager {
+        -string dToolAddress
+        -string dAttachToken
+        -shared_ptr dChannel
+        -uint32 kAttachRequestTimeoutMs
+    }
+
+    class ResponseHandler {
+        -map dChannels
+        -map dSessionReady
+        -map dSessionStateMessage
+        +mAddChannel()
+        +mGetChannel()
+        +mSetSessionReady()
+        +mRemoveChannel()
+    }
+
+    SessionManager --&gt; SessionStore : owns
+    SessionStore &lt;|-- InMemorySessionStore
+    SessionManager --&gt; SessionEntry : stores
+    SessionManager --&gt; IServerManager : one per session
+    IServerManager &lt;|-- ServerManager
+    IServerManager &lt;|-- AttachServerManager
+    SessionManager --&gt; ResponseHandler : registers channel
+                </pre>
+            </div>
+        </section>
+
+        <section id="tool-uml">
+            <h2>3. Tool process and watchdog</h2>
+            <div class="diagram-wrap">
+                <pre class="mermaid">
+classDiagram
+    class ToolRegistry {
+        -map dTools
+        +mRegisterTool()
+        +mCreateInstance()
+        +mListTools()
+        +mIsToolAvailable()
+    }
+
+    class DebugServerProcess {
+        &lt;&lt;interface&gt;&gt;
+        +mSpawn()
+        +mExecute()
+        +mInterrupt()
+        +mIsAlive()
+        +mTerminate()
+        +mPid()
+        +mPort()
+        +mBackendChannel()
+        +mGetProcessStats()
+        +mOnServerRegistered()
+        +mGetStartupDiagnostics()
+    }
+
+    class ToolProcess {
+        -string dToolPath
+        -bool dUsesExplicitPort
+        -ProcessId dChildPid
+        -uint16 dPort
+        -shared_ptr dChannel
+        -string dLogFilePath
+        -mBuildCommandLine()
+        -mParseHost()
+        -mParsePort()
+    }
+
+    class ToolConfig {
+        +bool dUsesExplicitPort
+        +bool dAttachMode
+        +string dToolName
+        +string dToolPath
+        +vector dDesignFiles
+        +vector dWaveFiles
+        +uint16 dPort
+        +uint32 dSpawnTimeoutMs
+        +bool dWaitForRegistration
+        +string dQdcCallbackAddr
+        +string dSessionId
+        +uint32 kDefaultSpawnTimeoutMs
+        +uint32 kSpawnTimeoutBufferMs
+    }
+
+    class ToolProperties {
+        +bool dUsesExplicitPort
+        +bool dAlwaysSpawns
+        +ArgStyle dArgStyle
+        +string dToolPath
+        +vector dDefaultArgs
+        +bool dPassCallbackAddr
+    }
+
+    class Watchdog {
+        -WatchdogConfig dConfig
+        -function dIsAliveChecker
+        +mStart()
+        +mStop()
+        +mOnQueueHeadChange()
+        +mOnProcessDeath()
+        +mOnInterruptNeeded()
+    }
+
+    class WatchdogConfig {
+        +uint64 dProcessCheckIntervalMs
+        +uint64 dQueueHeadTimeoutMs
+        +uint64 dLoadDbTimeoutMs
+    }
+
+    class ServerManager {
+        +mAddServer()
+        +mOnServerRegistered()
+    }
+
+    ToolRegistry --&gt; DebugServerProcess : factory
+    DebugServerProcess &lt;|-- ToolProcess
+    ServerManager --&gt; ToolRegistry : create instance
+    ServerManager --&gt; DebugServerProcess : owns
+    ServerManager --&gt; Watchdog : owns
+    ToolProcess ..&gt; ToolConfig : spawn args
+    ToolConfig ..&gt; ToolProperties : mApplyToolDefaults
+                </pre>
+            </div>
+            <p class="caption">
+                <code>ToolProcess::mExecute</code> is a stub that returns a formatted string.
+                Live design/wave traffic does not go through this method; it goes through
+                <code>RequestManager</code>.
+            </p>
+        </section>
+
+        <section id="proxy-uml">
+            <h2>4. Generic proxy reactors</h2>
+            <div class="diagram-wrap">
+                <pre class="mermaid">
+classDiagram
+    class CallbackGenericService {
+        &lt;&lt;interface&gt;&gt;
+        +CreateReactor()
+    }
+
+    class ServerGenericBidiReactor {
+        +StartRead()
+        +StartWrite()
+        +Finish()
+    }
+
+    class RequestManager {
+        +CreateReactor()
+    }
+
+    class ErrorReactor {
+        +OnDone()
+    }
+
+    class UnaryProxyReactor {
+        -GenericStub dStub
+        -ClientContext dUpstreamCtx
+        -ByteBuffer dRequestBuf
+        -ByteBuffer dResponseBuf
+        +OnReadDone()
+        +OnWriteDone()
+        +OnCancel()
+        +OnDone()
+    }
+
+    CallbackGenericService &lt;|-- RequestManager
+    ServerGenericBidiReactor &lt;|-- ErrorReactor
+    ServerGenericBidiReactor &lt;|-- UnaryProxyReactor
+    RequestManager --&gt; ErrorReactor : not ready
+    RequestManager --&gt; UnaryProxyReactor : ready session
+                </pre>
+            </div>
+        </section>
+
+        <section id="csf-uml">
+            <h2>5. CSF adapter classes</h2>
+            <div class="diagram-wrap">
+                <pre class="mermaid">
+classDiagram
+    class CsfAdapterManager {
+        +mRegisterServices()
+        +mBindSession()
+        +mQuiesceHandlers()
+    }
+
+    class csfQuestaGlobals {
+        +RegisterCSFServices()
+        +StartServices()
+        +ShutdownServices()
+        +ShutdownHandlerBlockingFinish()
+        +InitializeCSFQuestaFileManager()
+        +GetRegistryServiceNames()
+    }
+
+    class csfQuestaServerHandler {
+        -ServerAsyncRuntime dRuntime
+        -vector dServices
+        -vector dRegistryServiceNames
+        +mRegisterServices()
+        +mStartServices()
+        +mStopServices()
+        +mServiceHandlerBlockingFinish()
+    }
+
+    class csfQuestaAbstractService {
+        &lt;&lt;interface&gt;&gt;
+        +mRegisterService()
+        +mStartService()
+        +mShutdownService()
+        +mHandlerBlockingFinish()
+        +mRegisterCallbacks()
+    }
+
+    class csfQuestaDesignService {
+        -AsyncService dAsyncService
+        -csfQuestaDesignHandler dDesignHandler
+        -thread dCqThread
+    }
+
+    class csfQuestaTraceService {
+        -AsyncService dAsyncService
+        -csfQuestaTraceHandler dWaveHandler
+        -thread dCqThread
+    }
+
+    class csfQuestaDesignHandler {
+        +GetVersion()
+        +GetDesigns()
+        +GetModules()
+        +GetInstances()
+        +GetInstanceHierarchy()
+        +GetSignals()
+        +FindInDesign()
+        +PrintValues()
+    }
+
+    class csfQuestaTraceHandler {
+        -map dTraceIdToTag
+        +GetTraces()
+        +GrabTrace()
+        +GetChanges()
+        +GetTimeBounds()
+        +GetSignalProperties()
+    }
+
+    class questaGrpcClient {
+        &lt;&lt;singleton&gt;&gt;
+        -shared_mutex dMutex
+        -bool dBound
+        +mRebind()
+        +mUnbind()
+        +mGetDesignServiceClient()
+        +mGetWaveServiceClient()
+        +mGetDIServiceClient()
+    }
+
+    class FilesManager {
+        -FileServiceStub dClient
+        +mGetFileId()
+    }
+
+    CsfAdapterManager --&gt; csfQuestaGlobals
+    csfQuestaGlobals --&gt; csfQuestaServerHandler
+    csfQuestaGlobals --&gt; FilesManager
+    csfQuestaServerHandler --&gt; csfQuestaAbstractService
+    csfQuestaAbstractService &lt;|-- csfQuestaDesignService
+    csfQuestaAbstractService &lt;|-- csfQuestaTraceService
+    csfQuestaDesignService --&gt; csfQuestaDesignHandler
+    csfQuestaTraceService --&gt; csfQuestaTraceHandler
+    csfQuestaDesignHandler --&gt; questaGrpcClient
+    csfQuestaTraceHandler --&gt; questaGrpcClient
+    CsfAdapterManager --&gt; questaGrpcClient : mRebind
+                </pre>
+            </div>
+        </section>
+
+        <section id="proto-uml">
+            <h2>6. Proto services and messages</h2>
+            <div class="diagram-wrap">
+                <pre class="mermaid">
+classDiagram
+    class QuestaDebugController {
+        &lt;&lt;service&gt;&gt;
+        +InitServer()
+        +Shutdown()
+        +HealthCheck()
+        +GetVersion()
+        +CreateSession()
+        +DestroySession()
+        +GetSession()
+        +ListSessions()
+    }
+
+    class QuestaServerRegistry {
+        &lt;&lt;service&gt;&gt;
+        +RegisterServer()
+    }
+
+    class QuestaAttachService {
+        &lt;&lt;service&gt;&gt;
+        +RequestAttach()
+    }
+
+    class CreateSessionRequest {
+        +ToolContext tool_context
+        +RunningToolContext running_tool
+        +bool force_new
+        +uint32 spawn_timeout_ms
+        +bool wait_for_active
+    }
+
+    class ToolContext {
+        +string tool_name
+        +string tool_path
+        +repeated design_files
+        +repeated wave_files
+        +repeated args
+    }
+
+    class RunningToolContext {
+        +string tool_name
+        +repeated tool_address
+        +map hints
+    }
+
+    class SessionInfo {
+        +string session_id
+        +repeated services_available
+        +SessionKind kind
+        +SessionState state
+        +string state_message
+        +SessionStats session_stats
+    }
+
+    class RegisterServerRequest {
+        +string server_version
+        +string server_address
+        +repeated ServiceDescriptor services
+    }
+
+    class RequestAttachRequest {
+        +string qdc_callback_address
+        +string session_id
+        +string attach_token
+        +map hints
+    }
+
+    QuestaDebugController ..&gt; CreateSessionRequest
+    CreateSessionRequest --&gt; ToolContext
+    CreateSessionRequest --&gt; RunningToolContext
+    QuestaDebugController ..&gt; SessionInfo
+    QuestaServerRegistry ..&gt; RegisterServerRequest
+    QuestaAttachService ..&gt; RequestAttachRequest
+                </pre>
+            </div>
+            <p>
+                Packages: <code>siemens.eda.questa.qdc.v1</code> (<code>qdcpb</code>),
+                <code>siemens.eda.questa.qdc.common.v1</code> (<code>qdcpb_common</code>),
+                <code>siemens.eda.questa.qdc.registry.v1</code> (<code>qdcpb_registry</code>).
+                Session id is <em>not</em> in Destroy/Get request bodies; it is metadata
+                <code>qdc-session-id</code>.
+                <code>QuestaAttachService</code> is hosted by the tool, not by QDC.
+            </p>
+        </section>
+
+        <section id="ownership">
+            <h2>Ownership sketch</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Object</th>
+                        <th>Owned by</th>
+                        <th>Lifetime</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><code>SessionManager</code>, <code>ResponseHandler</code>, adapters, gRPC <code>Server</code></td>
+                        <td><code>main</code> stack</td>
+                        <td>Process</td>
+                    </tr>
+                    <tr>
+                        <td><code>IServerManager</code> + <code>ToolProcess</code> + <code>Watchdog</code></td>
+                        <td><code>SessionManager::dServerManagers</code></td>
+                        <td>Per session (retained even after spawn failure until Destroy/TerminateAll)</td>
+                    </tr>
+                    <tr>
+                        <td><code>InMemorySessionStore</code></td>
+                        <td><code>SessionManager</code></td>
+                        <td>Process</td>
+                    </tr>
+                    <tr>
+                        <td>CSF CQ threads</td>
+                        <td><code>csfQuestaDesignService</code> / <code>csfQuestaTraceService</code></td>
+                        <td>From <code>mStartServices</code> to <code>mShutdown</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>questaGrpcClient</code>, <code>Logger</code>, <code>GracefulShutdownManager</code></td>
+                        <td>Process singletons</td>
+                        <td>Process</td>
+                    </tr>
+                </tbody>
+            </table>
+        </section>
+    </main>
+    <footer>QDC architecture pack · <a href="index.html">Index</a> · next: <a href="hdlserver.html">hdlserver connection</a></footer>
+</body>
+</html>

@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>QDC Sequence Diagrams</title>
+    <link rel="stylesheet" href="assets/qdc-docs.css" />
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+    <script src="assets/qdc-docs.js"></script>
+</head>
+<body>
+    <header>
+        <h1>QDC sequence diagrams</h1>
+        <p>Spawn, attach, data-plane proxy, GUI bind, and process shutdown as implemented.</p>
+    </header>
+    <nav class="top">
+        <a href="index.html">Index</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="block-diagrams.html">Block diagrams</a>
+        <a href="class-diagrams.html">Class diagrams</a>
+        <a href="hdlserver.html">hdlserver connection</a>
+        <a class="active" href="sequences.html">Sequences</a>
+        <a href="source-map.html">Source map</a>
+        <a href="review.html">Implementation review</a>
+    </nav>
+    <main>
+        <section id="spawn-seq">
+            <h2>1. CreateSession spawn (hdlserver)</h2>
+            <div class="diagram-wrap">
+                <pre class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Client
+    participant GW as QdcApiGateway
+    participant SM as SessionManager
+    participant SMgr as ServerManager
+    participant TP as ToolProcess
+    participant HDL as hdloffice
+    participant REG as QdcRegistryService
+    participant RH as ResponseHandler
+
+    Client->>GW: InitServer
+    GW-->>Client: qdc_server_id, capabilities
+    Client->>GW: CreateSession(tool_context hdlserver, design_files, wait_for_active)
+    GW->>SM: mCreateSession(merged ToolConfig)
+    SM->>SM: id = qdc-sess-N, state Creating, store put
+    SM->>SMgr: new ServerManager
+    SMgr->>SMgr: mFindFreePort
+    SMgr->>TP: mCreateInstance + mSpawn
+    TP->>HDL: fork/exec argv plusargs
+    SMgr->>SMgr: start Watchdog
+    SM->>SM: state Pending "loading DB"
+    Note over SM,RH: channel not registered yet if spawn deferred CreateChannel
+    alt wait_for_active
+        SM->>SM: CV wait until registered or death
+    end
+    HDL->>HDL: load DB, bind gRPC
+    HDL->>REG: RegisterServer(server_address, services) + qdc-session-id
+    REG->>SM: mNotifyServerRegistration
+    SM->>SMgr: mOnServerRegistered
+    SMgr->>TP: CreateChannel(host:port)
+    REG->>SM: mOnServerRegistered(services, RSS, version)
+    SM->>RH: AddChannel + SetSessionReady true
+    SM->>SM: state Active, notify CV
+    GW-->>Client: SessionInfo ACTIVE + services_available
+                </pre>
+            </div>
+        </section>
+
+        <section id="attach-seq">
+            <h2>2. CreateSession attach</h2>
+            <div class="diagram-wrap">
+                <pre class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Client
+    participant GW as QdcApiGateway
+    participant SM as SessionManager
+    participant AM as AttachServerManager
+    participant HDL as Running hdloffice
+    participant REG as QdcRegistryService
+
+    Client->>GW: CreateSession(running_tool, tool_address)
+    Note over GW: wait_for_active defaults true
+    GW->>SM: ToolConfig.dAttachMode
+    SM->>AM: mAddServer
+    AM->>HDL: QuestaAttachService.RequestAttach(callback, session_id, token)
+    HDL-->>AM: STATUS_OK + server_version
+    SM->>SM: Pending "waiting for register"
+    HDL->>REG: RegisterServer
+    REG->>SM: notify + on registered
+    SM-->>GW: Active
+    GW-->>Client: SessionInfo
+                </pre>
+            </div>
+        </section>
+
+        <section id="proxy-seq">
+            <h2>3. Data-plane unary proxy</h2>
+            <div class="diagram-wrap">
+                <pre class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Client
+    participant RM as RequestManager
+    participant RH as ResponseHandler
+    participant UP as UnaryProxyReactor
+    participant HDL as hdloffice
+
+    Client->>RM: /questa.design.v1.questaDesignService/GetTopModules
+    Note over Client,RM: metadata qdc-session-id
+    RM->>RH: GetChannel + IsSessionReady
+    alt missing session id
+        RM-->>Client: UNAUTHENTICATED
+    else no channel
+        RM-->>Client: NOT_FOUND or FAILED_PRECONDITION with state_message
+    else not ready
+        RM-->>Client: FAILED_PRECONDITION loading message
+    else ready
+        RM->>UP: new UnaryProxyReactor
+        UP->>UP: StartRead request ByteBuffer
+        UP->>HDL: GenericStub.UnaryCall same method
+        HDL-->>UP: response ByteBuffer
+        UP-->>Client: StartWrite + Finish OK
+    end
+                </pre>
+            </div>
+        </section>
+
+        <section id="gui-seq">
+            <h2>4. GUI CreateSession rebind</h2>
+            <div class="diagram-wrap">
+                <pre class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Agent
+    participant GW as QdcApiGateway
+    participant SM as SessionManager
+    participant CSF as CsfAdapterManager
+    participant QC as questaGrpcClient
+    participant SR as Service registry
+    participant GUI as Legacy GUI
+
+    Note over CSF: --gui, not legacy CLI session
+    Agent->>GW: CreateSession(hdlserver)
+    GW->>GW: force wait_for_registration
+    GW->>SM: mCreateSession until Active
+    GW->>CSF: mBindGuiSession
+    CSF->>SM: mGetSessionChannel
+    CSF->>QC: mRebind(channel)
+    CSF->>SR: GetServiceChannel FileService
+    CSF->>CSF: Initialize FilesManager
+    CSF->>SR: Register DesignService + TraceService
+    GW-->>Agent: OK (or CSF bind error, session kept)
+    GUI->>SR: lookup Design/Trace
+    GUI->>CSF: CSF RPCs on QDC port
+    CSF->>QC: hdloffice stubs
+                </pre>
+            </div>
+        </section>
+
+        <section id="fail-seq">
+            <h2>5. Child dies during load</h2>
+            <div class="diagram-wrap">
+                <pre class="mermaid">
+sequenceDiagram
+    autonumber
+    participant SM as SessionManager
+    participant WD as Watchdog
+    participant SMgr as ServerManager
+    participant TP as ToolProcess
+    participant Log as Tool log file
+
+    WD->>SMgr: mIsAlive 1s
+    SMgr->>TP: mIsAlive waitpid
+    TP-->>SMgr: false, capture exit status
+    SMgr->>TP: mGetStartupDiagnostics
+    TP->>Log: scan last FATAL/ERROR
+    SMgr->>SM: death notifier notify_all
+    SM->>SM: Failed + state_message
+    SM->>SM: SetSessionReady false
+                </pre>
+            </div>
+        </section>
+
+        <section id="shutdown-seq">
+            <h2>6. Ctrl-C / Shutdown RPC</h2>
+            <div class="diagram-wrap">
+                <pre class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Sig as SIGINT or Shutdown RPC
+    participant GSM as GracefulShutdownManager
+    participant Main as main callback
+    participant CSF as CsfAdapterManager
+    participant Srv as grpc Server
+    participant SM as SessionManager
+
+    Sig->>GSM: mRequestShutdown
+    GSM->>Main: OnShutdown callback
+    Main->>Main: deregister qdc from registry
+    Main->>CSF: mQuiesceHandlers blocking_finish
+    Main->>Srv: Shutdown 2s deadline
+    Srv-->>Main: Wait unblocked
+    Main->>SM: mTerminateAllSessions
+    Main->>CSF: mShutdown join CQ threads
+    Main->>Main: promise set_value
+    Note over Main: main waits on future before stack unwind
+                </pre>
+            </div>
+        </section>
+    </main>
+    <footer>QDC architecture pack · <a href="index.html">Index</a> · next: <a href="source-map.html">Source map</a></footer>
+</body>
+</html>

@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>QDC Architecture Pack — Index</title>
+    <link rel="stylesheet" href="assets/qdc-docs.css" />
+</head>
+<body>
+    <header>
+        <h1>QDC Architecture Pack</h1>
+        <p>
+            Detailed architecture of the <strong>Questa Debug Controller</strong>
+            (<code>src/qdc</code>): process layout, gRPC planes, session lifecycle,
+            and the connection to <strong>hdlserver / hdloffice</strong>.
+            Sourced from the implementation under
+            <code>/home/asingh/visualizer_2026x_01_06_2026/src/qdc</code>.
+        </p>
+        <div class="badge-row">
+            <span class="badge">QuestaDebugController v1.0</span>
+            <span class="badge green">hdlserver → hdloffice</span>
+            <span class="badge purple">CSF Design v4 / Trace v4</span>
+            <span class="badge orange">gRPC callback API</span>
+            <span class="badge cyan">Reviewed 2026-08-29</span>
+        </div>
+    </header>
+    <nav class="top">
+        <a class="active" href="index.html">Index</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="block-diagrams.html">Block diagrams</a>
+        <a href="class-diagrams.html">Class diagrams</a>
+        <a href="hdlserver.html">hdlserver connection</a>
+        <a href="sequences.html">Sequences</a>
+        <a href="source-map.html">Source map</a>
+        <a href="review.html">Implementation review</a>
+    </nav>
+    <main>
+        <section>
+            <h2>What QDC is</h2>
+            <p>
+                QDC is a long-lived gRPC orchestration process. Clients do not talk to
+                hdloffice directly for session control. They call
+                <code>siemens.eda.questa.qdc.v1.QuestaDebugController</code> to
+                <em>spawn</em> or <em>attach</em> a backend tool, then send design / wave / DI
+                RPCs to the same QDC listen port with metadata
+                <code>qdc-session-id</code>. QDC proxies those RPCs as raw
+                <code>ByteBuffer</code>s to the bound hdloffice instance.
+            </p>
+            <p>
+                A second inbound path exists for the legacy Visualizer GUI: when
+                <code>--gui</code> (or the CLI-legacy mode) is enabled, QDC also serves
+                CSF <code>DesignService</code> v4 and <code>TraceService</code> v4, translating
+                those calls onto hdloffice’s <code>questaDesignService</code>,
+                <code>questaWaveService</code>, and <code>questaDIService</code>.
+            </p>
+        </section>
+
+        <section>
+            <h2>Documents in this pack</h2>
+            <div class="grid">
+                <a class="card" href="architecture.html">
+                    <h3>1. Architecture</h3>
+                    <p>Layered view of the QDC process, gRPC service multiplex, session state machine, tool registry, and shutdown order.</p>
+                </a>
+                <a class="card" href="block-diagrams.html">
+                    <h3>2. Block diagrams</h3>
+                    <p>System context, internal blocks, gRPC planes on one port, CSF translation, and registry discovery.</p>
+                </a>
+                <a class="card" href="class-diagrams.html">
+                    <h3>3. Class diagrams</h3>
+                    <p>UML for control-plane, session/tool, proxy, CSF adapter, and proto service types.</p>
+                </a>
+                <a class="card" href="hdlserver.html">
+                    <h3>4. hdlserver connection</h3>
+                    <p>Spawn CLI plusargs, deferred channel, RegisterServer handshake, attach path, and health rules during DB load.</p>
+                </a>
+                <a class="card" href="sequences.html">
+                    <h3>5. Sequence diagrams</h3>
+                    <p>CreateSession spawn, attach, data-plane proxy, GUI rebind, and Ctrl-C shutdown.</p>
+                </a>
+                <a class="card" href="source-map.html">
+                    <h3>6. Source map</h3>
+                    <p>File inventory, RPC tables, ToolProperties, and proto packages mapped to C++ types.</p>
+                </a>
+                <a class="card" href="review.html">
+                    <h3>7. Implementation review</h3>
+                    <p>What the code actually does versus comments/headers, gaps, and invariants worth keeping.</p>
+                </a>
+            </div>
+        </section>
+
+        <section>
+            <h2>Quick facts from the code</h2>
+            <dl class="kvs">
+                <dt>Binary</dt>
+                <dd><code>qdc_server</code> from <code>src/qdc/src/main.cxx</code> (CMake target <code>qdc_server</code>)</dd>
+                <dt>Listen</dt>
+                <dd><code>--listen=host:port</code>, or <code>0.0.0.0:0</code> when only <code>--registry_addr</code> is given</dd>
+                <dt>Session IDs</dt>
+                <dd><code>qdc-sess-N</code>, required as gRPC metadata <code>qdc-session-id</code></dd>
+                <dt>hdlserver binary</dt>
+                <dd>Tool key <code>hdlserver</code> (and alias <code>hdloffice</code>) execs <code>hdloffice</code></dd>
+                <dt>Port mode</dt>
+                <dd>Explicit: QDC allocates a free TCP port and passes <code>+grpc_port=</code></dd>
+                <dt>Ready signal</dt>
+                <dd>Backend calls <code>QuestaServerRegistry.RegisterServer</code>; session becomes Active</dd>
+                <dt>Default spawn budget</dt>
+                <dd>600&nbsp;000&nbsp;ms + 30&nbsp;000&nbsp;ms grace; health probe every 30&nbsp;s while Pending</dd>
+                <dt>API version</dt>
+                <dd>Major 1 / Minor 0 (<code>qdc_version.h</code>)</dd>
+            </dl>
+        </section>
+    </main>
+    <footer>
+        QDC architecture pack · generated from <code>src/qdc</code> · 2026-08-29
+    </footer>
+</body>
+</html>

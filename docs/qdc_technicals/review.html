@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>QDC Implementation Review</title>
+    <link rel="stylesheet" href="assets/qdc-docs.css" />
+</head>
+<body>
+    <header>
+        <h1>Implementation review</h1>
+        <p>
+            Findings from reading the current <code>src/qdc</code> tree. These are
+            architecture notes, not a change list.
+        </p>
+        <div class="badge-row">
+            <span class="badge green">Solid session FSM</span>
+            <span class="badge orange">Unary proxy only</span>
+            <span class="badge purple">CSF bind-many</span>
+        </div>
+    </header>
+    <nav class="top">
+        <a href="index.html">Index</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="block-diagrams.html">Block diagrams</a>
+        <a href="class-diagrams.html">Class diagrams</a>
+        <a href="hdlserver.html">hdlserver connection</a>
+        <a href="sequences.html">Sequences</a>
+        <a href="source-map.html">Source map</a>
+        <a class="active" href="review.html">Implementation review</a>
+    </nav>
+    <main>
+        <section>
+            <h2>What is complete and coherent</h2>
+            <div class="note ok">
+                The control plane, spawn/attach split, deferred channel, RegisterServer
+                handshake, loading-phase liveness rules, CSF rebind, and Ctrl-C shutdown
+                handshake form one consistent design. Comments in SessionManager about
+                <em>not</em> using channel readiness during hdlserver DB load match the
+                ToolProcess spawn path.
+            </div>
+            <ul>
+                <li><code>IServerManager</code> cleanly separates spawn vs attach; SessionManager does not special-case PID vs channel except through that interface.</li>
+                <li>Tool behavior is table-driven (<code>ToolProperties</code>). Adding a tool does not require a new process class.</li>
+                <li>Generic proxy avoids pulling hdloffice protos into the agent data path (zero-copy ByteBuffers).</li>
+                <li>CSF stubs are snapshot <code>shared_ptr</code>s under a shared mutex — GUI rebind does not UAF in-flight RPCs.</li>
+                <li>Shutdown quiesces CSF handlers <em>before</em> <code>Server::Shutdown</code> and session teardown, which is the correct order for GetInstancePropertiesStream-style work.</li>
+                <li>Death publish is once-only and the notifier is required not to take <code>SessionManager::dMutex</code> (documented, matches Watchdog join under that mutex).</li>
+                <li>Attach token exists so a racey RegisterServer cannot trivially hijack a session (token is generated; binding it on the RegisterServer path is the tool’s contract).</li>
+            </ul>
+        </section>
+
+        <section>
+            <h2>Gaps vs stated intent</h2>
+            <table>
+                <thead>
+                    <tr><th>Claim in code</th><th>Actual</th></tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><code>RequestManager.h</code>: supports unary, server-stream, client-stream, bidi by proxying at bidi level</td>
+                        <td>Only <code>UnaryProxyReactor</code> is constructed. Streaming agent RPCs will not work.</td>
+                    </tr>
+                    <tr>
+                        <td><code>ServerManager::mOnServerRegistered</code> comment: hdloffice channel create is a no-op</td>
+                        <td>Stale. <code>ToolProcess::mOnServerRegistered</code> always <code>CreateChannel</code>.</td>
+                    </tr>
+                    <tr>
+                        <td><code>InitServer</code> capabilities <code>max_sessions = 64</code></td>
+                        <td>Advertised only. CreateSession does not enforce a cap.</td>
+                    </tr>
+                    <tr>
+                        <td><code>ToolProcess::mExecute</code> / ServerManager command queue</td>
+                        <td>Execute returns a dummy success string. Agent traffic is the generic proxy, not ToolCommand.</td>
+                    </tr>
+                    <tr>
+                        <td><code>CircuitBreakerState</code> in <code>types.h</code></td>
+                        <td>Unused.</td>
+                    </tr>
+                    <tr>
+                        <td>Horizontal-scaling fields on ToolConfig / pluggable SessionStore</td>
+                        <td>Interfaces exist; only in-memory store is implemented.</td>
+                    </tr>
+                    <tr>
+                        <td>YAML overlay on ToolProperties</td>
+                        <td>Commented as future; merge is compile-time defaults only.</td>
+                    </tr>
+                    <tr>
+                        <td>Attach <code>RunningToolContext.hints</code> and extra <code>tool_address</code> entries</td>
+                        <td>Hints are not copied into RequestAttach from the gateway; only the first address is used.</td>
+                    </tr>
+                    <tr>
+                        <td>CSF Design fanin/fanout/completion</td>
+                        <td>RPCs registered; comments mark them unimplemented.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </section>
+
+        <section>
+            <h2>Invariants the hdlserver path depends on</h2>
+            <ol>
+                <li>QDC listen is up before spawn so <code>+qdc_callback_addr</code> is reachable.</li>
+                <li>Session id in plusarg equals metadata on RegisterServer.</li>
+                <li>No mutex held across DB load waiting for gRPC READY (channel is lazy).</li>
+                <li>Pending health = process alive, not channel READY.</li>
+                <li>Data-plane RPCs rejected until <code>dSessionReady</code> after RegisterServer.</li>
+                <li>GUI CSF services are not in the registry until bind succeeds.</li>
+                <li>Spawned Destroy kills the child; attach Destroy does not.</li>
+            </ol>
+        </section>
+
+        <section>
+            <h2>Risk notes</h2>
+            <div class="note">
+                Credentials are insecure everywhere (<code>InsecureServerCredentials</code> /
+                <code>InsecureChannelCredentials</code>). That matches a trusted EDA
+                workstation/cluster assumption, not a public internet service.
+            </div>
+            <ul>
+                <li>Generic proxy currently unary-only: if hdloffice exposes streaming design/wave RPCs to agents, they need a bidi GenericStub reactor.</li>
+                <li>Watchdog queue-head timeout / interrupt path is wired for ToolCommand, which the live proxy does not use — hangs on proxied RPCs are not interrupt-escalated.</li>
+                <li>Failed sessions retain ServerManager entries until explicit destroy (intentional for diagnostics; can accumulate if clients never DestroySession).</li>
+                <li>Attach liveness is weak (channel SHUTDOWN only); a crashed remote hdloffice may sit Pending until spawn budget expires.</li>
+                <li>CreateSession with wait_for_active blocks a gRPC callback thread for up to 10+ minutes; concurrency depends on gRPC’s callback pool size.</li>
+            </ul>
+        </section>
+
+        <section>
+            <h2>Suggested reading order</h2>
+            <ol>
+                <li><code>main.cxx</code> — composition and shutdown</li>
+                <li><code>qdc_api_gateway.cxx</code> — CreateSession spawn vs attach vs GUI bind</li>
+                <li><code>session_manager.cxx</code> — FSM and loading health</li>
+                <li><code>tools/tool_process.cxx</code> — argv and deferred channel</li>
+                <li><code>qdc_registry_service.cxx</code> — RegisterServer</li>
+                <li><code>request_manager.cxx</code> — proxy</li>
+                <li><code>csf_adapter_manager.cxx</code> + <code>questaGrpcClient.h</code> — GUI</li>
+            </ol>
+        </section>
+    </main>
+    <footer>QDC architecture pack · <a href="index.html">Index</a></footer>
+</body>
+</html>

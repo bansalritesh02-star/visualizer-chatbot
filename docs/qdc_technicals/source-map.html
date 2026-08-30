@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>QDC Source Map</title>
+    <link rel="stylesheet" href="assets/qdc-docs.css" />
+</head>
+<body>
+    <header>
+        <h1>QDC source map</h1>
+        <p>
+            File inventory under <code>src/qdc</code>, proto packages, control-plane RPCs,
+            CSF RPCs, and CMake targets.
+        </p>
+    </header>
+    <nav class="top">
+        <a href="index.html">Index</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="block-diagrams.html">Block diagrams</a>
+        <a href="class-diagrams.html">Class diagrams</a>
+        <a href="hdlserver.html">hdlserver connection</a>
+        <a href="sequences.html">Sequences</a>
+        <a class="active" href="source-map.html">Source map</a>
+        <a href="review.html">Implementation review</a>
+    </nav>
+    <main>
+        <section>
+            <h2>CMake targets</h2>
+            <table>
+                <thead>
+                    <tr><th>Target</th><th>Kind</th><th>Defined in</th></tr>
+                </thead>
+                <tbody>
+                    <tr><td><code>qdc_server</code></td><td>executable (<code>main.cxx</code>)</td><td><code>src/CMakeLists.txt</code></td></tr>
+                    <tr><td><code>qdc_lib</code></td><td>static lib of all non-main sources</td><td>same</td></tr>
+                    <tr><td><code>qdc_logger</code></td><td>static logger</td><td><code>src/logger/</code></td></tr>
+                    <tr><td><code>csf_adapter</code></td><td>static CSF translation</td><td><code>src/csf_adapter/</code></td></tr>
+                    <tr><td><code>qdc_proto</code></td><td>controller protos</td><td><code>proto/</code></td></tr>
+                    <tr><td><code>qdc_proto_registry</code></td><td>RegisterServer + attach</td><td><code>proto/registry/</code></td></tr>
+                    <tr><td><code>qdc_proto_common</code></td><td>StatusCode / ErrorDetail</td><td><code>proto/common/</code></td></tr>
+                    <tr><td><code>qdc_csf_proto</code></td><td>CSF proto glue</td><td><code>csf_proto/</code></td></tr>
+                </tbody>
+            </table>
+        </section>
+
+        <section>
+            <h2>Core C++ files</h2>
+            <table>
+                <thead>
+                    <tr><th>File</th><th>Responsibility</th></tr>
+                </thead>
+                <tbody>
+                    <tr><td><code>src/main.cxx</code></td><td>CLI, server builder, registry, CLI session, shutdown handshake</td></tr>
+                    <tr><td><code>src/qdc_api_gateway.cxx</code></td><td>QuestaDebugController CallbackService</td></tr>
+                    <tr><td><code>src/qdc_registry_service.cxx</code></td><td>RegisterServer</td></tr>
+                    <tr><td><code>src/request_manager.cxx</code></td><td>Generic unary proxy</td></tr>
+                    <tr><td><code>src/response_handler.h</code></td><td>session → channel / ready / state message</td></tr>
+                    <tr><td><code>src/session_manager.cxx</code></td><td>Session FSM, spawn vs attach, loading health</td></tr>
+                    <tr><td><code>src/session_store.cxx</code></td><td>In-memory SessionEntry map</td></tr>
+                    <tr><td><code>src/server_manager.cxx</code></td><td>Spawn, queue, watchdog, interrupt, death publish</td></tr>
+                    <tr><td><code>src/attach_server_manager.cxx</code></td><td>RequestAttach + detach-only terminate</td></tr>
+                    <tr><td><code>src/csf_adapter_manager.cxx</code></td><td>GUI enablement, bind, registry, file manager</td></tr>
+                    <tr><td><code>src/tools/tool_process.cxx</code></td><td>argv, fork, deferred channel, log diagnostics</td></tr>
+                    <tr><td><code>src/tools/tool_defaults.h</code></td><td>Per-tool properties including hdlserver</td></tr>
+                    <tr><td><code>src/watchdog.cxx</code></td><td>1s liveness + queue-head timeout</td></tr>
+                    <tr><td><code>src/registry/service_registry_client.cxx</code></td><td>Visualizer RegistryService client</td></tr>
+                    <tr><td><code>src/shutdown/graceful_shutdown_manager.cxx</code></td><td>SIGINT/SIGTERM, LIFO callbacks</td></tr>
+                    <tr><td><code>src/platform/process_utils_posix.cxx</code></td><td>spawn, waitpid, signals, free port, /proc stats</td></tr>
+                    <tr><td><code>src/grpc_metadata.h</code></td><td><code>qdc-session-id</code> helpers</td></tr>
+                    <tr><td><code>src/common/types.h</code></td><td>SessionEntry, ToolConfig, SessionState</td></tr>
+                    <tr><td><code>src/logger/logger.cxx</code></td><td>JSON structured logs</td></tr>
+                </tbody>
+            </table>
+        </section>
+
+        <section>
+            <h2>CSF adapter files</h2>
+            <table>
+                <thead>
+                    <tr><th>File</th><th>Responsibility</th></tr>
+                </thead>
+                <tbody>
+                    <tr><td><code>csfQuestaGlobals.cxx</code></td><td>Register/start/stop CSF services, FilesManager</td></tr>
+                    <tr><td><code>csfQuestaServerHandler.cxx</code></td><td>Owns Design + Trace service instances</td></tr>
+                    <tr><td><code>csfQuestaDesignService.cxx</code></td><td>async_grpc CQ + RPC callback table</td></tr>
+                    <tr><td><code>csfQuestaTraceService.cxx</code></td><td>same for Trace</td></tr>
+                    <tr><td><code>csfQuestaDesignHandler.cxx</code></td><td>CSF v4 → questa.design.v1</td></tr>
+                    <tr><td><code>csfQuestaTraceHandler.cxx</code></td><td>CSF v4 → questa.wave.v1 / DI</td></tr>
+                    <tr><td><code>questaGrpcClient.cxx</code></td><td>Rebindable outbound stubs + lame-duck</td></tr>
+                    <tr><td><code>csfQuestaCommonUtil.cxx</code></td><td>Any packing, source location, signal properties</td></tr>
+                    <tr><td><code>namespaces.h</code></td><td>pb_design / pb_trace vs pb_questa_*</td></tr>
+                    <tr><td><code>version_config.h</code></td><td>Design/Trace v4, FileService v3 name</td></tr>
+                </tbody>
+            </table>
+        </section>
+
+        <section>
+            <h2>Proto files</h2>
+            <table>
+                <thead>
+                    <tr><th>File</th><th>Package</th><th>Contents</th></tr>
+                </thead>
+                <tbody>
+                    <tr><td><code>proto/qdc_service.proto</code></td><td><code>siemens.eda.questa.qdc.v1</code></td><td>QuestaDebugController</td></tr>
+                    <tr><td><code>proto/qdc_commands.proto</code></td><td>same</td><td>Request/response messages</td></tr>
+                    <tr><td><code>proto/qdc_messages.proto</code></td><td>same</td><td>SessionInfo, ToolContext, RunningToolContext</td></tr>
+                    <tr><td><code>proto/common/qdc_error.proto</code></td><td><code>…qdc.common.v1</code></td><td>StatusCode, ErrorCategory, ErrorDetail</td></tr>
+                    <tr><td><code>proto/registry/qdc_registration.proto</code></td><td><code>…qdc.registry.v1</code></td><td>QuestaServerRegistry.RegisterServer</td></tr>
+                    <tr><td><code>proto/registry/qdc_attach.proto</code></td><td>same</td><td>QuestaAttachService.RequestAttach (hosted by the tool)</td></tr>
+                </tbody>
+            </table>
+        </section>
+
+        <section>
+            <h2>QuestaDebugController RPCs</h2>
+            <table>
+                <thead>
+                    <tr><th>RPC</th><th>Must InitServer</th><th>Session metadata</th><th>Implementation notes</th></tr>
+                </thead>
+                <tbody>
+                    <tr><td>InitServer</td><td>no</td><td>no</td><td>log path/level; issues <code>qdc-srv-N</code>; max_sessions advertised 64 (not enforced)</td></tr>
+                    <tr><td>GetVersion</td><td>no</td><td>no</td><td>1.0 + <code>__DATE__</code></td></tr>
+                    <tr><td>HealthCheck</td><td>no</td><td>no</td><td>server_id + session count</td></tr>
+                    <tr><td>CreateSession</td><td>yes</td><td>no</td><td>oneof spawn vs attach; optional CSF bind</td></tr>
+                    <tr><td>DestroySession</td><td>—</td><td>required</td><td>terminate spawn / detach attach</td></tr>
+                    <tr><td>GetSession</td><td>—</td><td>required</td><td>runs loading health check first</td></tr>
+                    <tr><td>ListSessions</td><td>—</td><td>no</td><td>same health check</td></tr>
+                    <tr><td>Shutdown</td><td>—</td><td>no</td><td>terminate sessions, then request process shutdown after 100ms</td></tr>
+                </tbody>
+            </table>
+        </section>
+
+        <section>
+            <h2>CSF DesignService RPCs registered</h2>
+            <p>From <code>csfQuestaDesignService::mRegisterCallbacks</code>. Fanin/fanout/completion are registered but marked unimplemented in comments.</p>
+            <table>
+                <thead>
+                    <tr><th>RPC</th><th>Pattern</th></tr>
+                </thead>
+                <tbody>
+                    <tr><td>GetVersion, GetDesignProperties, GetDesigns</td><td>unary</td></tr>
+                    <tr><td>GetLibraries, GetLibraryProperties</td><td>unary</td></tr>
+                    <tr><td>GetModules, GetModuleProperties</td><td>unary</td></tr>
+                    <tr><td>GetInstances, GetInstanceProperties, GetInstancePath</td><td>unary</td></tr>
+                    <tr><td>GetInstancePropertiesStream, GetInstanceHierarchy</td><td>server-stream</td></tr>
+                    <tr><td>GetSignals, GetSignalProperties, PrintValues</td><td>unary</td></tr>
+                    <tr><td>FindInDesign</td><td>server-stream</td></tr>
+                    <tr><td>GetFanin, GetFaninCacheStats, GetFanout, GetFanoutCacheStats, GetCompletion</td><td>unary (unimplemented)</td></tr>
+                </tbody>
+            </table>
+        </section>
+
+        <section>
+            <h2>CSF TraceService RPCs registered</h2>
+            <p>All unary, in <code>csfQuestaTraceService::mRegisterCallbacks</code>:</p>
+            <p>
+                GetVersion, GetTraces, GetTraceProperties, GrabTrace, DropTrace,
+                GetChanges, GetTimeBounds, GetTimepointProperties, GetSignalProperties,
+                GetLineActivity, GetLineAccessLocations, GetSignalAccessLocations,
+                CreateAddedSignal, GetAddedSignalProperties, SetAddedSignalProperties,
+                GetTimeLabels.
+            </p>
+        </section>
+
+        <section>
+            <h2>Namespace aliases</h2>
+            <pre><code>qdcpb          = siemens::eda::questa::qdc::v1
+qdcpb_common   = siemens::eda::questa::qdc::common::v1
+qdcpb_registry = siemens::eda::questa::qdc::registry::v1
+
+pb_design  = siemens::eda::design::v4      // CSF inbound
+pb_trace   = siemens::eda::trace::v4
+pb_file    = siemens::eda::file::v3
+
+pb_questa_design = questa::design::v1       // hdloffice outbound
+pb_questa_wave   = questa::wave::v1
+pb_questa_di     = questa::di::v1</code></pre>
+        </section>
+
+        <section>
+            <h2>CLI flags</h2>
+            <table>
+                <thead>
+                    <tr><th>Flag</th><th>Effect</th></tr>
+                </thead>
+                <tbody>
+                    <tr><td><code>--listen=host:port</code></td><td>gRPC bind (required unless registry given)</td></tr>
+                    <tr><td><code>--registry_addr=</code></td><td>Visualizer registry; implies bind 0.0.0.0:0 if no listen</td></tr>
+                    <tr><td><code>--service_instance_tag=</code></td><td>Registry instance tag</td></tr>
+                    <tr><td><code>--designfile=</code></td><td>Repeatable; default ToolConfig + CLI session if tool-path set</td></tr>
+                    <tr><td><code>--wavefile=</code></td><td>Repeatable</td></tr>
+                    <tr><td><code>--extra_args=</code></td><td>Pass-through to tool argv</td></tr>
+                    <tr><td><code>--tool-path=</code></td><td>Default binary for hdlserver</td></tr>
+                    <tr><td><code>--log-dir=</code> / <code>--log-level=</code></td><td>Logger</td></tr>
+                    <tr><td><code>--gui</code></td><td>CSF adapter; requires registry</td></tr>
+                </tbody>
+            </table>
+        </section>
+    </main>
+    <footer>QDC architecture pack · <a href="index.html">Index</a> · next: <a href="review.html">Implementation review</a></footer>
+</body>
+</html>

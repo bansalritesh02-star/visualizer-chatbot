@@ -1,4 +1,5 @@
 import os
+import re
 import asyncio
 import json
 import argparse
@@ -29,7 +30,8 @@ MCP_SERVERS = load_mcp_servers()
 MCP_URL = MCP_SERVERS["questa-visualizer-service"]["url"]
 
 _SIEMENS_CA = "/etc/pki/tls/certs/ca-bundle.crt"
-_SKILLS_DIR = (Path.cwd().parent / "skills").resolve()
+_SKILLS_DIR = (Path(__file__).resolve().parent.parent / "skills").resolve()
+_FRONTMATTER_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*\n?", re.DOTALL)
 
 
 def _fuse_token_endpoint() -> str:
@@ -90,42 +92,174 @@ async def create_personal_access_token(lifetime_days: int) -> dict:
     return token_response
 
 
-def _load_skills(skills_dir: Path) -> str:
+def _parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
+    """Return (frontmatter_fields, body) from a SKILL.md-style document."""
+    match = _FRONTMATTER_RE.match(text)
+    if not match:
+        return {}, text
+
+    fields: dict[str, str] = {}
+    current_key: str | None = None
+    current_parts: list[str] = []
+
+    def _flush() -> None:
+        nonlocal current_key, current_parts
+        if current_key is not None:
+            fields[current_key] = " ".join(part.strip() for part in current_parts).strip()
+        current_key = None
+        current_parts = []
+
+    for raw_line in match.group(1).splitlines():
+        line = raw_line.rstrip()
+        if not line.strip():
+            if current_key is not None:
+                current_parts.append("")
+            continue
+        if current_key is not None and (line.startswith("  ") or line.startswith("\t")):
+            current_parts.append(line.strip().lstrip(">-").strip())
+            continue
+        if ":" in line:
+            _flush()
+            key, value = line.split(":", 1)
+            current_key = key.strip()
+            value = value.strip()
+            if value in (">", ">-", "|", "|-"):
+                current_parts = []
+            else:
+                current_parts = [value] if value else []
+            continue
+        if current_key is not None:
+            current_parts.append(line.strip())
+    _flush()
+    return fields, text[match.end():]
+
+
+def _load_skill_catalog(skills_dir: Path) -> list[dict[str, str]]:
+    """Load only name/description metadata for progressive skill disclosure."""
+    catalog: list[dict[str, str]] = []
     if not skills_dir.is_dir():
-        return ""
-    sections = []
+        return catalog
+
     for skill_dir in sorted(skills_dir.iterdir()):
         if not skill_dir.is_dir():
             continue
-        parts = []
         skill_md = skill_dir / "SKILL.md"
-        if skill_md.exists():
-            parts.append(skill_md.read_text(encoding="utf-8"))
+        if not skill_md.exists():
+            continue
+        text = skill_md.read_text(encoding="utf-8")
+        fields, _ = _parse_frontmatter(text)
+        name = fields.get("name") or skill_dir.name
+        description = fields.get("description") or f"Visualizer skill: {skill_dir.name}"
+        catalog.append({
+            "name": name,
+            "description": description,
+            "dir_name": skill_dir.name,
+        })
+    return catalog
+
+
+def _build_skills_catalog_section(catalog: list[dict[str, str]]) -> str:
+    if not catalog:
+        return ""
+    lines = [
+        "",
+        "## Available Skills (progressive disclosure)",
+        "",
+        "Only skill names and short descriptions are listed below to save context.",
+        "When you need Tcl command details or workflow steps for a skill, call the "
+        "`read_skill` tool with that skill's name before answering or running tools.",
+        "Set `include_references=true` when you also need the longer reference docs "
+        "bundled beside SKILL.md.",
+        "",
+    ]
+    for entry in catalog:
+        lines.append(f"- **{entry['name']}**: {entry['description']}")
+    return "\n".join(lines)
+
+
+_skill_catalog = _load_skill_catalog(_SKILLS_DIR)
+_skill_index = {
+    entry["name"]: entry["dir_name"]
+    for entry in _skill_catalog
+}
+# Also allow lookup by directory name for convenience.
+_skill_index.update({entry["dir_name"]: entry["dir_name"] for entry in _skill_catalog})
+
+READ_SKILL_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "read_skill",
+        "description": (
+            "Load the full instructions for a Visualizer skill by name. "
+            "Call this when the skill catalog description is not enough and you need "
+            "detailed Tcl commands or workflows. Use include_references=true to also "
+            "load companion reference markdown files in the skill directory."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "skill_name": {
+                    "type": "string",
+                    "description": "Skill name from the catalog (or its directory name).",
+                },
+                "include_references": {
+                    "type": "boolean",
+                    "description": (
+                        "If true, also load non-SKILL.md reference files in the skill "
+                        "directory. Defaults to false."
+                    ),
+                },
+            },
+            "required": ["skill_name"],
+        },
+    },
+}
+
+
+def _local_tools() -> list[dict]:
+    """Tools that remain available when MCP is down."""
+    return [READ_SKILL_TOOL]
+
+
+def _read_skill(skill_name: str, include_references: bool = False) -> str:
+    """Return skill content on demand (progressive disclosure)."""
+    dir_name = _skill_index.get(skill_name)
+    if dir_name is None:
+        available = ", ".join(sorted({e["name"] for e in _skill_catalog})) or "(none)"
+        return f"Unknown skill '{skill_name}'. Available skills: {available}"
+
+    skill_dir = _SKILLS_DIR / dir_name
+    skill_md = skill_dir / "SKILL.md"
+    if not skill_md.exists():
+        return f"Skill '{skill_name}' is missing SKILL.md at {skill_md}"
+
+    parts = [f"# Skill: {skill_name}\n", skill_md.read_text(encoding="utf-8")]
+    if include_references:
         for md_file in sorted(skill_dir.glob("*.md")):
             if md_file.name == "SKILL.md":
                 continue
+            parts.append(f"\n\n---\n\n# Reference: {md_file.name}\n\n")
             parts.append(md_file.read_text(encoding="utf-8"))
-        if parts:
-            sections.append(f"### Skill: {skill_dir.name}\n\n" + "\n\n".join(parts))
-    return "\n\n---\n\n".join(sections)
+    return "".join(parts)
 
 
-_skills_content = _load_skills(_SKILLS_DIR)
-_SKILLS_SECTION = (
-    "\n\n## Skills & Reference Documentation\n\n"
-    "The following skills provide detailed reference for Visualizer Tcl commands and workflows. "
-    "Use them to answer questions accurately and to choose the right Tcl commands when executing tools.\n\n"
-    + _skills_content
-) if _skills_content else ""
+_SKILLS_SECTION = _build_skills_catalog_section(_skill_catalog)
 
 SYSTEM_PROMPT = SystemMessage(content=(
     "You are FuSe AI, a Siemens EDA assistant integrated into the Visualizer waveform viewer. "
     "You have access to tools that let you interact with the Questa/ModelSim Visualizer waveform viewer. "
     "Use those tools to help users inspect signals, waveforms, design hierarchy, and run Tcl commands in the Visualizer. "
     "Help users with HDL debugging, signal analysis, and waveform inspection. "
+    "Prefer calling `read_skill` for detailed Tcl/reference content instead of guessing command syntax. "
     "Format responses in Markdown where appropriate."
     + _SKILLS_SECTION
 ))
+
+print(
+    f"[fuse] Progressive skills: {len(_skill_catalog)} catalog entries "
+    f"from {_SKILLS_DIR}",
+    flush=True,
+)
 
 # Maximum number of concurrent session histories to keep in memory.
 # When the cap is exceeded the oldest session is evicted (LRU policy).
@@ -220,8 +354,8 @@ async def _connect_mcp() -> tuple[list, ClientSession | None]:
 
     The tool list is fetched here and stored in _mcp_tools so that
     _get_mcp_session() can return it in O(1) on every subsequent request
-    with zero additional network calls.  Returns ([], None) if the MCP
-    server is unavailable so callers can proceed without tools.
+    with zero additional network calls.  Returns local tools only if the MCP
+    server is unavailable so callers can still use `read_skill`.
     """
     global _mcp_session, _mcp_ctx_stack, _mcp_tools
     try:
@@ -232,8 +366,8 @@ async def _connect_mcp() -> tuple[list, ClientSession | None]:
         await session.initialize()
         tools_result = await session.list_tools()
 
-        # Build and cache the tool list once; reused until the next reconnect.
-        _mcp_tools = [
+        # Local progressive-disclosure tool is always first; reused until reconnect.
+        _mcp_tools = [_local_tools()[0]] + [
             {
                 "type": "function",
                 "function": {
@@ -250,12 +384,12 @@ async def _connect_mcp() -> tuple[list, ClientSession | None]:
         _mcp_ctx_stack = (ctx, session_ctx)
         return _mcp_tools, session
     except Exception as e:
-        print(f"[FuSe] MCP unavailable, proceeding without tools: {e}")
-        return [], None
+        print(f"[fuse] MCP unavailable, using local tools only: {e}", flush=True)
+        return _local_tools(), None
 
 
 async def _get_mcp_session() -> tuple[list, ClientSession | None]:
-    """Return the cached tool list and MCP session — no network call on hot path.
+    """Return tools and MCP session — local `read_skill` is always included.
 
     _mcp_tools was populated once by _connect_mcp() and is reused for every
     request.  When _run_tool() detects a broken session it clears _mcp_session;
@@ -270,9 +404,27 @@ async def _get_mcp_session() -> tuple[list, ClientSession | None]:
         return await _connect_mcp()
 
 
-async def _run_tool(session: ClientSession, tool_name: str, tool_input: dict) -> str:
-    """Call a tool, transparently reconnecting and retrying once on session failure."""
+def _parse_tool_args(args) -> dict:
+    if isinstance(args, str):
+        try:
+            parsed = json.loads(args)
+        except json.JSONDecodeError:
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+    return args if isinstance(args, dict) else {}
+
+
+async def _run_tool(session: ClientSession | None, tool_name: str, tool_input: dict) -> str:
+    """Dispatch local tools or MCP tools, retrying MCP once on session failure."""
     global _mcp_session
+
+    if tool_name == "read_skill":
+        skill_name = str(tool_input.get("skill_name", "")).strip()
+        include_references = bool(tool_input.get("include_references", False))
+        return _read_skill(skill_name, include_references=include_references)
+
+    if session is None:
+        return "FuSe AI: MCP unavailable: tool execution is disabled."
 
     async def _call(s: ClientSession) -> str:
         result = await s.call_tool(tool_name, tool_input)
@@ -299,31 +451,41 @@ async def _run_tool(session: ClientSession, tool_name: str, tool_input: dict) ->
 
 
 def _fuse_tool_display(name: str, args: dict) -> str:
+    if name == "read_skill":
+        skill = args.get("skill_name", "")
+        refs = args.get("include_references", False)
+        suffix = " +refs" if refs else ""
+        return f"{name} ({skill}{suffix})" if skill else name
     if name in ("execute_tcl", "_execute_tcl") and isinstance(args, dict) and "command" in args:
         return f"{name} (Tcl: {args['command']})"
     return name
 
 
-async def _run_tool_with_permission(session_id: str, session: ClientSession, tool_name: str, tool_input: dict) -> str:
-    """Ask the user for permission before executing an MCP tool call.
+async def _run_tool_with_permission(
+    session_id: str, session: ClientSession | None, tool_name: str, tool_input: dict
+) -> str:
+    """Ask the user for permission before executing a tool, then dispatch it.
 
-    Tools from the Visualizer MCP server are exempt from the prompt (scoped
-    to the running Visualizer app, not arbitrary shell/file access) - see
+    ``read_skill`` is a local, read-only lookup (no side effects on the user's
+    machine) so it is exempt from the permission prompt. MCP tools from the
+    Visualizer service are also exempt since they're scoped to the running
+    Visualizer app, not arbitrary shell/file access - see
     permission_bridge.EXEMPT_MCP_SERVERS.
     """
-    if pb.is_exempt_tool(tool_name, server_name="questa-visualizer-service"):
-        return await _run_tool(session, tool_name, tool_input)
-
-    payload = {
-        "kind": "tool",
-        "tool_name": tool_name,
-        "tool_input": tool_input,
-        "intention": _fuse_tool_display(tool_name, tool_input),
-    }
-    decision = await pb.request_permission(session_id, payload)
-    if not pb.is_approved(decision):
-        feedback = decision.get("feedback") or "User denied the request."
-        return f"Permission denied: {feedback}"
+    needs_permission = tool_name != "read_skill" and not pb.is_exempt_tool(
+        tool_name, server_name="questa-visualizer-service"
+    )
+    if needs_permission:
+        payload = {
+            "kind": "tool",
+            "tool_name": tool_name,
+            "tool_input": tool_input,
+            "intention": _fuse_tool_display(tool_name, tool_input),
+        }
+        decision = await pb.request_permission(session_id, payload)
+        if not pb.is_approved(decision):
+            feedback = decision.get("feedback") or "User denied the request."
+            return f"Permission denied: {feedback}"
 
     return await _run_tool(session, tool_name, tool_input)
 

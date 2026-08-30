@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>QDC Architecture</title>
+    <link rel="stylesheet" href="assets/qdc-docs.css" />
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+    <script src="assets/qdc-docs.js"></script>
+</head>
+<body>
+    <header>
+        <h1>QDC architecture</h1>
+        <p>
+            Process composition, gRPC service multiplex, session lifecycle, tool
+            registry, and the four planes that share one listen port.
+        </p>
+        <div class="badge-row">
+            <span class="badge">main.cxx</span>
+            <span class="badge green">SessionManager</span>
+            <span class="badge purple">RequestManager</span>
+            <span class="badge orange">CsfAdapterManager</span>
+        </div>
+    </header>
+    <nav class="top">
+        <a href="index.html">Index</a>
+        <a class="active" href="architecture.html">Architecture</a>
+        <a href="block-diagrams.html">Block diagrams</a>
+        <a href="class-diagrams.html">Class diagrams</a>
+        <a href="hdlserver.html">hdlserver connection</a>
+        <a href="sequences.html">Sequences</a>
+        <a href="source-map.html">Source map</a>
+        <a href="review.html">Implementation review</a>
+    </nav>
+    <main>
+        <section id="role">
+            <h2>Role in the Visualizer stack</h2>
+            <p>
+                QDC is the session broker between Visualizer clients (agent, CLI, legacy GUI)
+                and per-session debug-server processes. It owns:
+            </p>
+            <ul>
+                <li>Process spawn / attach of tools (<code>hdlserver</code>, <code>lint</code>, <code>cdc</code>, <code>formal</code>)</li>
+                <li>The mapping <code>session_id → backend gRPC channel</code></li>
+                <li>Transparent proxy of data-plane RPCs (design, wave, DI, anything else not claimed by a typed service)</li>
+                <li>Optional CSF adapter so the existing GUI talks Design/Trace v4 while the backend stays hdloffice</li>
+                <li>Registration of the QDC instance (and CSF services, when bound) with the Visualizer service registry</li>
+            </ul>
+            <div class="note info">
+                QDC is not MCP and is not the Visualizer chatbot. It is the C++ gRPC
+                server built as <code>qdc_server</code> from <code>src/qdc</code>.
+            </div>
+        </section>
+
+        <section id="layers">
+            <h2>Layered view</h2>
+            <div class="diagram-wrap">
+                <pre class="mermaid">
+flowchart TB
+    subgraph Clients["Clients"]
+        AG["Agent / automation<br/>QuestaDebugController + data-plane RPCs"]
+        GUI["Legacy Visualizer GUI<br/>CSF DesignService v4 / TraceService v4"]
+        CLI["qdc CLI args<br/>--designfile --tool-path --gui"]
+    end
+
+    subgraph Listen["Single gRPC listen port"]
+        GW["QdcApiGateway<br/>QuestaDebugController<br/>control plane"]
+        REG["QdcRegistryService<br/>QuestaServerRegistry<br/>RegisterServer"]
+        CSF["csfQuestaDesignService<br/>csfQuestaTraceService<br/>async_grpc CQs"]
+        PROXY["RequestManager<br/>CallbackGenericService<br/>ByteBuffer proxy"]
+    end
+
+    subgraph Core["qdc_lib core"]
+        SM["SessionManager"]
+        RH["ResponseHandler<br/>session_id → Channel + ready flag"]
+        STORE["SessionStore<br/>InMemorySessionStore"]
+        TR["ToolRegistry"]
+        CSFMAN["CsfAdapterManager"]
+        SHUT["GracefulShutdownManager"]
+        LOG["Logger JSON lines"]
+        SRC["ServiceRegistryClient"]
+    end
+
+    subgraph PerSession["Per session"]
+        ISM["IServerManager"]
+        SMGR["ServerManager<br/>spawn + Watchdog"]
+        AMGR["AttachServerManager<br/>RequestAttach"]
+        TP["ToolProcess<br/>DebugServerProcess"]
+        QCLI["questaGrpcClient<br/>design / wave / DI stubs"]
+    end
+
+    subgraph Backends["Child / foreign processes"]
+        HDL["hdloffice (hdlserver)"]
+        QV["qverify (lint / cdc / formal)"]
+        FS["FileService<br/>via registry"]
+        SR["Visualizer RegistryService"]
+    end
+
+    AG --> GW
+    AG -->|"qdc-session-id"| PROXY
+    GUI --> CSF
+    CLI --> SM
+    GW --> SM
+    REG --> SM
+    SM --> STORE
+    SM --> ISM
+    ISM --> SMGR
+    ISM --> AMGR
+    SMGR --> TP
+    TP -->|"fork/exec"| HDL
+    TP -->|"fork/exec"| QV
+    HDL -->|"RegisterServer + qdc-session-id"| REG
+    QV -->|"RegisterServer"| REG
+    SM --> RH
+    PROXY --> RH
+    RH -->|"generic UnaryCall"| HDL
+    CSF --> QCLI
+    QCLI --> HDL
+    CSFMAN --> QCLI
+    CSFMAN --> SRC
+    SRC --> SR
+    SRC --> FS
+    SHUT --> SM
+    SHUT --> CSFMAN
+                </pre>
+            </div>
+            <p class="caption">Source: <code>src/qdc/src/main.cxx</code> wires these objects on the stack and registers three service kinds on one <code>grpc::ServerBuilder</code>.</p>
+        </section>
+
+        <section id="startup">
+            <h2>Startup composition (<code>main</code>)</h2>
+            <p>The process is assembled in a fixed order. Later steps depend on the bound port.</p>
+            <ol>
+                <li>Parse CLI. At least one of <code>--listen</code> or <code>--registry_addr</code> is required. <code>--gui</code> requires a registry address.</li>
+                <li>Configure <code>Logger</code> (<code>--log-level</code>, <code>--log-dir</code>).</li>
+                <li>Install SIGINT/SIGTERM via <code>GracefulShutdownManager</code>.</li>
+                <li>Build <code>ToolRegistry</code>: every key in <code>mGetToolProperties()</code> is bound to a <code>ToolProcess</code> factory.</li>
+                <li>Construct <code>ResponseHandler</code>, <code>SessionManager</code>, <code>RequestManager</code>, <code>CsfAdapterManager</code>.</li>
+                <li>Apply CLI defaults: design/wave/extra args, and <code>mSetDefaultToolPath("hdlserver", --tool-path)</code>.</li>
+                <li><code>AddListeningPort</code> with a selected-port out-parameter (needed when the OS assigns port 0).</li>
+                <li>Register typed services: <code>QdcApiGateway</code>, <code>QdcRegistryService</code>; optionally CSF async services; then the generic fallback <code>RequestManager</code>.</li>
+                <li><code>BuildAndStart</code>. Publish <code>hostname:port</code> as the callback address on <code>SessionManager</code> and on <code>CsfAdapterManager</code>.</li>
+                <li>Start CSF completion-queue threads (backend still unbound).</li>
+                <li>Register service name <code>qdc</code> with the Visualizer registry if configured; hand the client to CSF.</li>
+                <li>Create the optional CLI session (design files + tool path). This is after listen so hdloffice receives a real <code>+qdc_callback_addr</code>.</li>
+                <li>Legacy mode: bind CSF to the CLI session channel.</li>
+                <li><code>Server::Wait()</code>. Shutdown callback runs on the signal thread and uses a <code>std::promise</code> so <code>main</code> does not destroy stack objects while teardown is still running.</li>
+            </ol>
+            <div class="note">
+                CLI session creation is skipped unless both <code>--designfile</code> and <code>--tool-path</code> are set.
+                It always uses tool name <code>hdlserver</code> and sets <code>dWaitForRegistration = true</code>.
+            </div>
+        </section>
+
+        <section id="planes">
+            <h2>Four planes on one port</h2>
+            <p>
+                gRPC dispatches typed registered services first. Anything else falls through to
+                <code>CallbackGenericService</code>. That is how QDC can own control RPCs and still
+                proxy hdloffice’s design/wave/DI methods without importing those protos in the
+                request path.
+            </p>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Plane</th>
+                        <th>gRPC service</th>
+                        <th>Implementation</th>
+                        <th>Who calls it</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>Control</td>
+                        <td><code>QuestaDebugController</code></td>
+                        <td><code>QdcApiGateway</code> (Callback API)</td>
+                        <td>Agent / CLI client</td>
+                    </tr>
+                    <tr>
+                        <td>Registration</td>
+                        <td><code>QuestaServerRegistry</code></td>
+                        <td><code>QdcRegistryService</code></td>
+                        <td>Spawned or attached tool (hdlserver, qverify)</td>
+                    </tr>
+                    <tr>
+                        <td>Data (generic)</td>
+                        <td>Any method not claimed above (e.g. <code>questa.design.v1.*</code>)</td>
+                        <td><code>RequestManager</code> + <code>UnaryProxyReactor</code></td>
+                        <td>Agent with <code>qdc-session-id</code></td>
+                    </tr>
+                    <tr>
+                        <td>CSF / GUI</td>
+                        <td><code>siemens.eda.design.v4.DesignService</code><br/><code>siemens.eda.trace.v4.TraceService</code></td>
+                        <td><code>csfQuestaDesignService</code> / <code>csfQuestaTraceService</code></td>
+                        <td>Legacy GUI, discovered via registry</td>
+                    </tr>
+                </tbody>
+            </table>
+        </section>
+
+        <section id="session">
+            <h2>Session lifecycle</h2>
+            <div class="diagram-wrap">
+                <pre class="mermaid">
+stateDiagram-v2
+    [*] --> Creating: mCreateSession
+    Creating --> Pending: mAddServer OK spawn or attach
+    Creating --> Active: no design files and not always-spawn
+    Creating --> Failed: mAddServer error
+    Pending --> Active: RegisterServer OK
+    Pending --> Failed: process died
+    Pending --> Failed: spawn budget plus 30s buffer exceeded
+    Active --> Closed: DestroySession / terminate all
+    Active --> Failed: later crash path
+    Failed --> [*]
+    Closed --> [*]
+                </pre>
+            </div>
+            <p>
+                Stored fields live in <code>SessionEntry</code> inside a pluggable
+                <code>SessionStore</code> (today: <code>InMemorySessionStore</code>).
+                The live process/channel handle lives in
+                <code>SessionManager::dServerManagers[session_id]</code> as an
+                <code>IServerManager</code>.
+            </p>
+            <h3>When a backend is spawned</h3>
+            <p>
+                Spawn happens if attach mode is on, or <code>dAlwaysSpawns</code> is true
+                (lint/cdc/formal), or at least one design file is present. An hdlserver
+                session with no design files becomes Active immediately with no child —
+                that is the “empty” control-only session.
+            </p>
+            <h3>Pending health</h3>
+            <p>
+                While Pending, <code>mCheckLoadingSessionsHealth</code> (also invoked from
+                GetSession / ListSessions) uses <strong>process liveness only</strong>.
+                Channel connectivity is logged as a diagnostic. That is required because
+                hdlserver typically loads the design database <em>before</em> it starts gRPC
+                services, so a missing/idle channel during load is normal.
+            </p>
+            <ul>
+                <li>Dead process → Failed immediately, with FATAL/ERROR line from the tool log if available.</li>
+                <li>Alive past <code>spawn_timeout_ms + 30s</code> → terminate tool, Failed as hung.</li>
+                <li>Alive within budget → throttled warning every 30s (or client interval).</li>
+            </ul>
+        </section>
+
+        <section id="tools">
+            <h2>Tool registry</h2>
+            <p>
+                All tools share <code>ToolProcess</code>. Behavior is data-driven by
+                <code>ToolProperties</code> merged in <code>mApplyToolDefaults</code>.
+            </p>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Tool key</th>
+                        <th>Binary</th>
+                        <th>Port</th>
+                        <th>Design files on CLI</th>
+                        <th>Always spawn</th>
+                        <th>Arg style</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><code>hdlserver</code></td>
+                        <td><code>hdloffice</code></td>
+                        <td>Explicit (+grpc_port)</td>
+                        <td>yes</td>
+                        <td>no</td>
+                        <td>plusarg</td>
+                    </tr>
+                    <tr>
+                        <td><code>hdloffice</code></td>
+                        <td><code>hdloffice</code></td>
+                        <td>Explicit</td>
+                        <td>yes</td>
+                        <td>no</td>
+                        <td>plusarg</td>
+                    </tr>
+                    <tr>
+                        <td><code>lint</code></td>
+                        <td><code>qverify</code></td>
+                        <td>Self-chosen, RegisterServer</td>
+                        <td>no</td>
+                        <td>yes</td>
+                        <td>single dash; <code>-lint_iveHeadless</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>lint_gui</code></td>
+                        <td><code>qverify</code></td>
+                        <td>Registry</td>
+                        <td>no</td>
+                        <td>yes</td>
+                        <td>single dash</td>
+                    </tr>
+                    <tr>
+                        <td><code>cdc</code></td>
+                        <td><code>qverify</code></td>
+                        <td>Registry</td>
+                        <td>no</td>
+                        <td>yes</td>
+                        <td><code>-cdc_iveHeadless</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>cdc_gui</code></td>
+                        <td><code>qverify</code></td>
+                        <td>Registry</td>
+                        <td>no</td>
+                        <td>yes</td>
+                        <td>single dash</td>
+                    </tr>
+                    <tr>
+                        <td><code>formal</code></td>
+                        <td><code>qverify</code></td>
+                        <td>Registry</td>
+                        <td>no</td>
+                        <td>yes</td>
+                        <td>single dash</td>
+                    </tr>
+                </tbody>
+            </table>
+        </section>
+
+        <section id="routing">
+            <h2>Data-plane routing</h2>
+            <p>
+                <code>RequestManager::CreateReactor</code> requires metadata
+                <code>qdc-session-id</code>. It looks up the channel in
+                <code>ResponseHandler</code>. Missing session → <code>NOT_FOUND</code>
+                (or <code>FAILED_PRECONDITION</code> with the stored state message).
+                Session not ready → <code>FAILED_PRECONDITION</code> with the loading/failure
+                message. Ready → <code>UnaryProxyReactor</code> reads one request
+                ByteBuffer, forwards via <code>GenericStub::UnaryCall</code> (preserving
+                non-<code>grpc-*</code> metadata), writes the response back.
+            </p>
+            <div class="note">
+                The header comment on <code>RequestManager</code> says all four RPC patterns
+                are supported. The implementation currently constructs only
+                <code>UnaryProxyReactor</code>. Streaming data-plane RPCs are not proxied yet.
+                See <a href="review.html">implementation review</a>.
+            </div>
+        </section>
+
+        <section id="csf">
+            <h2>CSF adapter (GUI)</h2>
+            <p>
+                Enabled when <code>--gui</code> or when a CLI session is created together
+                with a registry address (legacy). The adapter:
+            </p>
+            <ol>
+                <li>Registers CSF Design + Trace async services on the QDC server <em>before</em> <code>BuildAndStart</code>.</li>
+                <li>Starts per-service completion-queue threads after listen. RPCs fail UNAVAILABLE until a backend is bound (lame-duck stubs).</li>
+                <li>On bind: <code>questaGrpcClient::mRebind(channel)</code>, initialize <code>FilesManager</code> from registry <code>siemens.eda.file.v3.FileService</code>, then register CSF service full names with the Visualizer registry.</li>
+                <li>GUI rebind via <code>CreateSession</code> is allowed only in <code>--gui</code> without a legacy CLI session, and only for tools <code>hdlserver</code> / <code>hdloffice</code>.</li>
+            </ol>
+            <p>
+                Handlers in <code>csfQuestaDesignHandler</code> / <code>csfQuestaTraceHandler</code>
+                translate CSF v4 messages into hdloffice v1 RPCs through those stubs.
+            </p>
+        </section>
+
+        <section id="shutdown">
+            <h2>Shutdown order</h2>
+            <p>
+                Signal or <code>QuestaDebugController.Shutdown</code> (after a 100&nbsp;ms delay
+                so the RPC can complete) runs:
+            </p>
+            <ol>
+                <li>Deregister QDC from the Visualizer registry</li>
+                <li>Quiesce CSF handlers (<code>blocking_finish</code>) so CQ drain does not start new backend RPCs</li>
+                <li>gRPC <code>Server::Shutdown</code> with a 2s deadline (unblocks <code>Wait</code>)</li>
+                <li>Terminate all sessions (SIGTERM then SIGKILL for spawned children; detach-only for attach sessions)</li>
+                <li>CSF <code>ShutdownServices</code> (join CQ threads)</li>
+            </ol>
+            <p>
+                <code>main</code> waits on <code>lShutdownCompleteFuture</code> before leaving
+                so captured references remain valid. That handshake exists specifically to
+                avoid a use-after-free on Ctrl-C.
+            </p>
+        </section>
+    </main>
+    <footer>QDC architecture pack · <a href="index.html">Index</a> · next: <a href="block-diagrams.html">Block diagrams</a></footer>
+</body>
+</html>
