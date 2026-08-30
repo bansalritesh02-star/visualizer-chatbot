@@ -1,0 +1,25 @@
+2026-08-29 16:49:37,422 pid=514462 instance=2dbb230ad835 started at 2026-08-29T16:49:37-0700; log=/home/rbansal/visualizer-chatbot/mcp_tools_tests/scripts/mcp_stdio_probe.log
+2026-08-29 16:49:37,540 Processing request of type ListPromptsRequest
+2026-08-29 16:49:37,541 Processing request of type ListToolsRequest
+2026-08-29 16:49:57,578 pid=514817 instance=78c2ff89d0d4 started at 2026-08-29T16:49:57-0700; log=/home/rbansal/visualizer-chatbot/mcp_tools_tests/scripts/mcp_stdio_probe.log
+2026-08-29 16:49:57,691 Processing request of type ListPromptsRequest
+2026-08-29 16:49:57,692 Processing request of type ListToolsRequest
+2026-08-29 16:51:56,907 pid=520754 instance=34bcc453c989 started at 2026-08-29T16:51:56-0700; log=/home/rbansal/visualizer-chatbot/mcp_tools_tests/scripts/mcp_stdio_probe.log
+2026-08-29 16:51:56,991 Processing request of type ListPromptsRequest
+2026-08-29 16:51:56,992 Processing request of type ListToolsRequest
+2026-08-29 16:52:00,112 Processing request of type CallToolRequest
+2026-08-29 16:52:00,113 pid=520754 instance=34bcc453c989 process_info call=1
+2026-08-29 16:52:32,897 Processing request of type CallToolRequest
+2026-08-29 16:52:32,898 pid=520754 instance=34bcc453c989 process_info call=2
+2026-08-29 16:59:11,363 pid=527239 instance=dd54b2cf35f8 started at 2026-08-29T16:59:11-0700; log=/home/rbansal/visualizer-chatbot/mcp_tools_tests/scripts/mcp_stdio_probe.log
+2026-08-29 16:59:11,383 Processing request of type ListToolsRequest
+2026-08-29 16:59:11,384 Processing request of type ListPromptsRequest
+2026-08-29 16:59:11,385 Processing request of type ListResourcesRequest
+2026-08-29 16:59:34,436 Processing request of type CallToolRequest
+2026-08-29 16:59:34,436 pid=527239 instance=dd54b2cf35f8 process_info call=1
+2026-08-29 17:01:48,829 pid=532124 instance=34cee5f13f2c started at 2026-08-29T17:01:48-0700; log=/home/rbansal/visualizer-chatbot/mcp_tools_tests/scripts/mcp_stdio_probe.log
+2026-08-29 17:01:48,850 Processing request of type ListToolsRequest
+2026-08-29 17:01:48,851 Processing request of type ListPromptsRequest
+2026-08-29 17:01:48,851 Processing request of type ListResourcesRequest
+2026-08-29 17:01:54,975 Processing request of type CallToolRequest
+2026-08-29 17:01:54,975 pid=532124 instance=34cee5f13f2c process_info call=1
