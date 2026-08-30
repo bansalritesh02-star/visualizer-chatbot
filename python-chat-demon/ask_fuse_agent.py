@@ -367,7 +367,7 @@ async def _connect_mcp() -> tuple[list, ClientSession | None]:
         tools_result = await session.list_tools()
 
         # Local progressive-disclosure tool is always first; reused until reconnect.
-        _mcp_tools = [_local_tools()[0]] + [
+        _mcp_tools = [READ_SKILL_TOOL] + [
             {
                 "type": "function",
                 "function": {
@@ -519,7 +519,7 @@ async def _invoke_fuse_stream(model, prompt: str, session_id: str):
 
                 # Refresh each iteration so reconnects in _run_tool are picked up.
                 tools, mcp_session = await _get_mcp_session()
-                invoke_kwargs = {"tools": tools} if tools else {}
+                invoke_kwargs = {"tools": tools or _local_tools()}
                 gathered = None
                 async for chunk in model.astream(history, **invoke_kwargs):
                     if cancel_event.is_set():
@@ -542,26 +542,15 @@ async def _invoke_fuse_stream(model, prompt: str, session_id: str):
 
                 # Announce tool calls to UI with TCL command if applicable
                 for tc in tool_calls:
-                    tool_display = tc["name"]
-                    args = tc.get("args", {})
-                    if isinstance(args, str):
-                        try:
-                            args = json.loads(args)
-                        except:
-                            pass
-                    if tc["name"] in ("execute_tcl", "_execute_tcl") and isinstance(args, dict) and "command" in args:
-                        tcl_cmd = args["command"]
-                        tool_display = f"{tc['name']} (Tcl: {tcl_cmd})"
-                    await queue.put({"type": "tool_call", "content": tool_display})
+                    args = _parse_tool_args(tc.get("args", {}))
+                    await queue.put({"type": "tool_call", "content": _fuse_tool_display(tc["name"], args)})
 
                 history.append(gathered)
 
                 # Execute each tool call and collect results
                 for tc in tool_calls:
                     try:
-                        args = tc.get("args", {})
-                        if isinstance(args, str):
-                            args = json.loads(args)
+                        args = _parse_tool_args(tc.get("args", {}))
                         result_text = await _run_tool_with_permission(session_id, mcp_session, tc["name"], args)
                     except Exception as e:
                         result_text = f"Error: {e}"
@@ -596,7 +585,7 @@ async def _invoke_fuse(model, prompt: str, session_id: str) -> str:
     while True:
         # Refresh each iteration so reconnects in _run_tool are picked up.
         tools, mcp_session = await _get_mcp_session()
-        invoke_kwargs = {"tools": tools} if tools else {}
+        invoke_kwargs = {"tools": tools or _local_tools()}
         response = await model.ainvoke(history, **invoke_kwargs)
         tool_calls = getattr(response, "tool_calls", None)
 
@@ -608,9 +597,7 @@ async def _invoke_fuse(model, prompt: str, session_id: str) -> str:
 
         for tc in tool_calls:
             try:
-                args = tc.get("args", {})
-                if isinstance(args, str):
-                    args = json.loads(args)
+                args = _parse_tool_args(tc.get("args", {}))
                 result_text = await _run_tool_with_permission(session_id, mcp_session, tc["name"], args)
             except Exception as e:
                 result_text = f"Error: {e}"
@@ -632,7 +619,7 @@ async def invoke_fuse_model_websocket(websocket: WebSocket, model, prompt: str, 
 async def main():
     model = await create_fuse_agent()
     session_id = "cli-session"
-    print("FuSe AI agent with MCP tools. Type 'exit' to quit.")
+    print("FuSe AI agent with MCP tools + progressive skills. Type 'exit' to quit.")
     while True:
         prompt = input("You: ").strip()
         if not prompt:
