@@ -1,6 +1,7 @@
 import json
 import asyncio
 import os
+from contextlib import suppress
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -36,16 +37,14 @@ def _debug_stream(label: str, payload: Any) -> None:
     print(f"[stream-debug] {label}: {text}", flush=True)
 # -----------------------------------------------------------------------------
 
-# --- Per-key agent creation locks --------------------------------------------
-# A single global asyncio.Lock() would serialize ALL agent creation requests,
-# meaning two unrelated sessions (e.g. "claude agent"+"session-A" and
-# "fuse ai"+"session-B") would block each other even though they are
-# completely independent.  Using a defaultdict of per-key locks means only
-# requests for the *same* (lm_type, session_id) pair serialize; different
-# pairs proceed concurrently.
+# --- Per-session agent creation locks ----------------------------------------
+# A GUI session uses one agent at a time.  Serializing create/retire per
+# session_id lets us kill the previous persistent child on switch without
+# deadlocking two lm_types for the same session.  Unrelated sessions still
+# proceed concurrently.
 # -----------------------------------------------------------------------------
-_agent_key_locks: dict[tuple[str, str], asyncio.Lock] = {}
-_agent_key_locks_lock = asyncio.Lock()  # guards the dict itself
+_session_locks: dict[str, asyncio.Lock] = {}
+_session_locks_lock = asyncio.Lock()  # guards the dict itself
 
 
 def _normalize_lm_type(raw: str | None) -> str:
@@ -54,30 +53,82 @@ def _normalize_lm_type(raw: str | None) -> str:
     return " ".join(value.split())
 
 
-async def _get_key_lock(key: tuple[str, str]) -> asyncio.Lock:
-    """Return the per-key lock for *key*, creating it if necessary."""
-    async with _agent_key_locks_lock:
-        if key not in _agent_key_locks:
-            _agent_key_locks[key] = asyncio.Lock()
-        return _agent_key_locks[key]
+async def _get_session_lock(session_id: str) -> asyncio.Lock:
+    """Return the lock for *session_id*, creating it if necessary."""
+    async with _session_locks_lock:
+        if session_id not in _session_locks:
+            _session_locks[session_id] = asyncio.Lock()
+        return _session_locks[session_id]
+
+
+def _cached_agent_is_alive(agent: Any) -> bool:
+    """Persistent CLI agents expose ``running``; other providers are always kept."""
+    running = getattr(agent, "running", None)
+    if running is None:
+        return True
+    return bool(running)
+
+
+async def _close_cached_agent(agent: Any) -> None:
+    """Best-effort teardown for CLI ``close()`` or SDK ``disconnect()``."""
+    for method_name in ("close", "disconnect"):
+        method = getattr(agent, method_name, None)
+        if callable(method):
+            with suppress(Exception):
+                await method()
+            return
+
+
+async def _retire_other_session_agents(session_id: str, keep_lm_type: str) -> None:
+    """Close cached agents for *session_id* that are not the selected provider.
+
+    The GUI keeps one session id when the user changes the agent dropdown.
+    Persistent Copilot ACP / Claude CLI children would otherwise stay alive
+    until Visualizer shutdown.
+    """
+    stale_keys = [
+        key
+        for key in tuple(agents)
+        if key[1] == session_id and key[0] != keep_lm_type
+    ]
+    for key in stale_keys:
+        agent = agents.pop(key, None)
+        if agent is None:
+            continue
+        print(
+            f"[backend] closing {key[0]!r} after switch to {keep_lm_type!r} "
+            f"for session {session_id!r}",
+            flush=True,
+        )
+        await _close_cached_agent(agent)
 
 
 async def get_agent(lm_type: str, session_id: str) -> Any:
     agent_key = (lm_type, session_id)
 
-    # Fast path: agent already exists — no locking needed.
+    # Fast path: a live agent already exists — no locking needed.
     agent = agents.get(agent_key)
-    if agent is not None:
+    if agent is not None and _cached_agent_is_alive(agent):
         return agent
 
-    # Slow path: first request for this key — acquire only the per-key lock so
-    # concurrent requests for *other* keys are not blocked.
-    key_lock = await _get_key_lock(agent_key)
-    async with key_lock:
+    # Slow path: first request for this session/provider, a dead child, or an
+    # agent switch.  The session lock makes switch+create atomic.
+    session_lock = await _get_session_lock(session_id)
+    async with session_lock:
         # Re-check after acquiring the lock (another coroutine may have created
         # the agent while we were waiting).
         agent = agents.get(agent_key)
-        if agent is None:
+        if agent is not None and _cached_agent_is_alive(agent):
+            return agent
+        await _retire_other_session_agents(session_id, lm_type)
+        if agent is not None:
+            print(
+                f"[backend] replacing dead {lm_type!r} agent for session {session_id!r}",
+                flush=True,
+            )
+            await _close_cached_agent(agent)
+            agents.pop(agent_key, None)
+        if agent is None or not _cached_agent_is_alive(agent):
             if lm_type == "dvt llms":
                 from ask_agent import create_my_agent
                 agent = await create_my_agent(session_id)
@@ -87,6 +138,9 @@ async def get_agent(lm_type: str, session_id: str) -> Any:
             elif lm_type == "claude sdk agent":
                 from ask_claude_sdk_agent import create_claude_sdk_agent
                 agent = await create_claude_sdk_agent(session_id)
+            elif lm_type == "claude cli persistent":
+                from ask_claude_cli_persistent import create_claude_cli_persistent_agent
+                agent = await create_claude_cli_persistent_agent(session_id)
             elif lm_type == "fuse ai":
                 from ask_fuse_agent import create_fuse_agent
                 agent = await create_fuse_agent()
@@ -118,6 +172,11 @@ def _provider_event_stream(agent, user_message: str, lm_type: str, session_id: s
     if lm_type == "claude sdk agent":
         from ask_claude_sdk_agent import invoke_claude_sdk_model_stream
         return invoke_claude_sdk_model_stream(agent, user_message, session_id)
+    if lm_type == "claude cli persistent":
+        from ask_claude_cli_persistent import invoke_claude_cli_persistent_model_stream
+        return invoke_claude_cli_persistent_model_stream(
+            agent, user_message, session_id
+        )
     if lm_type == "fuse ai":
         from ask_fuse_agent import invoke_fuse_model_stream
         return invoke_fuse_model_stream(agent, user_message, session_id)
@@ -179,7 +238,10 @@ def setup_backend(app: FastAPI) -> None:
         persistent_agents = [
             agent
             for (lm_type, _session_id), agent in tuple(agents.items())
-            if lm_type == "github copilot cli persistent"
+            if lm_type in {
+                "github copilot cli persistent",
+                "claude cli persistent",
+            }
         ]
         if persistent_agents:
             await asyncio.gather(
@@ -242,6 +304,11 @@ def setup_backend(app: FastAPI) -> None:
                     await agent.interrupt()
                 except Exception as e:
                     print(f"[claude-sdk] interrupt() failed: {e}", flush=True)
+        elif lm_type == "claude cli persistent":
+            from ask_claude_cli_persistent import cancel_claude_cli_persistent_stream
+            agent = agents.get(("claude cli persistent", session_id))
+            if agent:
+                await cancel_claude_cli_persistent_stream(agent)
         elif lm_type == "fuse ai":
             from ask_fuse_agent import cancel_fuse_stream
             cancel_fuse_stream(session_id)

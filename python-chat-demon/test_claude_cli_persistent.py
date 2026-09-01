@@ -1,0 +1,365 @@
+"""Unit tests for the persistent Claude CLI stream-json provider."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+
+import pytest
+
+import ask_claude_cli_persistent as persistent
+
+
+def test_mcp_config_has_claude_cli_wrapper(monkeypatch):
+    monkeypatch.setattr(
+        persistent,
+        "load_mcp_servers",
+        lambda: {
+            "visualizer": {
+                "type": "sse",
+                "url": "http://localhost:8080/sse/",
+            }
+        },
+    )
+
+    assert json.loads(persistent._mcp_config_json()) == {
+        "mcpServers": {
+            "visualizer": {
+                "type": "sse",
+                "url": "http://localhost:8080/sse/",
+            }
+        }
+    }
+
+
+def test_cli_argv_enables_persistent_protocol_mcp_and_skills(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(persistent, "_mcp_config_json", lambda: '{"mcpServers":{}}')
+    extra = tmp_path / "skills"
+    extra.mkdir()
+    argv = persistent._build_cli_argv(
+        "/bin/claude", "sonnet", tmp_path, extra_dirs=[extra]
+    )
+
+    assert argv[0] == "/bin/claude"
+    assert argv[argv.index("--input-format") + 1] == "stream-json"
+    assert argv[argv.index("--output-format") + 1] == "stream-json"
+    assert argv[argv.index("--permission-prompt-tool") + 1] == "stdio"
+    assert argv[argv.index("--plugin-dir") + 1] == str(tmp_path)
+    assert argv[argv.index("--allowedTools") + 1] == "Skill"
+    assert argv[argv.index("--mcp-config") + 1] == '{"mcpServers":{}}'
+    assert argv[argv.index("--add-dir") + 1] == str(extra.resolve())
+    assert "--strict-mcp-config" in argv
+    assert "-p" not in argv
+
+
+def test_workspace_cwd_uses_env_then_process_cwd(monkeypatch, tmp_path):
+    design = tmp_path / "waveform"
+    design.mkdir()
+    monkeypatch.setenv("CLAUDE_CLI_CWD", str(design))
+    assert persistent._workspace_cwd() == design.resolve()
+
+    monkeypatch.delenv("CLAUDE_CLI_CWD")
+    monkeypatch.chdir(design)
+    assert persistent._workspace_cwd() == design.resolve()
+
+
+def test_extra_add_dirs_skips_skills_already_under_workspace(tmp_path):
+    workspace = tmp_path / "design"
+    skills = workspace / "skills"
+    skills.mkdir(parents=True)
+    assert persistent._extra_add_dirs(workspace, skills) == []
+
+    shared = tmp_path / "shared-skills"
+    shared.mkdir()
+    assert persistent._extra_add_dirs(workspace, shared) == [shared.resolve()]
+
+
+def test_skills_plugin_links_shared_skill_tree(tmp_path):
+    skills_dir = tmp_path / "shared-skills"
+    skill = skills_dir / "demo"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("# Demo\n", encoding="utf-8")
+
+    plugin = persistent._ensure_skills_plugin(
+        tmp_path / "plugin", skills_dir
+    )
+
+    assert (plugin / "skills").is_symlink()
+    assert (plugin / "skills").resolve() == skills_dir.resolve()
+    manifest = json.loads(
+        (plugin / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")
+    )
+    assert manifest["name"] == "visualizer-cli-skills"
+
+
+def test_user_message_is_ndjson_serializable():
+    message = persistent._user_message("hello", "gui-session")
+
+    assert json.loads(json.dumps(message)) == message
+    assert message["message"] == {"role": "user", "content": "hello"}
+    assert message["session_id"] == "gui-session"
+
+
+def test_stream_events_emit_deltas_once_and_tool_calls():
+    agent = persistent.PersistentClaudeCliAgent(
+        "gui-session", "/bin/claude", "sonnet"
+    )
+    agent._event_queue = asyncio.Queue()
+
+    agent._handle_provider_message(
+        {
+            "type": "stream_event",
+            "event": {
+                "type": "content_block_delta",
+                "delta": {"type": "text_delta", "text": "Hi"},
+            },
+        }
+    )
+    agent._handle_provider_message(
+        {
+            "type": "stream_event",
+            "event": {
+                "type": "content_block_start",
+                "content_block": {
+                    "type": "tool_use",
+                    "id": "tool-1",
+                    "name": "Read",
+                    "input": {},
+                },
+            },
+        }
+    )
+    # The final assistant message repeats both completed blocks. Text and tool
+    # must not be duplicated after partial events were already emitted.
+    agent._handle_provider_message(
+        {
+            "type": "assistant",
+            "message": {
+                "content": [
+                    {"type": "text", "text": "Hi"},
+                    {
+                        "type": "tool_use",
+                        "id": "tool-1",
+                        "name": "Read",
+                        "input": {},
+                    },
+                ]
+            },
+        }
+    )
+
+    assert agent._event_queue.get_nowait() == {"type": "text", "content": "Hi"}
+    assert agent._event_queue.get_nowait() == {
+        "type": "tool_call",
+        "content": "Read",
+    }
+    assert agent._event_queue.empty()
+
+
+@pytest.mark.asyncio
+async def test_permission_approval_uses_control_response(monkeypatch):
+    agent = persistent.PersistentClaudeCliAgent(
+        "gui-session", "/bin/claude", "sonnet"
+    )
+    written = []
+
+    async def fake_write(message):
+        written.append(message)
+
+    async def approve(_session_id, _payload):
+        return {"action": "approve_once"}
+
+    monkeypatch.setattr(agent, "_write", fake_write)
+    monkeypatch.setattr(persistent.pb, "request_permission", approve)
+    monkeypatch.setattr(persistent.pb, "is_exempt_tool", lambda _name: False)
+
+    await agent._handle_permission(
+        "permission-1",
+        {
+            "subtype": "can_use_tool",
+            "tool_name": "Bash",
+            "input": {"command": "pwd"},
+        },
+    )
+
+    response = written[0]["response"]
+    assert response["request_id"] == "permission-1"
+    assert response["response"] == {
+        "behavior": "allow",
+        "updatedInput": {"command": "pwd"},
+    }
+
+
+def test_interrupt_event_is_queued_with_empty_content():
+    agent = persistent.PersistentClaudeCliAgent(
+        "gui-session", "/bin/claude", "sonnet"
+    )
+    agent._event_queue = asyncio.Queue()
+    agent._queue_event("interrupted", "")
+    agent._queue_event("text", "")
+
+    assert agent._event_queue.get_nowait() == {
+        "type": "interrupted",
+        "content": "",
+    }
+    assert agent._event_queue.empty()
+
+
+def test_resolve_cli_path_uses_env_then_path(monkeypatch, tmp_path):
+    exe = tmp_path / "claude"
+    exe.write_text("#!/bin/sh\n", encoding="utf-8")
+    exe.chmod(0o755)
+    monkeypatch.setenv("CLAUDE_CLI_PATH", str(exe))
+    assert persistent._resolve_cli_path() == str(exe)
+
+    monkeypatch.delenv("CLAUDE_CLI_PATH")
+    monkeypatch.setattr(
+        persistent.shutil, "which", lambda name: "/opt/bin/claude" if name == "claude" else None
+    )
+    assert persistent._resolve_cli_path() == "/opt/bin/claude"
+
+
+def test_cli_env_strips_ci_and_nested_claude_markers():
+    env = persistent._cli_env(
+        {
+            "PATH": "/usr/bin",
+            "CI": "true",
+            "CONTINUOUS_INTEGRATION": "1",
+            "CLAUDECODE": "1",
+            "ANTHROPIC_API_KEY": "secret",
+        }
+    )
+    assert "CI" not in env
+    assert "CONTINUOUS_INTEGRATION" not in env
+    assert "CLAUDECODE" not in env
+    assert env["ANTHROPIC_API_KEY"] == "secret"
+    assert env["CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS"] == "1"
+
+
+def test_resolve_cli_path_does_not_hardcode_home(monkeypatch):
+    monkeypatch.delenv("CLAUDE_CLI_PATH", raising=False)
+    monkeypatch.setattr(persistent.shutil, "which", lambda _name: None)
+    with pytest.raises(FileNotFoundError, match="PATH"):
+        persistent._resolve_cli_path()
+
+
+@pytest.mark.asyncio
+async def test_auth_rejection_reports_error_and_ends_turn():
+    agent = persistent.PersistentClaudeCliAgent(
+        "gui-session", "/bin/claude", "sonnet"
+    )
+    agent._event_queue = asyncio.Queue()
+    agent._turn_done = asyncio.get_running_loop().create_future()
+
+    retry = {
+        "type": "system",
+        "subtype": "api_retry",
+        "attempt": 1,
+        "max_retries": 10,
+        "error_status": 401,
+        "error": "authentication_failed",
+    }
+    agent._handle_provider_message(retry)
+    assert agent._event_queue.empty()
+    assert not agent._turn_done.done()
+
+    agent._handle_provider_message({**retry, "attempt": 2})
+    event = agent._event_queue.get_nowait()
+    assert event["type"] == "error"
+    assert "401" in event["content"]
+    assert "ANTHROPIC_API_KEY" in event["content"]
+    assert agent._turn_done.result()["subtype"] == "auth_failed"
+
+
+@pytest.mark.asyncio
+async def test_transient_api_retry_does_not_end_turn():
+    agent = persistent.PersistentClaudeCliAgent(
+        "gui-session", "/bin/claude", "sonnet"
+    )
+    agent._event_queue = asyncio.Queue()
+    agent._turn_done = asyncio.get_running_loop().create_future()
+
+    for attempt in (1, 2, 3):
+        agent._handle_provider_message(
+            {
+                "type": "system",
+                "subtype": "api_retry",
+                "attempt": attempt,
+                "max_retries": 10,
+                "error_status": 529,
+                "error": "overloaded",
+            }
+        )
+
+    assert agent._event_queue.empty()
+    assert not agent._turn_done.done()
+
+
+@pytest.mark.asyncio
+async def test_result_waits_for_delegated_agent_tasks():
+    agent = persistent.PersistentClaudeCliAgent(
+        "gui-session", "/bin/claude", "sonnet"
+    )
+    agent._event_queue = asyncio.Queue()
+    agent._turn_done = asyncio.get_running_loop().create_future()
+
+    agent._handle_provider_message(
+        {
+            "type": "system",
+            "subtype": "task_started",
+            "task_id": "t1",
+            "task_type": "local_agent",
+        }
+    )
+    agent._handle_provider_message({"type": "result", "is_error": False})
+    assert not agent._turn_done.done()
+
+    agent._handle_provider_message(
+        {
+            "type": "system",
+            "subtype": "task_notification",
+            "task_id": "t1",
+            "status": "completed",
+        }
+    )
+    agent._handle_provider_message({"type": "result", "is_error": False})
+    assert agent._turn_done.done()
+
+
+@pytest.mark.asyncio
+async def test_background_shell_task_does_not_defer_result():
+    agent = persistent.PersistentClaudeCliAgent(
+        "gui-session", "/bin/claude", "sonnet"
+    )
+    agent._event_queue = asyncio.Queue()
+    agent._turn_done = asyncio.get_running_loop().create_future()
+
+    agent._handle_provider_message(
+        {
+            "type": "system",
+            "subtype": "task_started",
+            "task_id": "shell-1",
+            "task_type": "local_bash",
+        }
+    )
+    agent._handle_provider_message({"type": "result", "is_error": False})
+    assert agent._turn_done.done()
+
+
+def test_cached_dead_persistent_agent_is_replaced():
+    from backend import _cached_agent_is_alive
+
+    class Dead:
+        running = False
+
+    class Live:
+        running = True
+
+    class Stateless:
+        pass
+
+    assert _cached_agent_is_alive(Dead()) is False
+    assert _cached_agent_is_alive(Live()) is True
+    assert _cached_agent_is_alive(Stateless()) is True

@@ -45,6 +45,7 @@ py-modules = [
 "ask_githubcopilot_cli_persistent",
 "ask_claude_agent",
 "ask_claude_sdk_agent",
+"ask_claude_cli_persistent",
 "ask_fuse_agent",
 "frontend",
 "backend",
