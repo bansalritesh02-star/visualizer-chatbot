@@ -514,7 +514,14 @@
   position: absolute;
   bottom: calc(100% + 6px);
   left: 0;
-  width: 100%;
+  width: max-content;
+  min-width: 100%;
+  max-width: min(280px, 90vw);
+  /* The popup is clipped by .chat-container's overflow:hidden, so cap its
+     height against the viewport and scroll instead of losing options. */
+  max-height: min(50vh, 320px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--bg-input);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -532,6 +539,8 @@
   font-size: 13px;
   color: var(--color-text);
   cursor: pointer;
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .agent-selection-option:hover {
