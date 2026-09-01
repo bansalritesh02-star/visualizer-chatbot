@@ -90,6 +90,12 @@ async def get_agent(lm_type: str, session_id: str) -> Any:
             elif lm_type == "fuse ai":
                 from ask_fuse_agent import create_fuse_agent
                 agent = await create_fuse_agent()
+            elif lm_type == "github copilot cli":
+                from ask_githubcopilot_cli import create_gh_cli_agent
+                agent = await create_gh_cli_agent(session_id)
+            elif lm_type == "github copilot cli persistent":
+                from ask_githubcopilot_cli_persistent import create_gh_cli_persistent_agent
+                agent = await create_gh_cli_persistent_agent(session_id)
             else:
                 from ask_githubcopilot import create_gh_agent
                 agent = await create_gh_agent(session_id)
@@ -115,6 +121,12 @@ def _provider_event_stream(agent, user_message: str, lm_type: str, session_id: s
     if lm_type == "fuse ai":
         from ask_fuse_agent import invoke_fuse_model_stream
         return invoke_fuse_model_stream(agent, user_message, session_id)
+    if lm_type == "github copilot cli":
+        from ask_githubcopilot_cli import invoke_gh_cli_model_stream
+        return invoke_gh_cli_model_stream(agent, user_message, session_id)
+    if lm_type == "github copilot cli persistent":
+        from ask_githubcopilot_cli_persistent import invoke_gh_cli_persistent_model_stream
+        return invoke_gh_cli_persistent_model_stream(agent, user_message, session_id)
     from ask_githubcopilot import invoke_gh_model_stream
     return invoke_gh_model_stream(agent, user_message, session_id)
 
@@ -158,6 +170,27 @@ async def sse_token_stream(request: Request, agent, user_message: str, lm_type: 
 
 
 def setup_backend(app: FastAPI) -> None:
+    async def close_persistent_cli_agents():
+        """Terminate ACP children when the Visualizer backend shuts down.
+
+        Best effort only: a stdio ACP server also exits on its own once its
+        stdin pipe closes with the parent process.
+        """
+        persistent_agents = [
+            agent
+            for (lm_type, _session_id), agent in tuple(agents.items())
+            if lm_type == "github copilot cli persistent"
+        ]
+        if persistent_agents:
+            await asyncio.gather(
+                *(agent.close() for agent in persistent_agents),
+                return_exceptions=True,
+            )
+
+    # Starlette 1.x dropped app.add_event_handler(); on_shutdown is the hook
+    # that exists across both the uv venv and the Visualizer interpreter.
+    app.router.on_shutdown.append(close_persistent_cli_agents)
+
     @app.post("/chat/{session_id}")
     async def chat_sse(request: Request, session_id: str):
         body = await request.json()
@@ -217,6 +250,16 @@ def setup_backend(app: FastAPI) -> None:
             agent = agents.get(("github copilot", session_id))
             if agent:
                 await cancel_gh_stream(agent)
+        elif lm_type == "github copilot cli":
+            from ask_githubcopilot_cli import cancel_gh_cli_stream
+            agent = agents.get(("github copilot cli", session_id))
+            if agent:
+                await cancel_gh_cli_stream(agent)
+        elif lm_type == "github copilot cli persistent":
+            from ask_githubcopilot_cli_persistent import cancel_gh_cli_persistent_stream
+            agent = agents.get(("github copilot cli persistent", session_id))
+            if agent:
+                await cancel_gh_cli_persistent_stream(agent)
         return {"status": "interrupted", "session_id": session_id}
 
     @app.post("/permission/{session_id}")

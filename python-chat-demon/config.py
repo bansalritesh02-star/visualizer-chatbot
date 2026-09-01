@@ -12,8 +12,41 @@ DEFAULT_GH_MODEL: str = "claude-sonnet-4.6"
 
 MCP_CONFIG_FILE: Path = Path(__file__).with_name("mcp.json")
 
+# Agent skills live beside python-chat-demon (visualizer-chatbot/skills/<name>/SKILL.md).
+# Resolve from this file, not Path.cwd(), because Visualizer starts the backend
+# with the design directory as cwd.
+SKILLS_DIR: Path = Path(__file__).resolve().parent.parent / "skills"
+
+
+def apply_copilot_skills_env(env: dict[str, str], skills_dir: Path | None = None) -> dict[str, str]:
+    """Make Copilot CLI load Visualizer SKILL.md packages.
+
+    The SDK takes ``skill_directories=[skills_dir]``. Copilot CLI does not.
+    Extra skill trees are discovered only through ``COPILOT_SKILLS_DIRS``
+    (comma-separated dirs that *contain* skill folders). ``--add-dir`` only
+    loads ``.github/skills`` under that path, so it is not equivalent.
+    """
+    target = SKILLS_DIR if skills_dir is None else skills_dir
+    if not target.is_dir():
+        return env
+    extra = str(target)
+    existing = [part.strip() for part in env.get("COPILOT_SKILLS_DIRS", "").split(",") if part.strip()]
+    if extra not in existing:
+        existing.append(extra)
+        env["COPILOT_SKILLS_DIRS"] = ",".join(existing)
+    return env
+
+
+def count_skill_packages(skills_dir: Path | None = None) -> int:
+    target = SKILLS_DIR if skills_dir is None else skills_dir
+    if not target.is_dir():
+        return 0
+    return sum(1 for child in target.iterdir() if child.is_dir() and (child / "SKILL.md").is_file())
+
 # lm_type values accepted by /chat/{session_id}:
-#   "dvt llms", "claude agent", "claude sdk agent", "fuse ai", "github copilot"
+#   "dvt llms", "claude agent", "claude sdk agent", "fuse ai",
+#   "github copilot", "github copilot cli",
+#   "github copilot cli persistent"
 
 
 def load_mcp_servers(include_tools: bool = False) -> dict[str, dict[str, Any]]:

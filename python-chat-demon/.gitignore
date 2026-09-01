@@ -10,5 +10,6 @@ wheels/
 .venv
 
 .claude_skills_plugin
+.copilot-cli-workspace/
 
 

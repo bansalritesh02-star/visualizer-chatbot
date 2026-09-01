@@ -35,7 +35,6 @@ yarn-error.log*
 pnpm-debug.log*
 
 # Editor and local tool state
-.vscode/
 .idea/
 .codesight/
 
