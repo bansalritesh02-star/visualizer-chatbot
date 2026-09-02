@@ -44,10 +44,9 @@ def count_skill_packages(skills_dir: Path | None = None) -> int:
     return sum(1 for child in target.iterdir() if child.is_dir() and (child / "SKILL.md").is_file())
 
 # lm_type values accepted by /chat/{session_id}:
-#   "dvt llms", "claude agent", "claude sdk agent",
-#   "claude cli persistent", "fuse ai",
-#   "github copilot", "github copilot cli",
-#   "github copilot cli persistent"
+#   "github copilot", "github copilot cli persistent", "github copilot cli",
+#   "claude cli persistent", "claude sdk agent", "claude agent", "fuse ai",
+#   "dvt llms"
 
 
 def load_mcp_servers(include_tools: bool = False) -> dict[str, dict[str, Any]]:

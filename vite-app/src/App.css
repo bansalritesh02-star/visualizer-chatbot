@@ -225,6 +225,8 @@
 .chat-header-controls .agent-selection-popup {
   top: calc(100% + 8px);
   bottom: auto;
+  max-height: min(50vh, 400px);
+  overflow-y: auto;
   border: 1px solid var(--color-header-border);
   border-radius: 10px;
   background: var(--bg-input);
@@ -238,6 +240,21 @@
 
 .chat-header-controls .agent-selection-option:hover {
   background: var(--color-header-hover);
+}
+
+.chat-header-controls .agent-selection-header {
+  padding: 8px 12px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+  letter-spacing: 0.5px;
+}
+
+.chat-header-controls .agent-selection-divider {
+  height: 1px;
+  background: var(--color-header-border);
+  margin: 4px 0;
 }
 
 /* ── Message list ─────────────────────────────────────────────────────────── */
@@ -519,7 +536,7 @@
   max-width: min(280px, 90vw);
   /* The popup is clipped by .chat-container's overflow:hidden, so cap its
      height against the viewport and scroll instead of losing options. */
-  max-height: min(50vh, 320px);
+  max-height: min(50vh, 400px);
   overflow-y: auto;
   overscroll-behavior: contain;
   background: var(--bg-input);
@@ -540,11 +557,26 @@
   color: var(--color-text);
   cursor: pointer;
   flex: 0 0 auto;
-  white-space: nowrap;
+  width: 100%;
 }
 
 .agent-selection-option:hover {
   background: var(--bg-code-inline);
+}
+
+.agent-selection-header {
+  padding: 8px 12px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--color-text-muted, #999);
+  letter-spacing: 0.5px;
+}
+
+.agent-selection-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 4px 0;
 }
 
 .message-input-row {

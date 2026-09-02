@@ -1,7 +1,29 @@
 import { useEffect, useRef, useState } from 'react'
 
-export const agentOptions = ['github copilot', 'github copilot cli', 'github copilot cli persistent', 'DVT LLMs', 'claude agent', 'claude sdk agent', 'claude cli persistent', 'fuse ai'] as const
+export const agentOptions = ['github copilot', 'claude sdk agent', 'github copilot cli persistent', 'claude cli persistent', 'github copilot cli', 'fuse ai', 'DVT LLMs', 'claude agent'] as const
 export type AgentOption = (typeof agentOptions)[number]
+
+const agentDisplayNames: Record<AgentOption, string> = {
+  'github copilot': 'Github Copilot SDK',
+  'github copilot cli persistent': 'Github Copilot CLI - Persistent',
+  'github copilot cli': 'Github Copilot CLI - OneShot',
+  'claude cli persistent': 'Claude Code CLI - Persistent',
+  'claude sdk agent': 'Claude Code SDK',
+  'claude agent': 'Claude Code LLM',
+  'fuse ai': 'FUSE LLM',
+  'DVT LLMs': 'DVT LLM',
+}
+
+type AgentGroup = {
+  label: string
+  agents: AgentOption[]
+}
+
+const agentGroups: AgentGroup[] = [
+  { label: 'SDK based', agents: ['github copilot', 'claude sdk agent'] },
+  { label: 'CLI based', agents: ['github copilot cli persistent', 'claude cli persistent', 'github copilot cli'] },
+  { label: 'Direct LLM', agents: ['claude agent', 'fuse ai', 'DVT LLMs'] },
+]
 
 type AgentSelectionProps = {
   selectedAgent: AgentOption
@@ -45,14 +67,20 @@ export function AgentSelection({ selectedAgent, onSelectAgent, disabled = false 
         onClick={() => setIsOpen((prev) => !prev)}
         disabled={disabled}
       >
-        {selectedAgent}
+        {agentDisplayNames[selectedAgent]}
       </button>
       {isOpen ? (
         <div className="agent-selection-popup">
-          {agentOptions.map((agent) => (
-            <button key={agent} type="button" className="agent-selection-option" onClick={() => handleSelect(agent)}>
-              {agent}
-            </button>
+          {agentGroups.map((group, groupIndex) => (
+            <div key={`group-${groupIndex}`}>
+              <div className="agent-selection-header">{group.label}</div>
+              {group.agents.map((agent) => (
+                <button key={agent} type="button" className="agent-selection-option" onClick={() => handleSelect(agent)}>
+                  {agentDisplayNames[agent]}
+                </button>
+              ))}
+              {groupIndex < agentGroups.length - 1 && <div className="agent-selection-divider" />}
+            </div>
           ))}
         </div>
       ) : null}
