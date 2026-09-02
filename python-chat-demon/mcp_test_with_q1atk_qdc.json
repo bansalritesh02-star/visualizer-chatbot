@@ -1,0 +1,16 @@
+{
+    "questa-visualizer-service": {
+        "url": "http://localhost:8080/sse/",
+        "type": "sse"
+    },
+    "q1_qdc_personal": {
+        "command": "/s/rbansal/git_repo/q1_qdc_personal/.venv/bin/q1-qdc-personal-server",
+        "args": [
+            "--transport",
+            "stdio"
+        ],
+        "env": {
+            "Q1QDC_CONFIG": "/s/rbansal/git_repo/q1_qdc_personal/qdc.yaml"
+        }
+    }
+}

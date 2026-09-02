@@ -1,0 +1,15 @@
+{
+    "questa-visualizer-service": {
+        "url": "http://localhost:8080/sse/",
+        "type": "sse"
+    },
+    "questa-debug-controller": {
+        "type": "stdio",
+        "command": "/home/rbansal/visualizer-chatbot/python-chat-demon/.venv/bin/python3",
+        "args": [
+            "/bata/rbansal/mainline_vis_agentic/modeltech/linux_x86_64/grpc_client/qdc_mcp_server.py",
+            "--port",
+            "50053"
+        ]
+    }
+}
