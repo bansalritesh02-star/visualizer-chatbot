@@ -70,13 +70,24 @@ def _cached_agent_is_alive(agent: Any) -> bool:
 
 
 async def _close_cached_agent(agent: Any) -> None:
-    """Best-effort teardown for CLI ``close()`` or SDK ``disconnect()``."""
-    for method_name in ("close", "disconnect"):
-        method = getattr(agent, method_name, None)
-        if callable(method):
-            with suppress(Exception):
-                await method()
+    """Best-effort teardown for CLI ``close()`` or SDK ``disconnect()``.
+
+    Copilot Session.close() is a canvas API that requires extra arguments.
+    Fall through to ``disconnect()`` when a no-arg ``close()`` raises TypeError.
+    """
+    close = getattr(agent, "close", None)
+    if callable(close):
+        try:
+            await close()
             return
+        except TypeError:
+            pass
+        except Exception:
+            return
+    disconnect = getattr(agent, "disconnect", None)
+    if callable(disconnect):
+        with suppress(Exception):
+            await disconnect()
 
 
 async def _retire_other_session_agents(session_id: str, keep_lm_type: str) -> None:
@@ -239,13 +250,14 @@ def setup_backend(app: FastAPI) -> None:
             agent
             for (lm_type, _session_id), agent in tuple(agents.items())
             if lm_type in {
+                "github copilot",
                 "github copilot cli persistent",
                 "claude cli persistent",
             }
         ]
         if persistent_agents:
             await asyncio.gather(
-                *(agent.close() for agent in persistent_agents),
+                *(_close_cached_agent(agent) for agent in persistent_agents),
                 return_exceptions=True,
             )
 

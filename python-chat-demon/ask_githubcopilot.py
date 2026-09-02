@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import suppress
 from fastapi import WebSocket
 
 from pathlib import Path
@@ -12,10 +13,69 @@ from copilot.session_events import (
 )
 
 import permission_bridge as pb
-from config import load_mcp_servers
-#get skills directory. This is in the parent directory of the current working directory, named "skills".
-skills_dir = (Path.cwd().parent / "skills").resolve()
+from config import DEFAULT_GH_MODEL, SKILLS_DIR, count_skill_packages, load_mcp_servers
+
 mcpServers = load_mcp_servers(include_tools=True)
+
+
+def _workspace_cwd() -> str:
+    """Directory Copilot should treat as the project (Read/Bash default).
+
+    Visualizer starts this backend with the design directory as process cwd.
+    Override with ``COPILOT_SDK_CWD`` when that is not true.
+    """
+    explicit = os.environ.get("COPILOT_SDK_CWD", "").strip()
+    if explicit:
+        path = Path(explicit).expanduser().resolve()
+        if not path.is_dir():
+            raise FileNotFoundError(f"COPILOT_SDK_CWD={explicit!r} is not a directory")
+        return str(path)
+    return str(Path.cwd().resolve())
+
+
+def _resolve_model() -> str:
+    return os.environ.get("COPILOT_SDK_MODEL") or os.environ.get(
+        "COPILOT_CLI_MODEL", DEFAULT_GH_MODEL
+    )
+
+
+class PersistentCopilotSdkAgent:
+    """Owns both the Copilot SDK client (CLI process) and its session.
+
+    ``create_session`` returns a session whose ``close()`` is a canvas API, not
+    process teardown. Backend cache cleanup looks for ``close()`` first, so this
+    wrapper maps that to ``session.disconnect()`` + ``client.stop()``.
+    """
+
+    def __init__(self, client: CopilotClient, session) -> None:
+        self.client = client
+        self.session = session
+        self._closed = False
+
+    @property
+    def running(self) -> bool:
+        return not self._closed
+
+    def on(self, handler):
+        return self.session.on(handler)
+
+    async def send(self, prompt: str):
+        return await self.session.send(prompt)
+
+    async def send_and_wait(self, prompt: str):
+        return await self.session.send_and_wait(prompt)
+
+    async def abort(self) -> None:
+        await self.session.abort()
+
+    async def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        with suppress(Exception):
+            await self.session.disconnect()
+        with suppress(Exception):
+            await self.client.stop()
 
 # ============================================================================
 # Interactive permission handling
@@ -78,17 +138,29 @@ def unregister_gh_websocket(session_id: str) -> None:
     pb.unregister_websocket(session_id)
 
 
-async def create_gh_agent(session_id: str = "default"):
+async def create_gh_agent(session_id: str = "default") -> PersistentCopilotSdkAgent:
+    workspace = _workspace_cwd()
+    model = _resolve_model()
+    if SKILLS_DIR.is_dir():
+        print(
+            f"[copilot-sdk] skills: {count_skill_packages()} packages from {SKILLS_DIR}",
+            flush=True,
+        )
+    else:
+        print(f"[copilot-sdk] WARNING: skills directory not found: {SKILLS_DIR}", flush=True)
+    print(f"[copilot-sdk] cwd={workspace} model={model}", flush=True)
+
     client = CopilotClient()
     await client.start()
     session = await client.create_session(
         on_permission_request=_make_permission_handler(session_id),
-        model="claude-sonnet-4.6",
+        model=model,
         streaming=True,
+        working_directory=workspace,
         mcp_servers=mcpServers,
-        skill_directories=[str(skills_dir)],)
-    
-    return session
+        skill_directories=[str(SKILLS_DIR)] if SKILLS_DIR.is_dir() else None,
+    )
+    return PersistentCopilotSdkAgent(client, session)
 
 async def _invoke_model_stream(agent, prompt: str, session_id: str):
     token_queue = asyncio.Queue()
@@ -241,20 +313,21 @@ async def main():
     session_id = "cli-session"
     print("Chat started. Type 'exit' or 'quit' to stop.")
 
-    while True:
-        prompt = input("You: ").strip()
-        if not prompt:
-            continue
-        if prompt.lower() in {"exit", "quit"}:
-            print("Bye")
-            break
+    try:
+        while True:
+            prompt = input("You: ").strip()
+            if not prompt:
+                continue
+            if prompt.lower() in {"exit", "quit"}:
+                print("Bye")
+                break
 
-        print("Assistant: ", end="", flush=True)
-        result = await _invoke_model(agent, prompt, session_id)
-        print(result)
-        #async for token in invoke_model_stream(agent, prompt, session_id):
-        #    print(token, end="", flush=True)
-        print()
+            print("Assistant: ", end="", flush=True)
+            result = await _invoke_model(agent, prompt, session_id)
+            print(result)
+            print()
+    finally:
+        await agent.close()
 
 if __name__ == "__main__":
     asyncio.run(main())

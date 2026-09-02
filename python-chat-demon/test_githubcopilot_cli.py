@@ -110,25 +110,17 @@ async def test_stream_maps_jsonl_from_subprocess(monkeypatch, tmp_path):
         json.dumps({"type": "assistant.message", "data": {"content": "Hello world"}}),
     ]
 
-    class FakeStream:
-        def __init__(self, payloads: list[str]):
-            self._payloads = [p.encode() + b"\n" for p in payloads]
-            self._i = 0
-
-        async def readline(self):
-            if self._i >= len(self._payloads):
-                return b""
-            item = self._payloads[self._i]
-            self._i += 1
-            return item
-
-        async def read(self, _n: int):
-            return b""
+    def fake_stream(payloads: list[str]) -> asyncio.StreamReader:
+        stream = asyncio.StreamReader()
+        for payload in payloads:
+            stream.feed_data(payload.encode() + b"\n")
+        stream.feed_eof()
+        return stream
 
     class FakeProc:
         def __init__(self):
-            self.stdout = FakeStream(lines)
-            self.stderr = FakeStream([])
+            self.stdout = fake_stream(lines)
+            self.stderr = fake_stream([])
             self.returncode = None
 
         async def wait(self):

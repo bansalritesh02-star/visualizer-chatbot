@@ -20,6 +20,7 @@ from fastapi import WebSocket
 
 import permission_bridge as pb
 from config import DEFAULT_CLAUDE_MODEL, SKILLS_DIR, count_skill_packages, load_mcp_servers
+from jsonl_stream import STREAM_LIMIT, read_line
 
 _WORK_DIR = Path(__file__).resolve().parent
 _PLUGIN_ROOT = _WORK_DIR / ".claude_cli_skills_plugin"
@@ -252,6 +253,7 @@ class PersistentClaudeCliAgent:
             stderr=asyncio.subprocess.PIPE,
             cwd=str(workspace),
             env=_cli_env(),
+            limit=STREAM_LIMIT,
         )
         self._reader_task = asyncio.create_task(self._read_loop())
         self._stderr_task = asyncio.create_task(self._stderr_loop())
@@ -320,7 +322,7 @@ class PersistentClaudeCliAgent:
         failure: BaseException | None = None
         try:
             while True:
-                raw = await process.stdout.readline()
+                raw = await read_line(process.stdout)
                 if not raw:
                     break
                 try:
@@ -348,23 +350,39 @@ class PersistentClaudeCliAgent:
         except BaseException as exc:
             failure = exc
         finally:
-            if process.returncode is None:
-                with suppress(Exception):
-                    await process.wait()
-            if failure is None and not self._closed:
-                failure = RuntimeError(
-                    "Persistent Claude CLI process exited unexpectedly "
-                    f"(code {process.returncode})"
-                )
             if failure is not None:
+                # The child is normally still alive here, so the failure has to
+                # be reported without awaiting an exit that will never come.
+                print(
+                    f"[claude-cli-persistent] stdout reader failed: "
+                    f"{type(failure).__name__}: {failure}",
+                    flush=True,
+                )
                 self._fail_pending(failure)
+                # Nobody drains stdout any more, so the session is dead weight;
+                # drop it so the next turn starts a fresh process.
+                if process.returncode is None:
+                    with suppress(Exception):
+                        process.kill()
+            else:
+                # Clean EOF on stdout means the child is already on its way out.
+                if process.returncode is None:
+                    with suppress(Exception):
+                        await process.wait()
+                if not self._closed:
+                    self._fail_pending(
+                        RuntimeError(
+                            "Persistent Claude CLI process exited unexpectedly "
+                            f"(code {process.returncode})"
+                        )
+                    )
 
     async def _stderr_loop(self) -> None:
         process = self.process
         assert process is not None and process.stderr is not None
         try:
             while True:
-                raw = await process.stderr.readline()
+                raw = await read_line(process.stderr)
                 if not raw:
                     return
                 print(

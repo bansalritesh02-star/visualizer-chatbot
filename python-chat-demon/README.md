@@ -26,3 +26,7 @@ uv run start-sse-bundle
 ```
 
 The application will be available at `http://localhost:8765` with both frontend and backend running in a single process.
+
+## Tests
+
+See [TESTING.md](TESTING.md) for how to run pytest, including the hang-fix tests for large MCP / ACP JSON lines.

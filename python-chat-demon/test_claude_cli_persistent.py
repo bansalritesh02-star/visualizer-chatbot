@@ -10,6 +10,35 @@ import pytest
 import ask_claude_cli_persistent as persistent
 
 
+class _RaisingStream:
+    """stdout whose read fails while the child process stays alive."""
+
+    def __init__(self, error: BaseException) -> None:
+        self._error = error
+
+    async def readuntil(self, separator: bytes = b"\n") -> bytes:
+        raise self._error
+
+
+class _NeverExitingProcess:
+    """A child that keeps running, so ``wait()`` must never be awaited."""
+
+    pid = 4242
+
+    def __init__(self, stdout, returncode=None) -> None:
+        self.stdout = stdout
+        self.stderr = None
+        self.stdin = None
+        self.returncode = returncode
+        self.killed = False
+
+    async def wait(self) -> None:
+        await asyncio.Event().wait()
+
+    def kill(self) -> None:
+        self.killed = True
+
+
 def test_mcp_config_has_claude_cli_wrapper(monkeypatch):
     monkeypatch.setattr(
         persistent,
@@ -346,6 +375,45 @@ async def test_background_shell_task_does_not_defer_result():
     )
     agent._handle_provider_message({"type": "result", "is_error": False})
     assert agent._turn_done.done()
+
+
+@pytest.mark.asyncio
+async def test_stdout_reader_failure_ends_the_turn_instead_of_hanging():
+    agent = persistent.PersistentClaudeCliAgent(
+        "gui-session", "/bin/claude", "sonnet"
+    )
+    error = ValueError("Separator is not found, and chunk exceed the limit")
+    process = _NeverExitingProcess(_RaisingStream(error))
+    agent.process = process
+    agent._event_queue = asyncio.Queue()
+    agent._turn_done = asyncio.get_running_loop().create_future()
+
+    await asyncio.wait_for(agent._read_loop(), timeout=5)
+
+    with pytest.raises(ValueError, match="chunk exceed the limit"):
+        agent._turn_done.result()
+    assert agent._event_queue.get_nowait()["type"] == "error"
+    # The unreadable session must be dropped so the next turn gets a new one.
+    assert process.killed
+
+
+@pytest.mark.asyncio
+async def test_stdout_eof_still_reports_an_unexpected_exit():
+    agent = persistent.PersistentClaudeCliAgent(
+        "gui-session", "/bin/claude", "sonnet"
+    )
+    stdout = asyncio.StreamReader()
+    stdout.feed_eof()
+    process = _NeverExitingProcess(stdout, returncode=3)
+    agent.process = process
+    agent._event_queue = asyncio.Queue()
+    agent._turn_done = asyncio.get_running_loop().create_future()
+
+    await asyncio.wait_for(agent._read_loop(), timeout=5)
+
+    with pytest.raises(RuntimeError, match="exited unexpectedly"):
+        agent._turn_done.result()
+    assert not process.killed
 
 
 def test_cached_dead_persistent_agent_is_replaced():

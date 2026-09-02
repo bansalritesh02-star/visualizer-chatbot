@@ -31,6 +31,7 @@ from pathlib import Path
 from fastapi import WebSocket
 
 from config import DEFAULT_GH_MODEL, SKILLS_DIR, apply_copilot_skills_env, count_skill_packages, load_mcp_servers
+from jsonl_stream import STREAM_LIMIT, read_line
 _WORKSPACE_DIR = (Path(__file__).resolve().parent / ".copilot-cli-workspace").resolve()
 _CLI_SESSION_NS = uuid.UUID("8f3c1e2a-7b04-4d9e-9c6a-1f2e3d4c5b6a")
 
@@ -304,6 +305,7 @@ async def _invoke_model_stream(agent: GhCliAgent, prompt: str, session_id: str):
         stderr=asyncio.subprocess.PIPE,
         cwd=str(agent.work_dir),
         env=env,
+        limit=STREAM_LIMIT,
     )
     agent.process = proc
     assert proc.stdout is not None
@@ -321,7 +323,7 @@ async def _invoke_model_stream(agent: GhCliAgent, prompt: str, session_id: str):
     stderr_task = asyncio.create_task(_drain_stderr())
     try:
         while True:
-            line = await proc.stdout.readline()
+            line = await read_line(proc.stdout)
             if not line:
                 break
             decoded = line.decode("utf-8", errors="replace")

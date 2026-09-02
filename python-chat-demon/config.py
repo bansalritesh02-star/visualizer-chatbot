@@ -8,7 +8,7 @@ from typing import Any
 
 # Default model IDs per provider.
 DEFAULT_CLAUDE_MODEL: str = "claude-opus-4-8"
-DEFAULT_GH_MODEL: str = "claude-sonnet-4.6"
+DEFAULT_GH_MODEL: str = "gpt-5.6-sol"
 
 MCP_CONFIG_FILE: Path = Path(__file__).with_name("mcp.json")
 
