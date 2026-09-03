@@ -9,7 +9,7 @@ const agentDisplayNames: Record<AgentOption, string> = {
   'github copilot cli': 'Github Copilot CLI - OneShot',
   'claude cli persistent': 'Claude Code CLI - Persistent',
   'claude sdk agent': 'Claude Code SDK',
-  'claude agent': 'Claude Code LLM',
+  'claude agent': 'Claude LLM',
   'fuse ai': 'FUSE LLM',
   'DVT LLMs': 'DVT LLM',
 }
