@@ -29,4 +29,4 @@ The application will be available at `http://localhost:8765` with both frontend 
 
 ## Tests
 
-See [TESTING.md](TESTING.md) for how to run pytest, including the hang-fix tests for large MCP / ACP JSON lines.
+See [TESTING.md](TESTING.md) for how to run pytest smoke tests in the `smoke_tests/` directory, including the hang-fix tests for large MCP / ACP JSON lines.
