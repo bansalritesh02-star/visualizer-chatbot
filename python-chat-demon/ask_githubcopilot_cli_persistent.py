@@ -156,6 +156,11 @@ class PersistentCopilotCliAgent:
             "--model",
             self.model,
             "--no-auto-update",
+            # ACP session/new's mcpServers param is not reliably honored by the
+            # CLI; --additional-mcp-config is the documented way to make this
+            # session use mcp.json instead of only ~/.copilot/mcp-config.json.
+            "--additional-mcp-config",
+            json.dumps({"mcpServers": load_mcp_servers()}),
         ]
         if SKILLS_DIR.is_dir():
             argv.extend(["--add-dir", str(SKILLS_DIR)])
