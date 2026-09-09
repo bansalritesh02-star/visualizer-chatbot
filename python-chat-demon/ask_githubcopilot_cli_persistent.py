@@ -14,16 +14,21 @@ import json
 import os
 import shutil
 from contextlib import suppress
-from pathlib import Path
 from typing import Any
 
 from fastapi import WebSocket
 
 import permission_bridge as pb
-from config import DEFAULT_GH_MODEL, SKILLS_DIR, apply_copilot_skills_env, count_skill_packages, load_mcp_servers
+from config import (
+    DEFAULT_GH_MODEL,
+    SKILLS_DIR,
+    apply_copilot_skills_env,
+    count_skill_packages,
+    load_mcp_servers,
+    resolve_workspace_cwd,
+)
 from jsonl_stream import STREAM_LIMIT, read_line
 
-_WORK_DIR = Path(__file__).resolve().parent
 _RPC_TIMEOUT_SECONDS = 60.0
 _PROMPT_TIMEOUT_SECONDS = 1800.0
 
@@ -166,15 +171,16 @@ class PersistentCopilotCliAgent:
             argv.extend(["--add-dir", str(SKILLS_DIR)])
 
         env = apply_copilot_skills_env(os.environ.copy())
+        workspace = resolve_workspace_cwd()
         if SKILLS_DIR.is_dir():
             print(
-                f"[copilot-cli-persistent] skills: {count_skill_packages()} "
+                f"[copilot-cli-persistent] cwd={workspace}; skills: {count_skill_packages()} "
                 f"packages from {SKILLS_DIR}",
                 flush=True,
             )
         else:
             print(
-                f"[copilot-cli-persistent] WARNING: skills directory not found: {SKILLS_DIR}",
+                f"[copilot-cli-persistent] cwd={workspace}; WARNING: skills directory not found: {SKILLS_DIR}",
                 flush=True,
             )
 
@@ -183,7 +189,7 @@ class PersistentCopilotCliAgent:
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
-            cwd=str(_WORK_DIR),
+            cwd=str(workspace),
             env=env,
             limit=STREAM_LIMIT,
         )
@@ -212,7 +218,7 @@ class PersistentCopilotCliAgent:
             session = await self._request(
                 "session/new",
                 {
-                    "cwd": str(_WORK_DIR),
+                    "cwd": str(workspace),
                     "mcpServers": _mcp_servers_as_acp(),
                 },
                 timeout=_RPC_TIMEOUT_SECONDS,
@@ -223,7 +229,7 @@ class PersistentCopilotCliAgent:
             self.acp_session_id = acp_session_id
             print(
                 f"[copilot-cli-persistent] started pid={self.process.pid} "
-                f"acp_session={self.acp_session_id}",
+                f"acp_session={self.acp_session_id} cwd={workspace}",
                 flush=True,
             )
         except BaseException:

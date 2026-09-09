@@ -28,7 +28,7 @@ from claude_agent_sdk import (
 from claude_agent_sdk.types import StreamEvent
 
 import permission_bridge as pb
-from config import DEFAULT_CLAUDE_MODEL, load_mcp_servers
+from config import DEFAULT_CLAUDE_MODEL, load_mcp_servers, resolve_workspace_cwd
 
 load_dotenv(dotenv_path=Path(__file__).parent / ".env")
 
@@ -151,15 +151,23 @@ def _make_can_use_tool(session_id: str):
 async def create_claude_sdk_agent(session_id: str = "default") -> ClaudeSDKClient:
     """Create a ClaudeSDKClient session with MCP + progressive skills."""
     plugin_root = _ensure_skills_plugin()
+    workspace = resolve_workspace_cwd()
+    extra_dirs: list[str | Path] = []
+    if _SKILLS_DIR.is_dir():
+        try:
+            _SKILLS_DIR.relative_to(workspace)
+        except ValueError:
+            extra_dirs.append(_SKILLS_DIR)
     print(
-        f"[claude-sdk] Skills plugin: {plugin_root} -> {_SKILLS_DIR}",
+        f"[claude-sdk] cwd={workspace}; skills plugin: {plugin_root} -> {_SKILLS_DIR}",
         flush=True,
     )
 
     options = ClaudeAgentOptions(
         model=MODEL,
         system_prompt=SYSTEM_PROMPT,
-        cwd=str(Path(__file__).resolve().parent),
+        cwd=str(workspace),
+        add_dirs=extra_dirs,
         # Avoid pulling unrelated user/project Claude Code settings; skills come
         # from the explicit local plugin below.
         setting_sources=[],

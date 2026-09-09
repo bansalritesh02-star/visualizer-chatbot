@@ -21,7 +21,7 @@ from deepagents.middleware import SkillsMiddleware
 from fastapi import WebSocket
 
 import permission_bridge as pb
-from config import load_mcp_servers
+from config import SKILLS_DIR, load_mcp_servers, resolve_workspace_cwd
 
 # Per-session cancel events.  Set by cancel_stream() to interrupt an
 # in-flight _invoke_model_stream() call gracefully.
@@ -45,8 +45,8 @@ endpoint_url = os.getenv('ENDPOINT_URL')
 
 print(openai_api_key, endpoint_url)
 
-#get skills directory. This is in the parent directory of the current working directory, named "skills".
-skills_dir = (Path.cwd().parent / "skills").resolve()
+# Skills live beside python-chat-demon; do not derive them from process cwd.
+skills_dir = SKILLS_DIR
 
 # Critical skills summary for system prompt (token-efficient hybrid approach)
 _CRITICAL_SKILLS_SUMMARY = """
@@ -258,7 +258,9 @@ async def create_my_agent(session_id: str = "default"):
         api_key=openai_api_key,
     )
     tools = await create_tool_list(session_id)
-    backend = FilesystemBackend(virtual_mode=False)
+    workspace = resolve_workspace_cwd()
+    print(f"[dvt-llms] cwd={workspace}; skills={skills_dir}", flush=True)
+    backend = FilesystemBackend(root_dir=workspace, virtual_mode=False)
     agent = create_agent(model=model,
                         tools=tools,
                         system_prompt='''

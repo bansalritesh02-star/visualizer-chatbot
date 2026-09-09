@@ -2,7 +2,6 @@ import asyncio
 from contextlib import suppress
 from fastapi import WebSocket
 
-from pathlib import Path
 import os
 
 from copilot import CopilotClient, SessionEvent, SessionEventType
@@ -13,24 +12,14 @@ from copilot.session_events import (
 )
 
 import permission_bridge as pb
-from config import DEFAULT_GH_MODEL, SKILLS_DIR, count_skill_packages, load_mcp_servers
+from config import DEFAULT_GH_MODEL, SKILLS_DIR, count_skill_packages, load_mcp_servers, resolve_workspace_cwd
 
 mcpServers = load_mcp_servers(include_tools=True)
 
 
 def _workspace_cwd() -> str:
-    """Directory Copilot should treat as the project (Read/Bash default).
-
-    Visualizer starts this backend with the design directory as process cwd.
-    Override with ``COPILOT_SDK_CWD`` when that is not true.
-    """
-    explicit = os.environ.get("COPILOT_SDK_CWD", "").strip()
-    if explicit:
-        path = Path(explicit).expanduser().resolve()
-        if not path.is_dir():
-            raise FileNotFoundError(f"COPILOT_SDK_CWD={explicit!r} is not a directory")
-        return str(path)
-    return str(Path.cwd().resolve())
+    """Directory Copilot should treat as the project (Read/Bash default)."""
+    return str(resolve_workspace_cwd())
 
 
 def _resolve_model() -> str:

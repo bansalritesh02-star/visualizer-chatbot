@@ -17,10 +17,10 @@ def test_skills_dir_is_sibling_of_python_chat_demon():
 def test_workspace_cwd_uses_env_then_process_cwd(monkeypatch, tmp_path):
     design = tmp_path / "waveform"
     design.mkdir()
-    monkeypatch.setenv("COPILOT_SDK_CWD", str(design))
+    monkeypatch.setenv("AGENT_WORKSPACE_CWD", str(design))
     assert sdk._workspace_cwd() == str(design.resolve())
 
-    monkeypatch.delenv("COPILOT_SDK_CWD")
+    monkeypatch.delenv("AGENT_WORKSPACE_CWD")
     monkeypatch.chdir(design)
     assert sdk._workspace_cwd() == str(design.resolve())
 

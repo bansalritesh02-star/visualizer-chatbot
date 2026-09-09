@@ -10,14 +10,14 @@ from mcp.client.sse import sse_client
 from mcp import ClientSession
 
 import permission_bridge as pb
-from config import DEFAULT_CLAUDE_MODEL, load_mcp_url
+from config import DEFAULT_CLAUDE_MODEL, SKILLS_DIR, load_mcp_url, resolve_workspace_cwd
 
 load_dotenv(dotenv_path=Path(__file__).parent / ".env")
 
 MODEL = os.getenv("CLAUDE_MODEL", DEFAULT_CLAUDE_MODEL)
 MCP_URL = load_mcp_url()
 
-_SKILLS_DIR = (Path(__file__).resolve().parent.parent / "skills").resolve()
+_SKILLS_DIR = SKILLS_DIR
 
 # --- Persistent MCP session ---------------------------------------------------
 # We keep a single ClientSession alive for the process lifetime instead of
@@ -192,19 +192,17 @@ def _read_skill(skill_name: str, include_references: bool = False) -> str:
 
 _SKILLS_SECTION = _build_skills_catalog_section(_skill_catalog)
 
-SYSTEM_PROMPT = (
-    "You are Claude, an AI assistant made by Anthropic, acting as the Visualizer assistant. "
-    "You have access to tools that let you interact with the Questa/ModelSim Visualizer waveform viewer. "
-    "Use those tools to help users inspect signals, waveforms, design hierarchy, and run Tcl commands in the Visualizer. "
-    "Prefer calling `read_skill` for detailed Tcl/reference content instead of guessing command syntax."
-    + _SKILLS_SECTION
-)
-
-print(
-    f"[claude] Progressive skills: {len(_skill_catalog)} catalog entries "
-    f"from {_SKILLS_DIR}",
-    flush=True,
-)
+def _system_prompt() -> str:
+    workspace = resolve_workspace_cwd()
+    return (
+        "You are Claude, an AI assistant made by Anthropic, acting as the Visualizer assistant. "
+        "You have access to tools that let you interact with the Questa/ModelSim Visualizer waveform viewer. "
+        "Use those tools to help users inspect signals, waveforms, design hierarchy, and run Tcl commands in the Visualizer. "
+        f"The design/project working directory is {workspace}. "
+        "Treat relative file paths as relative to that directory. "
+        "Prefer calling `read_skill` for detailed Tcl/reference content instead of guessing command syntax."
+        + _SKILLS_SECTION
+    )
 
 _base_url = os.getenv("ANTHROPIC_BASE_URL")
 
@@ -245,6 +243,12 @@ _histories: _LRUHistoryDict = _LRUHistoryDict(_MAX_SESSIONS)
 
 
 async def create_claude_agent():
+    workspace = resolve_workspace_cwd()
+    print(
+        f"[claude] cwd={workspace}; progressive skills: {len(_skill_catalog)} "
+        f"catalog entries from {_SKILLS_DIR}",
+        flush=True,
+    )
     kwargs = {}
     if _base_url:
         kwargs["base_url"] = _base_url
@@ -403,7 +407,7 @@ async def _invoke_model_stream(client, prompt: str, session_id: str):
                 async with client.messages.stream(
                     model=MODEL,
                     max_tokens=16000,
-                    system=SYSTEM_PROMPT,
+                    system=_system_prompt(),
                     tools=tools,
                     messages=history,
                 ) as stream:
@@ -481,7 +485,7 @@ async def _invoke_model(client, prompt: str, session_id: str) -> str:
         response = await client.messages.create(
             model=MODEL,
             max_tokens=16000,
-            system=SYSTEM_PROMPT,
+            system=_system_prompt(),
             tools=tools,
             messages=history,
         )

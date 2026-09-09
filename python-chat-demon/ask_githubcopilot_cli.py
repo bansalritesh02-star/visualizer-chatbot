@@ -30,9 +30,16 @@ from pathlib import Path
 
 from fastapi import WebSocket
 
-from config import DEFAULT_GH_MODEL, SKILLS_DIR, apply_copilot_skills_env, count_skill_packages, load_mcp_servers
+from config import (
+    DEFAULT_GH_MODEL,
+    SKILLS_DIR,
+    apply_copilot_skills_env,
+    count_skill_packages,
+    load_mcp_servers,
+    resolve_workspace_cwd,
+)
 from jsonl_stream import STREAM_LIMIT, read_line
-_WORKSPACE_DIR = (Path(__file__).resolve().parent / ".copilot-cli-workspace").resolve()
+_CONFIG_DIR = (Path(__file__).resolve().parent / ".copilot-cli-workspace").resolve()
 _CLI_SESSION_NS = uuid.UUID("8f3c1e2a-7b04-4d9e-9c6a-1f2e3d4c5b6a")
 
 
@@ -113,9 +120,15 @@ def _check_user_mcp_config() -> None:
 
 
 def _ensure_workspace() -> tuple[Path, Path]:
-    _WORKSPACE_DIR.mkdir(parents=True, exist_ok=True)
+    """Return (agent_cwd, mcp_config_path).
+
+    MCP config is written next to the daemon. The CLI process cwd is the
+    design/project directory so Read/Bash see the Visualizer design, not
+    python-chat-demon.
+    """
+    _CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     _check_user_mcp_config()
-    return _WORKSPACE_DIR, _mcp_servers_file(_WORKSPACE_DIR)
+    return resolve_workspace_cwd(), _mcp_servers_file(_CONFIG_DIR)
 
 
 def _build_cli_argv(agent: GhCliAgent, prompt: str) -> list[str]:
@@ -243,11 +256,14 @@ async def create_gh_cli_agent(session_id: str = "default") -> GhCliAgent:
     work_dir, mcp_config_path = _ensure_workspace()
     if SKILLS_DIR.is_dir():
         print(
-            f"[copilot-cli] skills: {count_skill_packages()} packages from {SKILLS_DIR}",
+            f"[copilot-cli] cwd={work_dir}; skills: {count_skill_packages()} packages from {SKILLS_DIR}",
             flush=True,
         )
     else:
-        print(f"[copilot-cli] WARNING: skills directory not found: {SKILLS_DIR}", flush=True)
+        print(
+            f"[copilot-cli] cwd={work_dir}; WARNING: skills directory not found: {SKILLS_DIR}",
+            flush=True,
+        )
     return GhCliAgent(
         session_id=session_id,
         cli_session_id=_cli_session_uuid(session_id),

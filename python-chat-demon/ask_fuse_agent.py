@@ -15,7 +15,7 @@ from mcp.client.sse import sse_client
 from mcp import ClientSession
 
 import permission_bridge as pb
-from config import load_mcp_servers
+from config import SKILLS_DIR, load_mcp_servers, resolve_workspace_cwd
 
 load_dotenv(dotenv_path=Path(__file__).parent / ".env")
 
@@ -30,7 +30,7 @@ MCP_SERVERS = load_mcp_servers()
 MCP_URL = MCP_SERVERS["questa-visualizer-service"]["url"]
 
 _SIEMENS_CA = "/etc/pki/tls/certs/ca-bundle.crt"
-_SKILLS_DIR = (Path(__file__).resolve().parent.parent / "skills").resolve()
+_SKILLS_DIR = SKILLS_DIR
 _FRONTMATTER_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*\n?", re.DOTALL)
 
 
@@ -245,21 +245,19 @@ def _read_skill(skill_name: str, include_references: bool = False) -> str:
 
 _SKILLS_SECTION = _build_skills_catalog_section(_skill_catalog)
 
-SYSTEM_PROMPT = SystemMessage(content=(
-    "You are FuSe AI, a Siemens EDA assistant integrated into the Visualizer waveform viewer. "
-    "You have access to tools that let you interact with the Questa/ModelSim Visualizer waveform viewer. "
-    "Use those tools to help users inspect signals, waveforms, design hierarchy, and run Tcl commands in the Visualizer. "
-    "Help users with HDL debugging, signal analysis, and waveform inspection. "
-    "Prefer calling `read_skill` for detailed Tcl/reference content instead of guessing command syntax. "
-    "Format responses in Markdown where appropriate."
-    + _SKILLS_SECTION
-))
-
-print(
-    f"[fuse] Progressive skills: {len(_skill_catalog)} catalog entries "
-    f"from {_SKILLS_DIR}",
-    flush=True,
-)
+def _system_prompt() -> SystemMessage:
+    workspace = resolve_workspace_cwd()
+    return SystemMessage(content=(
+        "You are FuSe AI, a Siemens EDA assistant integrated into the Visualizer waveform viewer. "
+        "You have access to tools that let you interact with the Questa/ModelSim Visualizer waveform viewer. "
+        "Use those tools to help users inspect signals, waveforms, design hierarchy, and run Tcl commands in the Visualizer. "
+        "Help users with HDL debugging, signal analysis, and waveform inspection. "
+        f"The design/project working directory is {workspace}. "
+        "Treat relative file paths as relative to that directory. "
+        "Prefer calling `read_skill` for detailed Tcl/reference content instead of guessing command syntax. "
+        "Format responses in Markdown where appropriate."
+        + _SKILLS_SECTION
+    ))
 
 # Maximum number of concurrent session histories to keep in memory.
 # When the cap is exceeded the oldest session is evicted (LRU policy).
@@ -322,6 +320,12 @@ def cancel_fuse_stream(session_id: str) -> None:
 
 
 async def create_fuse_agent():
+    workspace = resolve_workspace_cwd()
+    print(
+        f"[fuse] cwd={workspace}; progressive skills: {len(_skill_catalog)} "
+        f"catalog entries from {_SKILLS_DIR}",
+        flush=True,
+    )
     if not FUSE_API_URL:
         raise RuntimeError(
             "FUSE_API_URL is not set in .env. "
@@ -491,7 +495,7 @@ async def _run_tool_with_permission(
 
 
 async def _invoke_fuse_stream(model, prompt: str, session_id: str):
-    history = _histories.setdefault(session_id, [SYSTEM_PROMPT])
+    history = _histories.setdefault(session_id, [_system_prompt()])
     history.append(HumanMessage(content=prompt))
 
     cancel_event = asyncio.Event()
@@ -579,7 +583,7 @@ async def _invoke_fuse_stream(model, prompt: str, session_id: str):
 
 
 async def _invoke_fuse(model, prompt: str, session_id: str) -> str:
-    history = _histories.setdefault(session_id, [SYSTEM_PROMPT])
+    history = _histories.setdefault(session_id, [_system_prompt()])
     history.append(HumanMessage(content=prompt))
 
     while True:

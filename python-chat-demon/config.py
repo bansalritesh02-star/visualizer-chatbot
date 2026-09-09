@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -13,9 +14,44 @@ DEFAULT_GH_MODEL: str = "gpt-5.6-sol"
 MCP_CONFIG_FILE: Path = Path(__file__).with_name("mcp.json")
 
 # Agent skills live beside python-chat-demon (visualizer-chatbot/skills/<name>/SKILL.md).
-# Resolve from this file, not Path.cwd(), because Visualizer starts the backend
-# with the design directory as cwd.
+# Resolve from this file, not Path.cwd(). Visualizer's QProcess cwd is
+# python-chat-demon; the design directory is --sessions_work_dir / env.
 SKILLS_DIR: Path = Path(__file__).resolve().parent.parent / "skills"
+
+# Design/project directory for agent Read/Bash. Visualizer starts bundle.py
+# with cwd=python-chat-demon; the design path is --sessions_work_dir or this env.
+AGENT_WORKSPACE_CWD_ENV = "AGENT_WORKSPACE_CWD"
+
+
+def resolve_workspace_cwd() -> Path:
+    """Directory agents should treat as the project (Read/Bash default).
+
+    Preference: ``AGENT_WORKSPACE_CWD``, then process cwd.
+    ``bundle.apply_workspace_cwd`` publishes this from ``--sessions_work_dir``.
+    """
+    explicit = os.environ.get(AGENT_WORKSPACE_CWD_ENV, "").strip()
+    if explicit:
+        path = Path(explicit).expanduser().resolve()
+        if not path.is_dir():
+            raise FileNotFoundError(
+                f"{AGENT_WORKSPACE_CWD_ENV}={explicit!r} is not a directory"
+            )
+        return path
+    return Path.cwd().resolve()
+
+
+def apply_workspace_cwd(path: Path | str | None = None) -> Path:
+    """Publish the design cwd so every agent backend sees the same workspace."""
+    if path is not None:
+        workspace = Path(path).expanduser().resolve()
+        if not workspace.is_dir():
+            raise FileNotFoundError(
+                f"sessions work directory does not exist or is not a directory: {path}"
+            )
+    else:
+        workspace = resolve_workspace_cwd()
+    os.environ[AGENT_WORKSPACE_CWD_ENV] = str(workspace)
+    return workspace
 
 
 def apply_copilot_skills_env(env: dict[str, str], skills_dir: Path | None = None) -> dict[str, str]:

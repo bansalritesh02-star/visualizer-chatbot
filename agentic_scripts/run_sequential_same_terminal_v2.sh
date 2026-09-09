@@ -106,7 +106,7 @@ export VIS_AGENT_PYTHON="/home/$USER/python_custom_venvs/python_agentic_package_
 export VIS_GRPC_PORT=50051
 export VIS_START_MCP_SERVER=1
 export VISUALIZER_CHATBOT_BACKEND="$CHAT_DAEMON_PATH"
-export COPILOT_SDK_CWD="$DESIGN_TESTCASE_PATH" 
+export AGENT_WORKSPACE_CWD="$DESIGN_TESTCASE_PATH" 
 
 eval "$TEST +external_client+$VISUALIZER_PATH/devapps/visualizer/linux_x86_64/vxcWebEngineChatBot.so"
 

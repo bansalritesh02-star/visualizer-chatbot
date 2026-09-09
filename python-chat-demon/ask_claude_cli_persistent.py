@@ -19,7 +19,13 @@ from dotenv import load_dotenv
 from fastapi import WebSocket
 
 import permission_bridge as pb
-from config import DEFAULT_CLAUDE_MODEL, SKILLS_DIR, count_skill_packages, load_mcp_servers
+from config import (
+    DEFAULT_CLAUDE_MODEL,
+    SKILLS_DIR,
+    count_skill_packages,
+    load_mcp_servers,
+    resolve_workspace_cwd,
+)
 from jsonl_stream import STREAM_LIMIT, read_line
 
 _WORK_DIR = Path(__file__).resolve().parent
@@ -122,20 +128,8 @@ def _cli_env(source: dict[str, str] | None = None) -> dict[str, str]:
 
 
 def _workspace_cwd() -> Path:
-    """Directory Claude should treat as the project (Read/Bash default).
-
-    Visualizer starts this backend with the design directory as process cwd.
-    Override with ``CLAUDE_CLI_CWD`` when that is not true (tests, wrappers).
-    """
-    explicit = os.environ.get("CLAUDE_CLI_CWD", "").strip()
-    if explicit:
-        path = Path(explicit).expanduser().resolve()
-        if not path.is_dir():
-            raise FileNotFoundError(
-                f"CLAUDE_CLI_CWD={explicit!r} is not a directory"
-            )
-        return path
-    return Path.cwd().resolve()
+    """Directory Claude should treat as the project (Read/Bash default)."""
+    return resolve_workspace_cwd()
 
 
 def _is_under(path: Path, root: Path) -> bool:

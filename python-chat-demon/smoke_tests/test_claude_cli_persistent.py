@@ -86,10 +86,10 @@ def test_cli_argv_enables_persistent_protocol_mcp_and_skills(
 def test_workspace_cwd_uses_env_then_process_cwd(monkeypatch, tmp_path):
     design = tmp_path / "waveform"
     design.mkdir()
-    monkeypatch.setenv("CLAUDE_CLI_CWD", str(design))
+    monkeypatch.setenv("AGENT_WORKSPACE_CWD", str(design))
     assert persistent._workspace_cwd() == design.resolve()
 
-    monkeypatch.delenv("CLAUDE_CLI_CWD")
+    monkeypatch.delenv("AGENT_WORKSPACE_CWD")
     monkeypatch.chdir(design)
     assert persistent._workspace_cwd() == design.resolve()
 
