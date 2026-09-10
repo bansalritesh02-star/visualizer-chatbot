@@ -1,6 +1,5 @@
 #!/bin/bash
 
-export MTI_HOME=/bata/asingh/agentic_visualizer_demo_build/modeltech
 # ============================================================================
 # Visualizer (QSIM) Launcher
 # Cleans up stale processes/ports, then runs QSIM in this shell
