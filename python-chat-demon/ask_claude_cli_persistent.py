@@ -19,13 +19,7 @@ from dotenv import load_dotenv
 from fastapi import WebSocket
 
 import permission_bridge as pb
-from config import (
-    DEFAULT_CLAUDE_MODEL,
-    SKILLS_DIR,
-    count_skill_packages,
-    load_mcp_servers,
-    resolve_workspace_cwd,
-)
+import config
 from jsonl_stream import STREAM_LIMIT, read_line
 
 _WORK_DIR = Path(__file__).resolve().parent
@@ -74,7 +68,7 @@ def _resolve_cli_path() -> str:
 
 
 def _ensure_skills_plugin(
-    plugin_root: Path = _PLUGIN_ROOT, skills_dir: Path = SKILLS_DIR
+    plugin_root: Path = _PLUGIN_ROOT, skills_dir: Path = config.SKILLS_DIR
 ) -> Path:
     """Expose the shared skill tree in Claude Code's plugin layout."""
     if not skills_dir.is_dir():
@@ -108,7 +102,7 @@ def _ensure_skills_plugin(
 def _mcp_config_json() -> str:
     """Return the shape expected by Claude CLI's --mcp-config option."""
     return json.dumps(
-        {"mcpServers": load_mcp_servers()},
+        {"mcpServers": config.load_mcp_servers()},
         separators=(",", ":"),
     )
 
@@ -127,11 +121,6 @@ def _cli_env(source: dict[str, str] | None = None) -> dict[str, str]:
     return env
 
 
-def _workspace_cwd() -> Path:
-    """Directory Claude should treat as the project (Read/Bash default)."""
-    return resolve_workspace_cwd()
-
-
 def _is_under(path: Path, root: Path) -> bool:
     try:
         path.resolve().relative_to(root.resolve())
@@ -140,7 +129,7 @@ def _is_under(path: Path, root: Path) -> bool:
         return False
 
 
-def _extra_add_dirs(workspace: Path, skills_dir: Path = SKILLS_DIR) -> list[Path]:
+def _extra_add_dirs(workspace: Path, skills_dir: Path = config.SKILLS_DIR) -> list[Path]:
     """Allow Read on the shared skill tree when it is outside the design cwd."""
     if not skills_dir.is_dir():
         return []
@@ -235,7 +224,7 @@ class PersistentClaudeCliAgent:
             raise RuntimeError("Persistent Claude CLI session is closed")
 
         plugin_root = _ensure_skills_plugin()
-        workspace = _workspace_cwd()
+        workspace = Path(config.get_workspace_cwd())
         extra_dirs = _extra_add_dirs(workspace)
         argv = _build_cli_argv(
             self.cli_path, self.model, plugin_root, extra_dirs=extra_dirs
@@ -263,7 +252,7 @@ class PersistentClaudeCliAgent:
                 )
             print(
                 f"[claude-cli-persistent] started pid={self.process.pid}; "
-                f"cwd={workspace}; skills={count_skill_packages()} from {SKILLS_DIR}",
+                f"cwd={workspace}; skills={config.count_skill_packages()} from {config.SKILLS_DIR}",
                 flush=True,
             )
         except BaseException:
@@ -792,7 +781,7 @@ async def create_claude_cli_persistent_agent(
         cli_path=_resolve_cli_path(),
         model=os.environ.get(
             "CLAUDE_CLI_MODEL",
-            os.environ.get("CLAUDE_MODEL", DEFAULT_CLAUDE_MODEL),
+            os.environ.get("CLAUDE_MODEL", config.DEFAULT_CLAUDE_MODEL),
         ),
     )
     await agent.start()

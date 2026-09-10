@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 import uvicorn
 from backend import setup_backend
-from config import apply_workspace_cwd
+import config
 from frontend import setup_frontend
 
 def existing_directory(value):
@@ -35,7 +35,7 @@ def main(
     log_level="warning",
 ):
     """Start the SSE server with bundled frontend (FrontEnd + Backend)."""
-    workspace = apply_workspace_cwd(sessions_work_dir)
+    workspace = config.apply_workspace_cwd(sessions_work_dir)
     print(f"Agent workspace cwd: {workspace}", flush=True)
 
     app = FastAPI()

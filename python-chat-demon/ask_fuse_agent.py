@@ -15,7 +15,7 @@ from mcp.client.sse import sse_client
 from mcp import ClientSession
 
 import permission_bridge as pb
-from config import SKILLS_DIR, load_mcp_servers, resolve_workspace_cwd
+import config
 
 load_dotenv(dotenv_path=Path(__file__).parent / ".env")
 
@@ -26,11 +26,10 @@ FUSE_CLIENT_ID = os.getenv("FUSE_CLIENT_ID", "")
 FUSE_CLIENT_SECRET = os.getenv("FUSE_CLIENT_SECRET", "")
 FUSE_PAT_FILE = Path(os.getenv("FUSE_PAT_FILE", Path(__file__).parent / ".fuse_pat.json"))
 
-MCP_SERVERS = load_mcp_servers()
+MCP_SERVERS = config.load_mcp_servers()
 MCP_URL = MCP_SERVERS["questa-visualizer-service"]["url"]
-
 _SIEMENS_CA = "/etc/pki/tls/certs/ca-bundle.crt"
-_SKILLS_DIR = SKILLS_DIR
+_SKILLS_DIR = config.SKILLS_DIR
 _FRONTMATTER_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*\n?", re.DOTALL)
 
 
@@ -246,7 +245,7 @@ def _read_skill(skill_name: str, include_references: bool = False) -> str:
 _SKILLS_SECTION = _build_skills_catalog_section(_skill_catalog)
 
 def _system_prompt() -> SystemMessage:
-    workspace = resolve_workspace_cwd()
+    workspace = config.get_workspace_cwd()
     return SystemMessage(content=(
         "You are FuSe AI, a Siemens EDA assistant integrated into the Visualizer waveform viewer. "
         "You have access to tools that let you interact with the Questa/ModelSim Visualizer waveform viewer. "
@@ -320,7 +319,7 @@ def cancel_fuse_stream(session_id: str) -> None:
 
 
 async def create_fuse_agent():
-    workspace = resolve_workspace_cwd()
+    workspace = config.get_workspace_cwd()
     print(
         f"[fuse] cwd={workspace}; progressive skills: {len(_skill_catalog)} "
         f"catalog entries from {_SKILLS_DIR}",

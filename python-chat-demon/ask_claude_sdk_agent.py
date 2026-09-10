@@ -28,14 +28,15 @@ from claude_agent_sdk import (
 from claude_agent_sdk.types import StreamEvent
 
 import permission_bridge as pb
-from config import DEFAULT_CLAUDE_MODEL, load_mcp_servers, resolve_workspace_cwd
+import config
 
 load_dotenv(dotenv_path=Path(__file__).parent / ".env")
 
-MODEL = os.getenv("CLAUDE_SDK_MODEL", os.getenv("CLAUDE_MODEL", DEFAULT_CLAUDE_MODEL))
+MODEL = os.getenv("CLAUDE_SDK_MODEL", os.getenv("CLAUDE_MODEL", config.DEFAULT_CLAUDE_MODEL))
 
 # Existing Visualizer skills live at ../skills (sibling of this package).
 _SKILLS_DIR = (Path(__file__).resolve().parent.parent / "skills").resolve()
+
 # Thin local plugin wrapper so Claude Agent SDK can discover those skills
 # under the required <plugin>/skills/<name>/SKILL.md layout.
 _PLUGIN_ROOT = (Path(__file__).resolve().parent / ".claude_skills_plugin").resolve()
@@ -109,8 +110,8 @@ def _sdk_env() -> dict[str, str]:
         "CLAUDE_SDK_MODEL",
         "DISABLE_PROMPT_CACHING",
     ):
-        value = os.getenv(key)
-        if value:
+        value = os.environ.get(key)
+        if value is not None:
             env[key] = value
     return env
 
@@ -151,7 +152,7 @@ def _make_can_use_tool(session_id: str):
 async def create_claude_sdk_agent(session_id: str = "default") -> ClaudeSDKClient:
     """Create a ClaudeSDKClient session with MCP + progressive skills."""
     plugin_root = _ensure_skills_plugin()
-    workspace = resolve_workspace_cwd()
+    workspace = Path(config.get_workspace_cwd())
     extra_dirs: list[str | Path] = []
     if _SKILLS_DIR.is_dir():
         try:
@@ -173,7 +174,7 @@ async def create_claude_sdk_agent(session_id: str = "default") -> ClaudeSDKClien
         setting_sources=[],
         skills="all",
         plugins=[{"type": "local", "path": str(plugin_root)}],
-        mcp_servers=load_mcp_servers(),
+        mcp_servers=config.load_mcp_servers(),
         strict_mcp_config=True,
         # Skill tool is auto-added when skills is set; Read lets the model pull
         # linked reference files from a skill on demand. Deliberately NOT put

@@ -10,15 +10,14 @@ from mcp.client.sse import sse_client
 from mcp import ClientSession
 
 import permission_bridge as pb
-from config import DEFAULT_CLAUDE_MODEL, SKILLS_DIR, load_mcp_url, resolve_workspace_cwd
+import config
 
 load_dotenv(dotenv_path=Path(__file__).parent / ".env")
 
-MODEL = os.getenv("CLAUDE_MODEL", DEFAULT_CLAUDE_MODEL)
-MCP_URL = load_mcp_url()
+MODEL = os.getenv("CLAUDE_MODEL", config.DEFAULT_CLAUDE_MODEL)
+MCP_URL = config.load_mcp_url()
 
-_SKILLS_DIR = SKILLS_DIR
-
+_SKILLS_DIR = config.SKILLS_DIR
 # --- Persistent MCP session ---------------------------------------------------
 # We keep a single ClientSession alive for the process lifetime instead of
 # opening a new SSE connection + MCP handshake (two round-trips) on every
@@ -193,7 +192,7 @@ def _read_skill(skill_name: str, include_references: bool = False) -> str:
 _SKILLS_SECTION = _build_skills_catalog_section(_skill_catalog)
 
 def _system_prompt() -> str:
-    workspace = resolve_workspace_cwd()
+    workspace = config.get_workspace_cwd()
     return (
         "You are Claude, an AI assistant made by Anthropic, acting as the Visualizer assistant. "
         "You have access to tools that let you interact with the Questa/ModelSim Visualizer waveform viewer. "
@@ -243,7 +242,7 @@ _histories: _LRUHistoryDict = _LRUHistoryDict(_MAX_SESSIONS)
 
 
 async def create_claude_agent():
-    workspace = resolve_workspace_cwd()
+    workspace = config.get_workspace_cwd()
     print(
         f"[claude] cwd={workspace}; progressive skills: {len(_skill_catalog)} "
         f"catalog entries from {_SKILLS_DIR}",

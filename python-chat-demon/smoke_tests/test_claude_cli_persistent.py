@@ -7,6 +7,7 @@ import json
 
 import pytest
 
+import config
 import ask_claude_cli_persistent as persistent
 
 
@@ -83,15 +84,15 @@ def test_cli_argv_enables_persistent_protocol_mcp_and_skills(
     assert "-p" not in argv
 
 
-def test_workspace_cwd_uses_env_then_process_cwd(monkeypatch, tmp_path):
+def test_get_workspace_cwd_uses_env_then_process_cwd(monkeypatch, tmp_path):
     design = tmp_path / "waveform"
     design.mkdir()
-    monkeypatch.setenv("AGENT_WORKSPACE_CWD", str(design))
-    assert persistent._workspace_cwd() == design.resolve()
+    monkeypatch.setitem(config.WORKSPACE_CONFIG, "cwd", design.resolve())
+    assert config.get_workspace_cwd() == str(design.resolve())
 
-    monkeypatch.delenv("AGENT_WORKSPACE_CWD")
+    monkeypatch.delitem(config.WORKSPACE_CONFIG, "cwd")
     monkeypatch.chdir(design)
-    assert persistent._workspace_cwd() == design.resolve()
+    assert config.get_workspace_cwd() == str(design.resolve())
 
 
 def test_extra_add_dirs_skips_skills_already_under_workspace(tmp_path):

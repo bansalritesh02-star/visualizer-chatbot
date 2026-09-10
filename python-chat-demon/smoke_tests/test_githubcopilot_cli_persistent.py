@@ -138,12 +138,12 @@ def test_acp_message_is_ndjson_serializable(monkeypatch):
 
 
 def test_skills_dir_is_sibling_of_python_chat_demon():
-    from config import SKILLS_DIR, count_skill_packages
+    import config
 
-    assert SKILLS_DIR.name == "skills"
-    assert SKILLS_DIR.is_dir()
-    assert count_skill_packages() >= 1
-    assert (SKILLS_DIR / "visualizer-tcl-commands-user" / "SKILL.md").is_file()
+    assert config.SKILLS_DIR.name == "skills"
+    assert config.SKILLS_DIR.is_dir()
+    assert config.count_skill_packages() >= 1
+    assert (config.SKILLS_DIR / "visualizer-tcl-commands-user" / "SKILL.md").is_file()
 
 
 @pytest.mark.asyncio
@@ -188,9 +188,9 @@ async def test_stdout_eof_still_reports_an_unexpected_exit():
 
 
 def test_apply_copilot_skills_env_appends_skills_dir(tmp_path, monkeypatch):
-    from config import apply_copilot_skills_env
+    import config
 
     (tmp_path / "demo-skill").mkdir()
     (tmp_path / "demo-skill" / "SKILL.md").write_text("n", encoding="utf-8")
-    env = apply_copilot_skills_env({"COPILOT_SKILLS_DIRS": "/other"}, skills_dir=tmp_path)
+    env = config.apply_copilot_skills_env({"COPILOT_SKILLS_DIRS": "/other"}, skills_dir=tmp_path)
     assert env["COPILOT_SKILLS_DIRS"] == f"/other,{tmp_path}"
