@@ -12,19 +12,14 @@ from copilot.session_events import (
 )
 
 import permission_bridge as pb
-from config import DEFAULT_GH_MODEL, SKILLS_DIR, count_skill_packages, load_mcp_servers, resolve_workspace_cwd
+import config
 
-mcpServers = load_mcp_servers(include_tools=True)
-
-
-def _workspace_cwd() -> str:
-    """Directory Copilot should treat as the project (Read/Bash default)."""
-    return str(resolve_workspace_cwd())
+mcpServers = config.load_mcp_servers(include_tools=True)
 
 
 def _resolve_model() -> str:
     return os.environ.get("COPILOT_SDK_MODEL") or os.environ.get(
-        "COPILOT_CLI_MODEL", DEFAULT_GH_MODEL
+        "COPILOT_CLI_MODEL", config.DEFAULT_GH_MODEL
     )
 
 
@@ -128,15 +123,15 @@ def unregister_gh_websocket(session_id: str) -> None:
 
 
 async def create_gh_agent(session_id: str = "default") -> PersistentCopilotSdkAgent:
-    workspace = _workspace_cwd()
+    workspace = config.get_workspace_cwd()
     model = _resolve_model()
-    if SKILLS_DIR.is_dir():
+    if config.SKILLS_DIR.is_dir():
         print(
-            f"[copilot-sdk] skills: {count_skill_packages()} packages from {SKILLS_DIR}",
+            f"[copilot-sdk] skills: {config.count_skill_packages()} packages from {config.SKILLS_DIR}",
             flush=True,
         )
     else:
-        print(f"[copilot-sdk] WARNING: skills directory not found: {SKILLS_DIR}", flush=True)
+        print(f"[copilot-sdk] WARNING: skills directory not found: {config.SKILLS_DIR}", flush=True)
     print(f"[copilot-sdk] cwd={workspace} model={model}", flush=True)
 
     client = CopilotClient()
@@ -147,7 +142,7 @@ async def create_gh_agent(session_id: str = "default") -> PersistentCopilotSdkAg
         streaming=True,
         working_directory=workspace,
         mcp_servers=mcpServers,
-        skill_directories=[str(SKILLS_DIR)] if SKILLS_DIR.is_dir() else None,
+        skill_directories=[str(config.SKILLS_DIR)] if config.SKILLS_DIR.is_dir() else None,
     )
     return PersistentCopilotSdkAgent(client, session)
 

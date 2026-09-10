@@ -4,31 +4,31 @@ from __future__ import annotations
 
 import pytest
 
+import config
 import ask_githubcopilot as sdk
-from config import DEFAULT_GH_MODEL, SKILLS_DIR, count_skill_packages
 
 
 def test_skills_dir_is_sibling_of_python_chat_demon():
-    assert SKILLS_DIR.name == "skills"
-    assert SKILLS_DIR.is_dir()
-    assert count_skill_packages() >= 1
+    assert config.SKILLS_DIR.name == "skills"
+    assert config.SKILLS_DIR.is_dir()
+    assert config.count_skill_packages() >= 1
 
 
-def test_workspace_cwd_uses_env_then_process_cwd(monkeypatch, tmp_path):
+def test_get_workspace_cwd_uses_env_then_process_cwd(monkeypatch, tmp_path):
     design = tmp_path / "waveform"
     design.mkdir()
-    monkeypatch.setenv("AGENT_WORKSPACE_CWD", str(design))
-    assert sdk._workspace_cwd() == str(design.resolve())
+    monkeypatch.setitem(config.WORKSPACE_CONFIG, "cwd", design.resolve())
+    assert config.get_workspace_cwd() == str(design.resolve())
 
-    monkeypatch.delenv("AGENT_WORKSPACE_CWD")
+    monkeypatch.delitem(config.WORKSPACE_CONFIG, "cwd")
     monkeypatch.chdir(design)
-    assert sdk._workspace_cwd() == str(design.resolve())
+    assert config.get_workspace_cwd() == str(design.resolve())
 
 
 def test_resolve_model_prefers_sdk_env_then_cli_env(monkeypatch):
     monkeypatch.delenv("COPILOT_SDK_MODEL", raising=False)
     monkeypatch.delenv("COPILOT_CLI_MODEL", raising=False)
-    assert sdk._resolve_model() == DEFAULT_GH_MODEL
+    assert sdk._resolve_model() == config.DEFAULT_GH_MODEL
 
     monkeypatch.setenv("COPILOT_CLI_MODEL", "gpt-5")
     assert sdk._resolve_model() == "gpt-5"

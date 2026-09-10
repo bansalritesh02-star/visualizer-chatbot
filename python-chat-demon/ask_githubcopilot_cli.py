@@ -30,14 +30,7 @@ from pathlib import Path
 
 from fastapi import WebSocket
 
-from config import (
-    DEFAULT_GH_MODEL,
-    SKILLS_DIR,
-    apply_copilot_skills_env,
-    count_skill_packages,
-    load_mcp_servers,
-    resolve_workspace_cwd,
-)
+import config
 from jsonl_stream import STREAM_LIMIT, read_line
 _CONFIG_DIR = (Path(__file__).resolve().parent / ".copilot-cli-workspace").resolve()
 _CLI_SESSION_NS = uuid.UUID("8f3c1e2a-7b04-4d9e-9c6a-1f2e3d4c5b6a")
@@ -51,7 +44,7 @@ class GhCliAgent:
     cli_session_id: str
     cli_path: str
     work_dir: Path
-    model: str = DEFAULT_GH_MODEL
+    model: str = config.DEFAULT_GH_MODEL
     mcp_config_path: Path | None = None
     process: asyncio.subprocess.Process | None = field(default=None, repr=False)
 
@@ -90,7 +83,7 @@ def _mcp_servers_file(work_dir: Path) -> Path:
     workspace MCP config for a *trusted* folder, so it gets dropped silently.
     Passing the file explicitly avoids depending on folder trust.
     """
-    servers = load_mcp_servers(include_tools=True)
+    servers = config.load_mcp_servers(include_tools=True)
     config_path = work_dir / "mcp-config.json"
     config_path.write_text(json.dumps({"mcpServers": servers}, indent=2), encoding="utf-8")
     return config_path
@@ -128,7 +121,7 @@ def _ensure_workspace() -> tuple[Path, Path]:
     """
     _CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     _check_user_mcp_config()
-    return resolve_workspace_cwd(), _mcp_servers_file(_CONFIG_DIR)
+    return Path(config.get_workspace_cwd()), _mcp_servers_file(_CONFIG_DIR)
 
 
 def _build_cli_argv(agent: GhCliAgent, prompt: str) -> list[str]:
@@ -152,17 +145,17 @@ def _build_cli_argv(agent: GhCliAgent, prompt: str) -> list[str]:
     ]
     if agent.mcp_config_path is not None and agent.mcp_config_path.is_file():
         argv.extend(["--additional-mcp-config", f"@{agent.mcp_config_path}"])
-    if SKILLS_DIR.is_dir():
+    if config.SKILLS_DIR.is_dir():
         # Trust/read the skill files. Discovery itself is COPILOT_SKILLS_DIRS
         # in _cli_env(); --add-dir alone would only look for .github/skills.
-        argv.extend(["--add-dir", str(SKILLS_DIR)])
+        argv.extend(["--add-dir", str(config.SKILLS_DIR)])
     return argv
 
 
 def _cli_env() -> dict[str, str]:
     env = os.environ.copy()
     env.setdefault("COPILOT_ALLOW_ALL", "true")
-    apply_copilot_skills_env(env)
+    config.apply_copilot_skills_env(env)
     return env
 
 
@@ -254,14 +247,14 @@ def map_cli_jsonl_line(line: str, *, saw_delta: bool) -> tuple[list[dict], bool]
 async def create_gh_cli_agent(session_id: str = "default") -> GhCliAgent:
     cli_path = _resolve_cli_path()
     work_dir, mcp_config_path = _ensure_workspace()
-    if SKILLS_DIR.is_dir():
+    if config.SKILLS_DIR.is_dir():
         print(
-            f"[copilot-cli] cwd={work_dir}; skills: {count_skill_packages()} packages from {SKILLS_DIR}",
+            f"[copilot-cli] cwd={work_dir}; skills: {config.count_skill_packages()} packages from {config.SKILLS_DIR}",
             flush=True,
         )
     else:
         print(
-            f"[copilot-cli] cwd={work_dir}; WARNING: skills directory not found: {SKILLS_DIR}",
+            f"[copilot-cli] cwd={work_dir}; WARNING: skills directory not found: {config.SKILLS_DIR}",
             flush=True,
         )
     return GhCliAgent(
@@ -269,7 +262,7 @@ async def create_gh_cli_agent(session_id: str = "default") -> GhCliAgent:
         cli_session_id=_cli_session_uuid(session_id),
         cli_path=cli_path,
         work_dir=work_dir,
-        model=os.environ.get("COPILOT_CLI_MODEL", DEFAULT_GH_MODEL),
+        model=os.environ.get("COPILOT_CLI_MODEL", config.DEFAULT_GH_MODEL),
         mcp_config_path=mcp_config_path,
     )
 

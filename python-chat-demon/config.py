@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 from typing import Any
 
@@ -19,25 +18,30 @@ MCP_CONFIG_FILE: Path = Path(__file__).with_name("mcp.json")
 SKILLS_DIR: Path = Path(__file__).resolve().parent.parent / "skills"
 
 # Design/project directory for agent Read/Bash. Visualizer starts bundle.py
-# with cwd=python-chat-demon; the design path is --sessions_work_dir or this env.
-AGENT_WORKSPACE_CWD_ENV = "AGENT_WORKSPACE_CWD"
+# with cwd=python-chat-demon; the design path is --sessions_work_dir.
+WORKSPACE_CONFIG: dict[str, Path] = {}
+
+__all__ = [
+    "DEFAULT_CLAUDE_MODEL",
+    "DEFAULT_GH_MODEL",
+    "MCP_CONFIG_FILE",
+    "SKILLS_DIR",
+    "apply_copilot_skills_env",
+    "count_skill_packages",
+    "load_mcp_servers",
+    "load_mcp_url",
+    "get_workspace_cwd",
+    "apply_workspace_cwd",
+]
 
 
-def resolve_workspace_cwd() -> Path:
+def get_workspace_cwd() -> str:
     """Directory agents should treat as the project (Read/Bash default).
 
-    Preference: ``AGENT_WORKSPACE_CWD``, then process cwd.
-    ``bundle.apply_workspace_cwd`` publishes this from ``--sessions_work_dir``.
+    Return the workspace already published by ``apply_workspace_cwd``. When
+    used standalone, fall back to the process cwd.
     """
-    explicit = os.environ.get(AGENT_WORKSPACE_CWD_ENV, "").strip()
-    if explicit:
-        path = Path(explicit).expanduser().resolve()
-        if not path.is_dir():
-            raise FileNotFoundError(
-                f"{AGENT_WORKSPACE_CWD_ENV}={explicit!r} is not a directory"
-            )
-        return path
-    return Path.cwd().resolve()
+    return str(WORKSPACE_CONFIG.get("cwd", Path.cwd()))
 
 
 def apply_workspace_cwd(path: Path | str | None = None) -> Path:
@@ -49,8 +53,8 @@ def apply_workspace_cwd(path: Path | str | None = None) -> Path:
                 f"sessions work directory does not exist or is not a directory: {path}"
             )
     else:
-        workspace = resolve_workspace_cwd()
-    os.environ[AGENT_WORKSPACE_CWD_ENV] = str(workspace)
+        workspace = Path(get_workspace_cwd())
+    WORKSPACE_CONFIG["cwd"] = workspace
     return workspace
 
 

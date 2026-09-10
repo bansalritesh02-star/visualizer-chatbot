@@ -19,14 +19,7 @@ from typing import Any
 from fastapi import WebSocket
 
 import permission_bridge as pb
-from config import (
-    DEFAULT_GH_MODEL,
-    SKILLS_DIR,
-    apply_copilot_skills_env,
-    count_skill_packages,
-    load_mcp_servers,
-    resolve_workspace_cwd,
-)
+import config
 from jsonl_stream import STREAM_LIMIT, read_line
 
 _RPC_TIMEOUT_SECONDS = 60.0
@@ -65,13 +58,13 @@ def _headers_as_acp(value: Any) -> list[dict[str, str]]:
 def _mcp_servers_as_acp() -> list[dict[str, Any]]:
     """Convert shared mcp.json entries to ACP session/new server objects."""
     result: list[dict[str, Any]] = []
-    for name, config in load_mcp_servers().items():
-        transport = str(config.get("type") or "http").lower()
+    for name, server_config in config.load_mcp_servers().items():
+        transport = str(server_config.get("type") or "http").lower()
         if transport == "streamable-http":
             transport = "http"
 
         if transport in {"http", "sse"}:
-            url = config.get("url")
+            url = server_config.get("url")
             if not isinstance(url, str) or not url:
                 raise ValueError(f"MCP server {name!r} requires a URL")
             result.append(
@@ -80,22 +73,22 @@ def _mcp_servers_as_acp() -> list[dict[str, Any]]:
                     "type": transport,
                     "url": url,
                     # Copilot CLI 1.0.81 requires this field even when empty.
-                    "headers": _headers_as_acp(config.get("headers")),
+                    "headers": _headers_as_acp(server_config.get("headers")),
                 }
             )
             continue
 
         if transport == "stdio":
-            command = config.get("command")
+            command = server_config.get("command")
             if not isinstance(command, str) or not command:
                 raise ValueError(f"MCP server {name!r} requires a command")
-            env = config.get("env") or {}
+            env = server_config.get("env") or {}
             result.append(
                 {
                     "name": name,
                     "type": "stdio",
                     "command": command,
-                    "args": [str(arg) for arg in config.get("args", [])],
+                    "args": [str(arg) for arg in server_config.get("args", [])],
                     "env": [
                         {"name": str(key), "value": str(value)}
                         for key, value in env.items()
@@ -165,22 +158,22 @@ class PersistentCopilotCliAgent:
             # CLI; --additional-mcp-config is the documented way to make this
             # session use mcp.json instead of only ~/.copilot/mcp-config.json.
             "--additional-mcp-config",
-            json.dumps({"mcpServers": load_mcp_servers()}),
+            json.dumps({"mcpServers": config.load_mcp_servers()}),
         ]
-        if SKILLS_DIR.is_dir():
-            argv.extend(["--add-dir", str(SKILLS_DIR)])
+        if config.SKILLS_DIR.is_dir():
+            argv.extend(["--add-dir", str(config.SKILLS_DIR)])
 
-        env = apply_copilot_skills_env(os.environ.copy())
-        workspace = resolve_workspace_cwd()
-        if SKILLS_DIR.is_dir():
+        env = config.apply_copilot_skills_env(os.environ.copy())
+        workspace = config.get_workspace_cwd()
+        if config.SKILLS_DIR.is_dir():
             print(
-                f"[copilot-cli-persistent] cwd={workspace}; skills: {count_skill_packages()} "
-                f"packages from {SKILLS_DIR}",
+                f"[copilot-cli-persistent] cwd={workspace}; skills: {config.count_skill_packages()} "
+                f"packages from {config.SKILLS_DIR}",
                 flush=True,
             )
         else:
             print(
-                f"[copilot-cli-persistent] cwd={workspace}; WARNING: skills directory not found: {SKILLS_DIR}",
+                f"[copilot-cli-persistent] cwd={workspace}; WARNING: skills directory not found: {config.SKILLS_DIR}",
                 flush=True,
             )
 
@@ -625,7 +618,7 @@ async def create_gh_cli_persistent_agent(
     agent = PersistentCopilotCliAgent(
         session_id=session_id,
         cli_path=_resolve_cli_path(),
-        model=os.environ.get("COPILOT_CLI_MODEL", DEFAULT_GH_MODEL),
+        model=os.environ.get("COPILOT_CLI_MODEL", config.DEFAULT_GH_MODEL),
     )
     await agent.start()
     return agent

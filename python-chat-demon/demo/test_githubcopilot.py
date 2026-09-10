@@ -7,7 +7,7 @@ from copilot.tools import define_tool
 from copilot.session_events import SessionEventType
 from pydantic import BaseModel, Field
 
-from config import MCP_SSE_URL
+import config
 
 class GetWeatherParams(BaseModel):
     city: str = Field(description="The name of the city to get weather for")
@@ -22,7 +22,7 @@ async def get_weather(params: GetWeatherParams) -> dict:
 
 mcpServers = {
     "questa-visualizer-service": {
-        "url": MCP_SSE_URL,
+        "url": config.MCP_SSE_URL,
         "type": "sse",
         "tools":["*"]
     }

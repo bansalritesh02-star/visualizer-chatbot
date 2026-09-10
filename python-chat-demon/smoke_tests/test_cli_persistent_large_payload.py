@@ -16,6 +16,7 @@ import pytest
 
 import ask_claude_cli_persistent as claude_cli
 import ask_githubcopilot_cli_persistent as copilot_cli
+import config
 
 # Comfortably past asyncio's 64 KiB StreamReader default.
 _PAYLOAD_CHARS = 1_000_000
@@ -123,7 +124,7 @@ async def test_claude_stream_json_turn_completes_with_oversized_json_line(
 ):
     stub = _write_stub(tmp_path, "claude-stub", _CLAUDE_STUB)
     monkeypatch.setattr(claude_cli, "_resolve_cli_path", lambda: str(stub))
-    monkeypatch.setenv("AGENT_WORKSPACE_CWD", str(tmp_path))
+    monkeypatch.setitem(config.WORKSPACE_CONFIG, "cwd", tmp_path)
 
     agent = await claude_cli.create_claude_cli_persistent_agent("gui-session")
     try:
