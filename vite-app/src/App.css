@@ -497,9 +497,93 @@
 
 .message-input-container {
   display: flex;
-  padding: 12px;
+  flex-direction: column;
+  padding: 8px 12px;
   background: var(--bg-input);
   flex-shrink: 0;
+}
+
+.composer-box {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--bg-input);
+  overflow: visible;
+}
+
+.composer-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 4px 8px;
+}
+
+.composer-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 6px 10px 14px;
+}
+
+.composer-toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.composer-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.composer-toolbar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-input);
+  color: var(--color-text-muted, #888);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.composer-toolbar-btn:hover {
+  background: var(--bg-code-inline);
+  color: var(--color-text);
+}
+
+.composer-toolbar-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.composer-send-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: var(--accent, #e06040);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.composer-send-btn:hover {
+  background: var(--accent-hover, #c05030);
+}
+
+.composer-send-btn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
 }
 
 .agent-selection-row {
@@ -517,14 +601,26 @@
 
 .agent-selection-trigger {
   width: 100%;
-  padding: 8px 12px;
+  padding: 4px 10px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--bg-input);
   color: var(--color-text);
   text-align: left;
-  font-size: 13px;
+  font-size: 11px;
   cursor: pointer;
+}
+
+.agent-selection-trigger--locked {
+  cursor: default;
+  opacity: 0.7;
+  border-style: dashed;
+  pointer-events: auto;
+}
+
+.agent-selection-trigger--locked .lock-icon {
+  margin-right: 4px;
+  font-size: 10px;
 }
 
 .agent-selection-popup {
@@ -579,6 +675,15 @@
   margin: 4px 0;
 }
 
+.agent-selection-option--active {
+  background: var(--accent, #4a90d9);
+  color: var(--color-message-user, #fff);
+}
+
+.agent-selection-option--active:hover {
+  background: var(--accent-hover, #357abd);
+}
+
 .message-input-row {
   display: flex;
   align-items: center;
@@ -589,8 +694,8 @@
 .message-input-row textarea {
   flex: 1;
   padding: 10px 14px;
-  border: 1px solid var(--border);
-  border-radius: 16px;
+  border: none;
+  border-radius: 0;
   font-size: 13px;
   font-family: inherit;
   outline: none;
@@ -602,9 +707,30 @@
   box-sizing: border-box;
   background: var(--bg-input);
   color: var(--color-text);
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
-.message-input-row textarea:focus {
+.message-input-row textarea::-webkit-scrollbar {
+  display: none;
+}
+
+.message-input-row textarea.has-overflow {
+  scrollbar-width: thin;
+  -ms-overflow-style: auto;
+}
+
+.message-input-row textarea.has-overflow::-webkit-scrollbar {
+  display: block;
+  width: 6px;
+}
+
+.message-input-row textarea.has-overflow::-webkit-scrollbar-thumb {
+  background: var(--color-text-muted);
+  border-radius: 3px;
+}
+
+.composer-box:focus-within {
   border-color: var(--accent);
 }
 
@@ -649,12 +775,12 @@
 /* ── Stop / mic / clear / review buttons ──────────────────────────────────── */
 
 .stop-btn {
-  padding: 10px 18px;
+  padding: 4px 12px;
   background: #e74c3c;
   color: #fff;
   border: none;
-  border-radius: 20px;
-  font-size: 13px;
+  border-radius: 12px;
+  font-size: 11px;
   font-weight: 600;
   cursor: pointer;
   flex-shrink: 0;
@@ -679,12 +805,12 @@
 }
 
 .mic-btn {
-  padding: 10px 14px;
+  padding: 4px 10px;
   background: var(--bg-mic-btn);
   color: var(--color-text);
   border: 1px solid var(--border);
-  border-radius: 20px;
-  font-size: 15px;
+  border-radius: 12px;
+  font-size: 12px;
   cursor: pointer;
   flex-shrink: 0;
   transition: background 0.15s ease, box-shadow 0.15s ease;
