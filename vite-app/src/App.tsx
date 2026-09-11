@@ -8,7 +8,6 @@ import type { AgentOption } from './components/AgentSelection'
 import { useChatStream } from './hooks/useChatStream'
 import { useChatSocket } from './hooks/useChatSocket'
 import { useHealthCheck } from './hooks/useHealthCheck'
-import { useAgents } from './hooks/useAgents'
 import './App.css'
 
 let nextMessageId = 0
@@ -271,30 +270,6 @@ function App() {
     createAssistantMessage({ segments: [createTextSegment('Hello! I am the Visualizer assistant. How can I help you today?')] }),
   ])
   const [selectedAgent, setSelectedAgent] = useState<AgentOption>('github copilot')
-  const [selectedCustomAgent, setSelectedCustomAgent] = useState<string | null>(null)
-  const { agents: customAgents, isLoading: isCustomAgentsLoading, fetchAgents } = useAgents()
-
-  const agentNameForBackend = (agent: AgentOption): string => {
-    if (agent.startsWith('claude')) return 'claude'
-    return 'github'
-  }
-
-  const conversationStarted = messages.some((m) => m.type === 'user')
-
-  const isFirstAgentRender = useRef(true)
-  useEffect(() => {
-    setSelectedCustomAgent(null)
-    void fetchAgents(agentNameForBackend(selectedAgent))
-    if (isFirstAgentRender.current) {
-      isFirstAgentRender.current = false
-      return
-    }
-    sessionIdRef.current = generateSessionId()
-    setMessages([createAssistantMessage({ segments: [createTextSegment('Hello! I am the Visualizer assistant. How can I help you today?')] })])
-    setPermissionQueue([])
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedAgent, fetchAgents])
-
   const [streamMode] = useState(true)
   const [theme, setTheme] = useState<ThemeMode>(initialVisualizerTheme.mode)
   const [themeColors, setThemeColors] = useState<Record<string, string>>(initialVisualizerTheme.colors)
@@ -374,7 +349,6 @@ function App() {
     onEvent: handleStreamEvent,
     modelType: selectedAgent,
     sessionId: sessionIdRef.current,
-    customAgent: selectedCustomAgent,
   })
 
   useEffect(() => clearPendingStreamEvents, [])
@@ -395,7 +369,6 @@ function App() {
 
   const handleClearChat = () => {
     handleStop()
-    sessionIdRef.current = generateSessionId()
     setPermissionQueue([])
     setMessages([createAssistantMessage({ segments: [createTextSegment('Hello! I am the Visualizer assistant. How can I help you today?')] })])
   }
@@ -468,17 +441,7 @@ function App() {
           onRespond={respondToPermission}
         />
       )}
-      <MessageComposer
-        onSend={handleSend}
-        disabled={isWaiting}
-        onStop={streamMode ? handleStop : undefined}
-        isStopping={streamWaiting}
-        customAgents={customAgents}
-        selectedCustomAgent={selectedCustomAgent}
-        onSelectCustomAgent={setSelectedCustomAgent}
-        isCustomAgentsLoading={isCustomAgentsLoading}
-        agentLocked={conversationStarted}
-      />
+      <MessageComposer onSend={handleSend} disabled={isWaiting} onStop={streamMode ? handleStop : undefined} isStopping={streamWaiting} />
     </div>
   )
 }

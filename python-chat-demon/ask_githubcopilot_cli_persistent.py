@@ -14,14 +14,12 @@ import json
 import os
 import shutil
 from contextlib import suppress
-from pathlib import Path
 from typing import Any
 
 from fastapi import WebSocket
 
-import config
-import custom_agents
 import permission_bridge as pb
+import config
 from jsonl_stream import STREAM_LIMIT, read_line
 
 _RPC_TIMEOUT_SECONDS = 60.0
@@ -57,15 +55,10 @@ def _headers_as_acp(value: Any) -> list[dict[str, str]]:
     return []
 
 
-def _mcp_servers_as_acp(
-    custom_agent: custom_agents.CustomAgentProfile | None = None,
-) -> list[dict[str, Any]]:
-    """Convert mcp.json entries to ACP session/new server objects."""
-    servers = custom_agents.merge_agent_mcp_servers(
-        config.load_mcp_servers(), custom_agent
-    )
+def _mcp_servers_as_acp() -> list[dict[str, Any]]:
+    """Convert shared mcp.json entries to ACP session/new server objects."""
     result: list[dict[str, Any]] = []
-    for name, server_config in servers.items():
+    for name, server_config in config.load_mcp_servers().items():
         transport = str(server_config.get("type") or "http").lower()
         if transport == "streamable-http":
             transport = "http"
@@ -108,72 +101,6 @@ def _mcp_servers_as_acp(
     return result
 
 
-def _skill_add_dirs(workspace: Path, skills_dirs: list[Path]) -> list[Path]:
-    """Trust skill trees that sit outside the design workspace."""
-    extra: list[Path] = []
-    root = workspace.resolve()
-    seen = {root}
-    for skills_dir in skills_dirs:
-        if not skills_dir.is_dir():
-            continue
-        resolved = skills_dir.resolve()
-        if resolved in seen:
-            continue
-        try:
-            resolved.relative_to(root)
-        except ValueError:
-            seen.add(resolved)
-            extra.append(resolved)
-    return extra
-
-
-def _build_cli_argv(
-    cli_path: str,
-    model: str,
-    workspace: Path,
-    mcp_servers: dict[str, dict[str, Any]],
-    custom_agent: custom_agents.CustomAgentProfile | None = None,
-    extra_dirs: list[Path] | None = None,
-) -> list[str]:
-    """Build the persistent ``copilot --acp`` command line."""
-    argv = [
-        cli_path,
-        "--acp",
-        "--stdio",
-        "--model",
-        model,
-        "--no-auto-update",
-        # ACP session/new's mcpServers param is not reliably honored by the
-        # CLI; --additional-mcp-config is the documented way to make this
-        # session use mcp.json instead of only ~/.copilot/mcp-config.json.
-        "--additional-mcp-config",
-        json.dumps({"mcpServers": mcp_servers}),
-        # Trust the design workspace so Copilot loads .github/skills and
-        # .github/agents from the repository root.
-        "--add-dir",
-        str(workspace),
-    ]
-    seen = {str(Path(workspace).resolve())}
-    for directory in extra_dirs or []:
-        resolved = str(Path(directory).resolve())
-        if resolved in seen:
-            continue
-        seen.add(resolved)
-        argv.extend(["--add-dir", resolved])
-    if custom_agent is not None:
-        argv.extend(["--agent", custom_agent.slug])
-        # ``None`` means all tools (omit the flag). ``[]`` means no tools and
-        # must still be passed; a truthiness check would drop it and the CLI
-        # would default to every tool. Use the equals form so an empty value
-        # cannot consume a later option.
-        if custom_agent.tools is not None:
-            if custom_agent.tools:
-                argv.extend(["--available-tools", *custom_agent.tools])
-            else:
-                argv.append("--available-tools=")
-    return argv
-
-
 def _permission_option(
     options: list[dict[str, Any]], action: str
 ) -> dict[str, Any] | None:
@@ -192,17 +119,10 @@ def _permission_option(
 class PersistentCopilotCliAgent:
     """One persistent Copilot ACP process and conversation session."""
 
-    def __init__(
-        self,
-        session_id: str,
-        cli_path: str,
-        model: str,
-        custom_agent: custom_agents.CustomAgentProfile | None = None,
-    ) -> None:
+    def __init__(self, session_id: str, cli_path: str, model: str) -> None:
         self.gui_session_id = session_id
         self.cli_path = cli_path
         self.model = model
-        self.custom_agent = custom_agent
         self.process: asyncio.subprocess.Process | None = None
         self.acp_session_id: str | None = None
 
@@ -216,7 +136,6 @@ class PersistentCopilotCliAgent:
         self._reader_task: asyncio.Task[None] | None = None
         self._stderr_task: asyncio.Task[None] | None = None
         self._closed = False
-        self._custom_agent_turn_count = 0
 
     @property
     def running(self) -> bool:
@@ -228,57 +147,35 @@ class PersistentCopilotCliAgent:
         if self._closed:
             raise RuntimeError("Persistent Copilot CLI session is closed")
 
-        workspace = Path(config.get_workspace_cwd())
-        skills_dirs = config.get_skills_dirs()
-        mcp_config_files = config.get_mcp_config_files()
-        mcp_servers = custom_agents.merge_agent_mcp_servers(
-            config.load_mcp_servers(), self.custom_agent
-        )
-        model = self.model
-        if self.custom_agent and self.custom_agent.model:
-            model = self.custom_agent.model
-
-        argv = _build_cli_argv(
+        argv = [
             self.cli_path,
-            model,
-            workspace,
-            mcp_servers,
-            custom_agent=self.custom_agent,
-            extra_dirs=_skill_add_dirs(workspace, skills_dirs),
-        )
+            "--acp",
+            "--stdio",
+            "--model",
+            self.model,
+            "--no-auto-update",
+            # ACP session/new's mcpServers param is not reliably honored by the
+            # CLI; --additional-mcp-config is the documented way to make this
+            # session use mcp.json instead of only ~/.copilot/mcp-config.json.
+            "--additional-mcp-config",
+            json.dumps({"mcpServers": config.load_mcp_servers()}),
+        ]
+        if config.SKILLS_DIR.is_dir():
+            argv.extend(["--add-dir", str(config.SKILLS_DIR)])
 
-        env = config.apply_copilot_skills_env(os.environ.copy(), skills_dirs=skills_dirs)
-        skills_label = ", ".join(str(path) for path in skills_dirs) or "(none)"
-        mcp_label = ", ".join(str(path) for path in mcp_config_files)
-        present_skills = [path for path in skills_dirs if path.is_dir()]
-        if present_skills:
+        env = config.apply_copilot_skills_env(os.environ.copy())
+        workspace = config.get_workspace_cwd()
+        if config.SKILLS_DIR.is_dir():
             print(
-                f"[copilot-cli-persistent] cwd={workspace}; skills: "
-                f"{config.count_skill_packages()} packages from {skills_label}; "
-                f"mcp={mcp_label}",
+                f"[copilot-cli-persistent] cwd={workspace}; skills: {config.count_skill_packages()} "
+                f"packages from {config.SKILLS_DIR}",
                 flush=True,
             )
         else:
             print(
-                f"[copilot-cli-persistent] cwd={workspace}; WARNING: skills directory "
-                f"not found: {skills_label}; mcp={mcp_label}",
+                f"[copilot-cli-persistent] cwd={workspace}; WARNING: skills directory not found: {config.SKILLS_DIR}",
                 flush=True,
             )
-        if self.custom_agent is not None:
-            print(
-                f"[copilot-cli-persistent] custom agent: {self.custom_agent.slug} "
-                f"({self.custom_agent.name}) from {self.custom_agent.source_path}",
-                flush=True,
-            )
-        else:
-            discovered = custom_agents.discover_custom_agents()
-            if discovered:
-                available = ", ".join(sorted(discovered))
-                print(
-                    f"[copilot-cli-persistent] no custom agent selected; "
-                    f"available: {available}",
-                    flush=True,
-                )
 
         self.process = await asyncio.create_subprocess_exec(
             *argv,
@@ -315,7 +212,7 @@ class PersistentCopilotCliAgent:
                 "session/new",
                 {
                     "cwd": str(workspace),
-                    "mcpServers": _mcp_servers_as_acp(self.custom_agent),
+                    "mcpServers": _mcp_servers_as_acp(),
                 },
                 timeout=_RPC_TIMEOUT_SECONDS,
             )
@@ -604,23 +501,9 @@ class PersistentCopilotCliAgent:
             }
         }
 
-    def _prepare_prompt(self, prompt: str) -> str:
-        """Apply custom-agent instructions when ACP ignores ``--agent``."""
-        if self.custom_agent is None:
-            return prompt
-        self._custom_agent_turn_count += 1
-        return custom_agents.apply_prompt_context(
-            self.custom_agent,
-            prompt,
-            turn_index=self._custom_agent_turn_count,
-            agent_type=custom_agents.AGENT_TYPE_GITHUB,
-        )
-
     async def stream_prompt(self, prompt: str):
         if not self.running or self.acp_session_id is None:
             raise RuntimeError("Persistent Copilot CLI process is not running")
-
-        effective_prompt = self._prepare_prompt(prompt)
 
         async with self._prompt_lock:
             queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
@@ -631,7 +514,7 @@ class PersistentCopilotCliAgent:
                     "session/prompt",
                     {
                         "sessionId": self.acp_session_id,
-                        "prompt": [{"type": "text", "text": effective_prompt}],
+                        "prompt": [{"type": "text", "text": prompt}],
                     },
                     timeout=_PROMPT_TIMEOUT_SECONDS,
                 )
@@ -731,18 +614,11 @@ class PersistentCopilotCliAgent:
 
 async def create_gh_cli_persistent_agent(
     session_id: str = "default",
-    agent_slug: str | None = None,
 ) -> PersistentCopilotCliAgent:
-    """Create a PersistentCopilotCliAgent session with MCP + progressive skills."""
-    selected_agent = custom_agents.resolve_custom_agent(agent_slug)
-    model = os.environ.get("COPILOT_CLI_MODEL", config.DEFAULT_GH_MODEL)
-    if selected_agent and selected_agent.model:
-        model = selected_agent.model
     agent = PersistentCopilotCliAgent(
         session_id=session_id,
         cli_path=_resolve_cli_path(),
-        model=model,
-        custom_agent=selected_agent,
+        model=os.environ.get("COPILOT_CLI_MODEL", config.DEFAULT_GH_MODEL),
     )
     await agent.start()
     return agent

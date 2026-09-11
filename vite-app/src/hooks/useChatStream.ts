@@ -5,7 +5,6 @@ type UseChatStreamArgs = {
   onEvent: (event: StreamEvent) => void
   modelType: string
   sessionId: string
-  customAgent: string | null
 }
 
 type SsePayload = {
@@ -66,17 +65,15 @@ function splitSseEvents(chunk: string): { events: string[]; remainder: string } 
   return { events, remainder }
 }
 
-export function useChatStream({ onEvent, modelType, sessionId, customAgent }: UseChatStreamArgs) {
+export function useChatStream({ onEvent, modelType, sessionId }: UseChatStreamArgs) {
   const [isWaiting, setIsWaiting] = useState(false)
   const controllerRef = useRef<AbortController | null>(null)
   const sessionIdRef = useRef(sessionId)
   const onEventRef = useRef(onEvent)
   const modelTypeRef = useRef(modelType)
-  const customAgentRef = useRef(customAgent)
 
   onEventRef.current = onEvent
   modelTypeRef.current = modelType
-  customAgentRef.current = customAgent
 
   const cancel = useCallback(() => {
     // Tell the server to stop generating before dropping the HTTP connection.
@@ -84,7 +81,7 @@ export function useChatStream({ onEvent, modelType, sessionId, customAgent }: Us
     fetch(`/interrupt/${sessionIdRef.current}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ lm_type: modelTypeRef.current, custom_agent: customAgentRef.current }),
+      body: JSON.stringify({ lm_type: modelTypeRef.current }),
     }).catch(() => { /* best-effort — ignore network errors */ })
 
     controllerRef.current?.abort()
@@ -106,7 +103,7 @@ export function useChatStream({ onEvent, modelType, sessionId, customAgent }: Us
         const response = await fetch(`/chat/${sessionIdRef.current}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-          body: JSON.stringify({ message: text, lm_type: modelTypeRef.current, custom_agent: customAgentRef.current }),
+          body: JSON.stringify({ message: text, lm_type: modelTypeRef.current }),
           signal: controller.signal,
         })
         if (!response.ok || !response.body) {

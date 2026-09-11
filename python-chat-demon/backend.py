@@ -16,7 +16,7 @@ from fastapi.responses import StreamingResponse, JSONResponse
 # user never selects. They are now imported lazily, on first use, per
 # lm_type, inside the functions below.
 
-agents: dict[tuple[str, str, str | None], Any] = {}
+agents: dict[tuple[str, str], Any] = {}
 
 # --- Stream delivery tuning ---------------------------------------------------
 # How often the client-disconnect check runs while a stream is flowing.
@@ -61,14 +61,6 @@ async def _get_session_lock(session_id: str) -> asyncio.Lock:
         return _session_locks[session_id]
 
 
-def _find_session_agent(lm_type: str, session_id: str) -> Any | None:
-    """Find a cached agent for *session_id* and *lm_type* regardless of custom_agent slug."""
-    for key, agent in agents.items():
-        if key[0] == lm_type and key[1] == session_id:
-            return agent
-    return None
-
-
 def _cached_agent_is_alive(agent: Any) -> bool:
     """Persistent CLI agents expose ``running``; other providers are always kept."""
     running = getattr(agent, "running", None)
@@ -98,35 +90,32 @@ async def _close_cached_agent(agent: Any) -> None:
             await disconnect()
 
 
-async def _retire_other_session_agents(
-    session_id: str, keep_lm_type: str, keep_custom_agent: str | None,
-) -> None:
-    """Close cached agents for *session_id* that don't match the selected config.
+async def _retire_other_session_agents(session_id: str, keep_lm_type: str) -> None:
+    """Close cached agents for *session_id* that are not the selected provider.
 
     The GUI keeps one session id when the user changes the agent dropdown.
     Persistent Copilot ACP / Claude CLI children would otherwise stay alive
     until Visualizer shutdown.
     """
-    keep_key = (keep_lm_type, session_id, keep_custom_agent)
     stale_keys = [
         key
         for key in tuple(agents)
-        if key[1] == session_id and key != keep_key
+        if key[1] == session_id and key[0] != keep_lm_type
     ]
     for key in stale_keys:
         agent = agents.pop(key, None)
         if agent is None:
             continue
         print(
-            f"[backend] closing {key[0]!r} (custom_agent={key[2]!r}) after switch to "
-            f"{keep_lm_type!r}/{keep_custom_agent!r} for session {session_id!r}",
+            f"[backend] closing {key[0]!r} after switch to {keep_lm_type!r} "
+            f"for session {session_id!r}",
             flush=True,
         )
         await _close_cached_agent(agent)
 
 
-async def get_agent(lm_type: str, session_id: str, custom_agent: str | None = None) -> Any:
-    agent_key = (lm_type, session_id, custom_agent)
+async def get_agent(lm_type: str, session_id: str) -> Any:
+    agent_key = (lm_type, session_id)
 
     # Fast path: a live agent already exists — no locking needed.
     agent = agents.get(agent_key)
@@ -142,7 +131,7 @@ async def get_agent(lm_type: str, session_id: str, custom_agent: str | None = No
         agent = agents.get(agent_key)
         if agent is not None and _cached_agent_is_alive(agent):
             return agent
-        await _retire_other_session_agents(session_id, lm_type, custom_agent)
+        await _retire_other_session_agents(session_id, lm_type)
         if agent is not None:
             print(
                 f"[backend] replacing dead {lm_type!r} agent for session {session_id!r}",
@@ -159,10 +148,10 @@ async def get_agent(lm_type: str, session_id: str, custom_agent: str | None = No
                 agent = await create_claude_agent()
             elif lm_type == "claude sdk agent":
                 from ask_claude_sdk_agent import create_claude_sdk_agent
-                agent = await create_claude_sdk_agent(session_id, agent_slug=custom_agent)
+                agent = await create_claude_sdk_agent(session_id)
             elif lm_type == "claude cli persistent":
                 from ask_claude_cli_persistent import create_claude_cli_persistent_agent
-                agent = await create_claude_cli_persistent_agent(session_id, agent_slug=custom_agent)
+                agent = await create_claude_cli_persistent_agent(session_id)
             elif lm_type == "fuse ai":
                 from ask_fuse_agent import create_fuse_agent
                 agent = await create_fuse_agent()
@@ -171,10 +160,10 @@ async def get_agent(lm_type: str, session_id: str, custom_agent: str | None = No
                 agent = await create_gh_cli_agent(session_id)
             elif lm_type == "github copilot cli persistent":
                 from ask_githubcopilot_cli_persistent import create_gh_cli_persistent_agent
-                agent = await create_gh_cli_persistent_agent(session_id, agent_slug=custom_agent)
+                agent = await create_gh_cli_persistent_agent(session_id)
             else:
                 from ask_githubcopilot import create_gh_agent
-                agent = await create_gh_agent(session_id, agent_slug=custom_agent)
+                agent = await create_gh_agent(session_id)
             agents[agent_key] = agent
         return agent
 
@@ -259,7 +248,7 @@ def setup_backend(app: FastAPI) -> None:
         """
         persistent_agents = [
             agent
-            for (lm_type, _session_id, _custom_agent), agent in tuple(agents.items())
+            for (lm_type, _session_id), agent in tuple(agents.items())
             if lm_type in {
                 "github copilot",
                 "github copilot cli persistent",
@@ -281,17 +270,13 @@ def setup_backend(app: FastAPI) -> None:
         body = await request.json()
         user_message = body.get("message", "")
         lm_type = _normalize_lm_type(body.get("lm_type"))
-        custom_agent = body.get("custom_agent") or None
         print(
-            f"\033[32mChat Request received - session:\033[0m {session_id} "
-            f"\033[32m- lm_type:\033[0m {lm_type} "
-            f"\033[32m- custom_agent:\033[0m {custom_agent} "
-            f"\033[32m- message:\033[0m {user_message}",
+            f"\033[32mChat Request received - session:\033[0m {session_id} \033[32m- lm_type:\033[0m {lm_type} \033[32m- message:\033[0m {user_message}",
             flush=True,
         )
 
         try:
-            agent = await get_agent(lm_type, session_id, custom_agent)
+            agent = await get_agent(lm_type, session_id)
         except Exception as e:
             print(f"\033[31mAgent creation failed for lm_type='{lm_type}' session='{session_id}': {e}\033[0m", flush=True)
             return JSONResponse(
@@ -324,7 +309,7 @@ def setup_backend(app: FastAPI) -> None:
             cancel_claude_stream(session_id)
         elif lm_type == "claude sdk agent":
             from ask_claude_sdk_agent import cancel_claude_sdk_stream
-            agent = _find_session_agent("claude sdk agent", session_id)
+            agent = agents.get(("claude sdk agent", session_id))
             cancel_claude_sdk_stream(session_id)
             if agent is not None:
                 try:
@@ -333,7 +318,7 @@ def setup_backend(app: FastAPI) -> None:
                     print(f"[claude-sdk] interrupt() failed: {e}", flush=True)
         elif lm_type == "claude cli persistent":
             from ask_claude_cli_persistent import cancel_claude_cli_persistent_stream
-            agent = _find_session_agent("claude cli persistent", session_id)
+            agent = agents.get(("claude cli persistent", session_id))
             if agent:
                 await cancel_claude_cli_persistent_stream(agent)
         elif lm_type == "fuse ai":
@@ -341,17 +326,17 @@ def setup_backend(app: FastAPI) -> None:
             cancel_fuse_stream(session_id)
         elif lm_type == "github copilot":
             from ask_githubcopilot import cancel_gh_stream
-            agent = _find_session_agent("github copilot", session_id)
+            agent = agents.get(("github copilot", session_id))
             if agent:
                 await cancel_gh_stream(agent)
         elif lm_type == "github copilot cli":
             from ask_githubcopilot_cli import cancel_gh_cli_stream
-            agent = _find_session_agent("github copilot cli", session_id)
+            agent = agents.get(("github copilot cli", session_id))
             if agent:
                 await cancel_gh_cli_stream(agent)
         elif lm_type == "github copilot cli persistent":
             from ask_githubcopilot_cli_persistent import cancel_gh_cli_persistent_stream
-            agent = _find_session_agent("github copilot cli persistent", session_id)
+            agent = agents.get(("github copilot cli persistent", session_id))
             if agent:
                 await cancel_gh_cli_persistent_stream(agent)
         return {"status": "interrupted", "session_id": session_id}
@@ -381,29 +366,3 @@ def setup_backend(app: FastAPI) -> None:
     @app.get("/health")
     async def health():
         return {"status": "ok"}
-
-    @app.get("/cwd")
-    async def get_cwd():
-        import config
-        return {"cwd": config.get_workspace_cwd()}
-
-    @app.get("/agents")
-    async def list_agents(agent_name: str = "github"):
-        import custom_agents
-        agent_type = agent_name.lower()
-        if agent_type not in (custom_agents.AGENT_TYPE_GITHUB, custom_agents.AGENT_TYPE_CLAUDE):
-            return JSONResponse(
-                status_code=400,
-                content={"error": f"Invalid agent_name: {agent_name!r}. Expected 'github' or 'claude'."},
-            )
-        profiles = custom_agents.discover_custom_agents(agent_type=agent_type)
-        return [
-            {
-                "slug": slug,
-                "name": profile.name,
-                "description": profile.description,
-                "tools": profile.tools,
-                "mcp_servers": profile.mcp_servers,
-            }
-            for slug, profile in profiles.items()
-        ]

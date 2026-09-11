@@ -13,7 +13,8 @@ from copilot.session_events import (
 
 import permission_bridge as pb
 import config
-import custom_agents
+
+mcpServers = config.load_mcp_servers(include_tools=True)
 
 
 def _resolve_model() -> str:
@@ -30,15 +31,9 @@ class PersistentCopilotSdkAgent:
     wrapper maps that to ``session.disconnect()`` + ``client.stop()``.
     """
 
-    def __init__(
-        self,
-        client: CopilotClient,
-        session,
-        custom_agent: custom_agents.CustomAgentProfile | None = None,
-    ) -> None:
+    def __init__(self, client: CopilotClient, session) -> None:
         self.client = client
         self.session = session
-        self.custom_agent = custom_agent
         self._closed = False
 
     @property
@@ -49,8 +44,6 @@ class PersistentCopilotSdkAgent:
         return self.session.on(handler)
 
     async def send(self, prompt: str):
-        # Custom-agent instructions live on the registered session agent
-        # (``custom_agents`` + ``agent=``), so user prompts are sent as-is.
         return await self.session.send(prompt)
 
     async def send_and_wait(self, prompt: str):
@@ -129,91 +122,17 @@ def unregister_gh_websocket(session_id: str) -> None:
     pb.unregister_websocket(session_id)
 
 
-def _custom_agent_config(
-    custom_agent: custom_agents.CustomAgentProfile,
-) -> dict:
-    """Build the SDK ``CustomAgentConfig`` for a workspace agent profile."""
-    config_entry: dict = {
-        "name": custom_agent.slug,
-        # The runtime requires a non-empty prompt; fall back to the description
-        # when a profile carries only front matter.
-        "prompt": custom_agent.instructions or custom_agent.description,
-        "display_name": custom_agent.name,
-        "description": custom_agent.description,
-        "infer": not custom_agent.disable_model_invocation,
-    }
-    # ``None`` means all tools, so only forward an explicit allowlist (``[]``
-    # still reaches the runtime and locks the agent down).
-    if custom_agent.tools is not None:
-        config_entry["tools"] = list(custom_agent.tools)
-    if custom_agent.model:
-        config_entry["model"] = custom_agent.model
-    return config_entry
-
-
-def _session_kwargs_for_custom_agent(
-    custom_agent: custom_agents.CustomAgentProfile | None,
-) -> dict:
-    """Map a workspace custom-agent profile onto Copilot SDK session options.
-
-    The SDK does not read ``.github/agents``, so selecting the agent by name
-    alone fails with "Custom agent not found". Register the parsed profile on
-    the session and then select it.
-    """
-    if custom_agent is None:
-        return {}
-    return {
-        "custom_agents": [_custom_agent_config(custom_agent)],
-        "agent": custom_agent.slug,
-    }
-
-
-def _log_custom_agent(custom_agent: custom_agents.CustomAgentProfile | None) -> None:
-    if custom_agent is not None:
-        print(
-            f"[copilot-sdk] custom agent: {custom_agent.slug} "
-            f"({custom_agent.name}) from {custom_agent.source_path}",
-            flush=True,
-        )
-        return
-    discovered = custom_agents.discover_custom_agents()
-    if discovered:
-        available = ", ".join(sorted(discovered))
-        print(
-            f"[copilot-sdk] no custom agent selected; available: {available}",
-            flush=True,
-        )
-
-
-async def create_gh_agent(
-    session_id: str = "default",
-    agent_slug: str | None = None,
-) -> PersistentCopilotSdkAgent:
-    """Create a PersistentCopilotSdkAgent session with MCP + progressive skills."""
-    selected_agent = custom_agents.resolve_custom_agent(agent_slug,agent_type=custom_agents.AGENT_TYPE_GITHUB) 
+async def create_gh_agent(session_id: str = "default") -> PersistentCopilotSdkAgent:
     workspace = config.get_workspace_cwd()
-    model = selected_agent.model if selected_agent and selected_agent.model else _resolve_model()
-    mcp_servers = custom_agents.merge_agent_mcp_servers(
-        config.load_mcp_servers(include_tools=True), selected_agent
-    )
-    skills_dirs = [path for path in config.get_skills_dirs() if path.is_dir()]
-    if skills_dirs:
+    model = _resolve_model()
+    if config.SKILLS_DIR.is_dir():
         print(
-            f"[copilot-sdk] skills: {config.count_skill_packages()} packages from "
-            f"{', '.join(str(path) for path in skills_dirs)}",
+            f"[copilot-sdk] skills: {config.count_skill_packages()} packages from {config.SKILLS_DIR}",
             flush=True,
         )
     else:
-        print(
-            f"[copilot-sdk] WARNING: skills directory not found: {config.get_skills_dir()}",
-            flush=True,
-        )
-    print(
-        f"[copilot-sdk] cwd={workspace} model={model}; "
-        f"MCP={', '.join(str(path) for path in config.get_mcp_config_files())}",
-        flush=True,
-    )
-    _log_custom_agent(selected_agent)
+        print(f"[copilot-sdk] WARNING: skills directory not found: {config.SKILLS_DIR}", flush=True)
+    print(f"[copilot-sdk] cwd={workspace} model={model}", flush=True)
 
     client = CopilotClient()
     await client.start()
@@ -222,11 +141,10 @@ async def create_gh_agent(
         model=model,
         streaming=True,
         working_directory=workspace,
-        mcp_servers=mcp_servers,
-        skill_directories=[str(path) for path in skills_dirs] or None,
-        **_session_kwargs_for_custom_agent(selected_agent),
+        mcp_servers=mcpServers,
+        skill_directories=[str(config.SKILLS_DIR)] if config.SKILLS_DIR.is_dir() else None,
     )
-    return PersistentCopilotSdkAgent(client, session, custom_agent=selected_agent)
+    return PersistentCopilotSdkAgent(client, session)
 
 async def _invoke_model_stream(agent, prompt: str, session_id: str):
     token_queue = asyncio.Queue()

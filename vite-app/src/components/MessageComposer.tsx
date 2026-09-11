@@ -1,17 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { CustomAgentSelection } from './CustomAgentSelection'
-import type { AgentProfile } from '../hooks/useAgents'
 
 type MessageComposerProps = {
   onSend: (text: string) => void
   disabled?: boolean
+  /** Called when the user clicks Stop to abort an in-flight request. Only provided in SSE stream mode. */
   onStop?: () => void
+  /** True while a stream is in flight — used to show the Stop button. */
   isStopping?: boolean
-  customAgents: AgentProfile[]
-  selectedCustomAgent: string | null
-  onSelectCustomAgent: (slug: string | null) => void
-  isCustomAgentsLoading: boolean
-  agentLocked?: boolean
 }
 
 interface SpeechRecognitionEvent extends Event {
@@ -40,7 +35,7 @@ declare global {
 
 type RecordingState = 'idle' | 'recording' | 'unsupported'
 
-export function MessageComposer({ onSend, disabled = false, onStop, isStopping = false, customAgents, selectedCustomAgent, onSelectCustomAgent, isCustomAgentsLoading, agentLocked = false }: MessageComposerProps) {
+export function MessageComposer({ onSend, disabled = false, onStop, isStopping = false }: MessageComposerProps) {
   const [text, setText] = useState('')
   const [recordingState, setRecordingState] = useState<RecordingState>('idle')
   const recognitionRef = useRef<SpeechRecognition | null>(null)
@@ -49,18 +44,11 @@ export function MessageComposer({ onSend, disabled = false, onStop, isStopping =
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   // Auto-resize the textarea to fit content, capped at ~6 lines via CSS max-height.
-  // Show scrollbar only when content overflows the max-height.
   useLayoutEffect(() => {
     const el = textareaRef.current
     if (!el) return
-    if (!text) {
-      el.style.height = ''
-      return
-    }
     el.style.height = 'auto'
-    const maxHeight = parseFloat(getComputedStyle(el).maxHeight)
     el.style.height = `${el.scrollHeight}px`
-    el.classList.toggle('has-overflow', el.scrollHeight > maxHeight)
   }, [text])
 
   // Return focus to the input once the response finishes (disabled goes false).
@@ -162,51 +150,39 @@ export function MessageComposer({ onSend, disabled = false, onStop, isStopping =
 
   return (
     <form className="message-input-container" onSubmit={handleSubmit}>
-      <div className="composer-box">
-        <div className="message-input-row">
-          <textarea
-            ref={textareaRef}
-            rows={1}
-            value={recordingState === 'recording' ? liveTranscript : text}
-            onChange={(event) => setText(event.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder={
-              recordingState === 'recording'
-                ? 'Listening...'
-                : disabled
-                  ? 'Waiting for response...'
-                  : 'Type a message… (Shift+Enter for newline)'
-            }
-            readOnly={recordingState === 'recording'}
-            disabled={disabled}
-          />
-          {text && (
+      <div className="message-input-row">
+        <textarea
+          ref={textareaRef}
+          rows={1}
+          value={recordingState === 'recording' ? liveTranscript : text}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={handleKeyDown}
+          placeholder={
+            recordingState === 'recording'
+              ? 'Listening...'
+              : disabled
+                ? 'Waiting for response...'
+                : 'Type a message… (Shift+Enter for newline)'
+          }
+          readOnly={recordingState === 'recording'}
+          disabled={disabled}
+        />
+        {text && (
+          <button
+            type="button"
+            className="clear-input-btn"
+            onClick={() => setText('')}
+            title="Clear input"
+            aria-label="Clear input"
+          >
+            ✕
+          </button>
+        )}
+        {recordingState !== 'unsupported' && (
+          <>
             <button
               type="button"
-              className="clear-input-btn"
-              onClick={() => setText('')}
-              title="Clear input"
-              aria-label="Clear input"
-            >
-              ✕
-            </button>
-          )}
-        </div>
-        <div className="composer-divider" />
-        <div className="composer-toolbar">
-        <div className="composer-toolbar-left">
-          <CustomAgentSelection
-            agents={customAgents}
-            selectedCustomAgent={selectedCustomAgent}
-            onSelectCustomAgent={onSelectCustomAgent}
-            isLoading={isCustomAgentsLoading}
-            disabled={disabled}
-            locked={agentLocked}
-          />
-          {recordingState !== 'unsupported' && (
-            <button
-              type="button"
-              className={`composer-toolbar-btn mic-btn${recordingState === 'recording' ? ' recording' : ''}`}
+              className={`mic-btn${recordingState === 'recording' ? ' recording' : ''}`}
               onClick={handleMicClick}
               disabled={disabled}
               title={micTitle}
@@ -214,32 +190,24 @@ export function MessageComposer({ onSend, disabled = false, onStop, isStopping =
             >
               {recordingState === 'recording' ? '⏹' : '🎤'}
             </button>
-          )}
-        </div>
-        <div className="composer-toolbar-right">
-          {isStopping && onStop ? (
-            <button
-              type="button"
-              className="stop-btn"
-              onClick={onStop}
-              title="Stop response"
-              aria-label="Stop response"
-            >
-              ⏹ Stop
-            </button>
-          ) : (
-            <button
-              type="submit"
-              className="composer-send-btn"
-              disabled={disabled || !text.trim() || recordingState === 'recording'}
-              title="Send"
-              aria-label="Send"
-            >
-              ↑
-            </button>
-          )}
-        </div>
-      </div>
+          </>
+        )}
+        {/* Show Stop button while a stream is in-flight so the user can abort a hung request. */}
+        {isStopping && onStop ? (
+          <button
+            type="button"
+            className="stop-btn"
+            onClick={onStop}
+            title="Stop response"
+            aria-label="Stop response"
+          >
+            ⏹ Stop
+          </button>
+        ) : (
+          <button type="submit" disabled={disabled || !text.trim() || recordingState === 'recording'}>
+            Send
+          </button>
+        )}
       </div>
     </form>
   )
