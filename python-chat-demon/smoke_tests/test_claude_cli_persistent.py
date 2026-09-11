@@ -8,6 +8,7 @@ import json
 import pytest
 
 import config
+import custom_agents
 import ask_claude_cli_persistent as persistent
 
 
@@ -42,8 +43,8 @@ class _NeverExitingProcess:
 
 def test_mcp_config_has_claude_cli_wrapper(monkeypatch):
     monkeypatch.setattr(
-        persistent,
-        "load_mcp_servers",
+        config,
+        "load_claude_mcp_servers",
         lambda: {
             "visualizer": {
                 "type": "sse",
@@ -122,6 +123,87 @@ def test_skills_plugin_links_shared_skill_tree(tmp_path):
         (plugin / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")
     )
     assert manifest["name"] == "visualizer-cli-skills"
+
+
+def test_skills_plugin_bundles_workspace_and_visualizer_skills(tmp_path):
+    bundled = tmp_path / "visualizer-skills"
+    workspace = tmp_path / "workspace-skills"
+    for root, body in ((bundled, "bundled"), (workspace, "workspace")):
+        shared = root / "shared"
+        shared.mkdir(parents=True)
+        (shared / "SKILL.md").write_text(body, encoding="utf-8")
+    bundled_only = bundled / "visualizer-only"
+    bundled_only.mkdir()
+    (bundled_only / "SKILL.md").write_text("only", encoding="utf-8")
+
+    plugin = persistent._ensure_skills_plugin(
+        tmp_path / "plugin", [bundled, workspace]
+    )
+
+    assert (plugin / "skills").is_dir()
+    assert (plugin / "skills" / "visualizer-only").resolve() == bundled_only.resolve()
+    assert (plugin / "skills" / "shared").resolve() == (workspace / "shared").resolve()
+
+
+def test_claude_resource_merge_uses_native_workspace_paths(tmp_path, monkeypatch):
+    workspace = tmp_path / "design"
+    workspace.mkdir()
+    workspace_mcp = workspace / ".mcp.json"
+    workspace_mcp.write_text(
+        '{"mcpServers": {'
+        '"debugagent": {"type": "stdio", "command": "/bin/debugagent"},'
+        '"shared": {"type": "sse", "url": "http://workspace/shared"}'
+        "}}",
+        encoding="utf-8",
+    )
+    bundled_mcp = tmp_path / "mcp.json"
+    bundled_mcp.write_text(
+        '{"mcpServers": {'
+        '"visualizer": {"type": "sse", "url": "http://localhost:8080/sse/"},'
+        '"shared": {"type": "sse", "url": "http://bundled/shared"}'
+        "}}",
+        encoding="utf-8",
+    )
+    bundled_skills = tmp_path / "skills"
+    workspace_skills = workspace / ".claude" / "skills"
+    bundled_skills.mkdir()
+    workspace_skills.mkdir(parents=True)
+    monkeypatch.setattr(config, "WORKSPACE_CONFIG", {"cwd": workspace.resolve()})
+    monkeypatch.setattr(config, "MCP_CONFIG_FILE", bundled_mcp)
+    monkeypatch.setattr(config, "SKILLS_DIR", bundled_skills)
+    monkeypatch.setenv(config.MERGE_WORKSPACE_RESOURCES_ENV, "1")
+
+    servers = config.load_claude_mcp_servers()
+
+    assert set(servers) == {"visualizer", "debugagent", "shared"}
+    assert servers["shared"]["url"] == "http://workspace/shared"
+    assert config.get_claude_mcp_config_files() == [bundled_mcp, workspace_mcp]
+    assert config.get_claude_skills_dirs() == [bundled_skills, workspace_skills]
+
+
+def test_cli_argv_applies_claude_custom_agent(tmp_path, monkeypatch):
+    profile = custom_agents.CustomAgentProfile(
+        slug="q1-debug-agent",
+        name="q1-debug-agent",
+        description="Debug verification failures.",
+        instructions="Follow the Q1 debug flow.",
+        tools=["Read", "Bash"],
+        model="sonnet",
+    )
+    monkeypatch.setattr(
+        persistent, "_mcp_config_json", lambda _profile: '{"mcpServers":{}}'
+    )
+
+    argv = persistent._build_cli_argv(
+        "/bin/claude",
+        "sonnet",
+        tmp_path,
+        custom_agent=profile,
+    )
+
+    system_prompt = argv[argv.index("--system-prompt") + 1]
+    assert "Follow the Q1 debug flow." in system_prompt
+    assert argv[argv.index("--tools") + 1] == "Read,Bash"
 
 
 def test_user_message_is_ndjson_serializable():
