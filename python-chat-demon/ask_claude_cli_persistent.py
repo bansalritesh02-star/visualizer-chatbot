@@ -20,7 +20,6 @@ from fastapi import WebSocket
 
 import permission_bridge as pb
 import config
-import custom_agents
 from jsonl_stream import STREAM_LIMIT, read_line
 
 _WORK_DIR = Path(__file__).resolve().parent
@@ -69,45 +68,25 @@ def _resolve_cli_path() -> str:
 
 
 def _ensure_skills_plugin(
-    plugin_root: Path = _PLUGIN_ROOT,
-    skills_dirs: list[Path] | Path | None = None,
+    plugin_root: Path = _PLUGIN_ROOT, skills_dir: Path = config.SKILLS_DIR
 ) -> Path:
-    """Expose one or more skill trees in Claude Code's plugin layout.
-
-    For multiple trees, each skill package is linked separately. Later trees
-    win duplicate package names, which gives workspace skills precedence over
-    bundled Visualizer skills.
-    """
-    if skills_dirs is None:
-        targets = config.get_claude_skills_dirs()
-    elif isinstance(skills_dirs, Path):
-        targets = [skills_dirs]
-    else:
-        targets = skills_dirs
-    targets = [path.resolve() for path in targets if path.is_dir()]
-    if not targets:
-        raise FileNotFoundError("No Claude skill directories were found")
+    """Expose the shared skill tree in Claude Code's plugin layout."""
+    if not skills_dir.is_dir():
+        raise FileNotFoundError(f"Visualizer skills directory not found: {skills_dir}")
 
     plugin_root.mkdir(parents=True, exist_ok=True)
     skills_link = plugin_root / "skills"
     if skills_link.is_symlink() or skills_link.exists():
-        if skills_link.is_symlink() or skills_link.is_file():
-            skills_link.unlink()
-        else:
-            shutil.rmtree(skills_link)
-
-    if len(targets) == 1:
-        skills_link.symlink_to(targets[0], target_is_directory=True)
+        if skills_link.resolve() != skills_dir.resolve():
+            if skills_link.is_symlink() or skills_link.is_file():
+                skills_link.unlink()
+            else:
+                raise RuntimeError(
+                    f"Claude CLI plugin skills path is not the expected symlink: {skills_link}"
+                )
+            skills_link.symlink_to(skills_dir.resolve(), target_is_directory=True)
     else:
-        skills_link.mkdir()
-        for source in targets:
-            for package in sorted(source.iterdir()):
-                if not package.is_dir() or not (package / "SKILL.md").is_file():
-                    continue
-                destination = skills_link / package.name
-                if destination.is_symlink():
-                    destination.unlink()
-                destination.symlink_to(package.resolve(), target_is_directory=True)
+        skills_link.symlink_to(skills_dir.resolve(), target_is_directory=True)
 
     manifest_dir = plugin_root / ".claude-plugin"
     manifest_dir.mkdir(exist_ok=True)
@@ -120,15 +99,10 @@ def _ensure_skills_plugin(
     return plugin_root
 
 
-def _mcp_config_json(
-    custom_agent: custom_agents.CustomAgentProfile | None = None,
-) -> str:
+def _mcp_config_json() -> str:
     """Return the shape expected by Claude CLI's --mcp-config option."""
-    servers = custom_agents.merge_agent_mcp_servers(
-        config.load_claude_mcp_servers(), custom_agent
-    )
     return json.dumps(
-        {"mcpServers": servers},
+        {"mcpServers": config.load_mcp_servers()},
         separators=(",", ":"),
     )
 
@@ -155,25 +129,13 @@ def _is_under(path: Path, root: Path) -> bool:
         return False
 
 
-def _extra_add_dirs(
-    workspace: Path, skills_dirs: list[Path] | Path | None = None
-) -> list[Path]:
+def _extra_add_dirs(workspace: Path, skills_dir: Path = config.SKILLS_DIR) -> list[Path]:
     """Allow Read on the shared skill tree when it is outside the design cwd."""
-    if skills_dirs is None:
-        targets = config.get_claude_skills_dirs()
-    elif isinstance(skills_dirs, Path):
-        targets = [skills_dirs]
-    else:
-        targets = skills_dirs
-    result: list[Path] = []
-    seen: set[Path] = set()
-    for skills_dir in targets:
-        resolved = skills_dir.resolve()
-        if not skills_dir.is_dir() or resolved in seen or _is_under(resolved, workspace):
-            continue
-        seen.add(resolved)
-        result.append(resolved)
-    return result
+    if not skills_dir.is_dir():
+        return []
+    if _is_under(skills_dir, workspace):
+        return []
+    return [skills_dir.resolve()]
 
 
 def _build_cli_argv(
@@ -181,16 +143,7 @@ def _build_cli_argv(
     model: str,
     plugin_root: Path,
     extra_dirs: list[Path] | None = None,
-    custom_agent: custom_agents.CustomAgentProfile | None = None,
 ) -> list[str]:
-    system_prompt = custom_agents.apply_prompt_context(
-        custom_agent, SYSTEM_PROMPT, turn_index=1, agent_type=custom_agents.AGENT_TYPE_CLAUDE
-    )
-    mcp_config = (
-        _mcp_config_json(custom_agent)
-        if custom_agent is not None
-        else _mcp_config_json()
-    )
     argv = [
         cli_path,
         "--output-format",
@@ -202,7 +155,7 @@ def _build_cli_argv(
         "--model",
         model,
         "--system-prompt",
-        system_prompt,
+        SYSTEM_PROMPT,
         "--permission-prompt-tool",
         "stdio",
         # Do not inherit unrelated user/project permissions or agents.
@@ -213,11 +166,9 @@ def _build_cli_argv(
         "--allowedTools",
         "Skill",
         "--mcp-config",
-        mcp_config,
+        _mcp_config_json(),
         "--strict-mcp-config",
     ]
-    if custom_agent is not None and custom_agent.tools is not None:
-        argv.extend(["--tools", ",".join(custom_agent.tools)])
     seen: set[str] = set()
     for directory in extra_dirs or []:
         resolved = str(Path(directory).resolve())
@@ -240,17 +191,10 @@ def _user_message(prompt: str, session_id: str) -> dict[str, Any]:
 class PersistentClaudeCliAgent:
     """One persistent Claude Code process and multi-turn conversation."""
 
-    def __init__(
-        self,
-        session_id: str,
-        cli_path: str,
-        model: str,
-        custom_agent: custom_agents.CustomAgentProfile | None = None,
-    ) -> None:
+    def __init__(self, session_id: str, cli_path: str, model: str) -> None:
         self.gui_session_id = session_id
         self.cli_path = cli_path
         self.model = model
-        self.custom_agent = custom_agent
         self.process: asyncio.subprocess.Process | None = None
         self.claude_session_id: str | None = None
 
@@ -279,21 +223,11 @@ class PersistentClaudeCliAgent:
         if self._closed:
             raise RuntimeError("Persistent Claude CLI session is closed")
 
+        plugin_root = _ensure_skills_plugin()
         workspace = Path(config.get_workspace_cwd())
-        skills_dirs = config.get_claude_skills_dirs()
-        plugin_root = _ensure_skills_plugin(skills_dirs=skills_dirs)
-        extra_dirs = _extra_add_dirs(workspace, skills_dirs)
-        model = (
-            self.custom_agent.model
-            if self.custom_agent is not None and self.custom_agent.model
-            else self.model
-        )
+        extra_dirs = _extra_add_dirs(workspace)
         argv = _build_cli_argv(
-            self.cli_path,
-            model,
-            plugin_root,
-            extra_dirs=extra_dirs,
-            custom_agent=self.custom_agent,
+            self.cli_path, self.model, plugin_root, extra_dirs=extra_dirs
         )
         self.process = await asyncio.create_subprocess_exec(
             *argv,
@@ -318,11 +252,7 @@ class PersistentClaudeCliAgent:
                 )
             print(
                 f"[claude-cli-persistent] started pid={self.process.pid}; "
-                f"cwd={workspace}; skills="
-                f"{sum(config.count_skill_packages(path) for path in skills_dirs)} from "
-                f"{', '.join(str(path) for path in skills_dirs)}; MCP="
-                f"{', '.join(str(path) for path in config.get_claude_mcp_config_files())}; "
-                f"custom_agent={self.custom_agent.slug if self.custom_agent else 'none'}",
+                f"cwd={workspace}; skills={config.count_skill_packages()} from {config.SKILLS_DIR}",
                 flush=True,
             )
         except BaseException:
@@ -845,21 +775,14 @@ class PersistentClaudeCliAgent:
 
 async def create_claude_cli_persistent_agent(
     session_id: str = "default",
-    agent_slug: str | None = None,
 ) -> PersistentClaudeCliAgent:
-    """Create a PersistentClaudeCliAgent session with MCP + progressive skills."""
-    selected_agent = custom_agents.resolve_custom_agent(agent_slug,agent_type=custom_agents.AGENT_TYPE_CLAUDE) 
-    model = os.environ.get(
-        "CLAUDE_CLI_MODEL",
-        os.environ.get("CLAUDE_MODEL", config.DEFAULT_CLAUDE_MODEL),
-    )
-    if selected_agent is not None and selected_agent.model:
-        model = selected_agent.model
     agent = PersistentClaudeCliAgent(
         session_id=session_id,
         cli_path=_resolve_cli_path(),
-        model=model,
-        custom_agent=selected_agent,
+        model=os.environ.get(
+            "CLAUDE_CLI_MODEL",
+            os.environ.get("CLAUDE_MODEL", config.DEFAULT_CLAUDE_MODEL),
+        ),
     )
     await agent.start()
     return agent

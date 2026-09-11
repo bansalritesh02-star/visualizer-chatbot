@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import os
-import shutil
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -30,11 +29,13 @@ from claude_agent_sdk.types import StreamEvent
 
 import permission_bridge as pb
 import config
-import custom_agents
 
 load_dotenv(dotenv_path=Path(__file__).parent / ".env")
 
 MODEL = os.getenv("CLAUDE_SDK_MODEL", os.getenv("CLAUDE_MODEL", config.DEFAULT_CLAUDE_MODEL))
+
+# Existing Visualizer skills live at ../skills (sibling of this package).
+_SKILLS_DIR = (Path(__file__).resolve().parent.parent / "skills").resolve()
 
 # Thin local plugin wrapper so Claude Agent SDK can discover those skills
 # under the required <plugin>/skills/<name>/SKILL.md layout.
@@ -52,43 +53,23 @@ SYSTEM_PROMPT = (
 _cancel_events: dict[str, asyncio.Event] = {}
 
 
-def _ensure_skills_plugin(
-    plugin_root: Path = _PLUGIN_ROOT,
-    skills_dirs: list[Path] | Path | None = None,
-) -> Path:
-    """Create a plugin exposing all configured Claude skill trees."""
-    if skills_dirs is None:
-        targets = config.get_claude_skills_dirs()
-    elif isinstance(skills_dirs, Path):
-        targets = [skills_dirs]
-    else:
-        targets = skills_dirs
-    targets = [path.resolve() for path in targets if path.is_dir()]
-    if not targets:
-        raise FileNotFoundError("No Claude skill directories were found")
-
-    plugin_root.mkdir(parents=True, exist_ok=True)
-    skills_link = plugin_root / "skills"
+def _ensure_skills_plugin() -> Path:
+    """Create a local plugin root whose skills/ points at the shared skills tree."""
+    _PLUGIN_ROOT.mkdir(parents=True, exist_ok=True)
+    skills_link = _PLUGIN_ROOT / "skills"
     if skills_link.is_symlink() or skills_link.exists():
-        if skills_link.is_symlink() or skills_link.is_file():
-            skills_link.unlink()
-        else:
-            shutil.rmtree(skills_link)
-
-    if len(targets) == 1:
-        skills_link.symlink_to(targets[0], target_is_directory=True)
+        if skills_link.resolve() != _SKILLS_DIR:
+            if skills_link.is_symlink() or skills_link.is_file():
+                skills_link.unlink()
+            else:
+                raise RuntimeError(
+                    f"Plugin skills path exists and is not the expected symlink: {skills_link}"
+                )
+            skills_link.symlink_to(_SKILLS_DIR, target_is_directory=True)
     else:
-        skills_link.mkdir()
-        for source in targets:
-            for package in sorted(source.iterdir()):
-                if not package.is_dir() or not (package / "SKILL.md").is_file():
-                    continue
-                destination = skills_link / package.name
-                if destination.is_symlink():
-                    destination.unlink()
-                destination.symlink_to(package.resolve(), target_is_directory=True)
+        skills_link.symlink_to(_SKILLS_DIR, target_is_directory=True)
 
-    manifest_dir = plugin_root / ".claude-plugin"
+    manifest_dir = _PLUGIN_ROOT / ".claude-plugin"
     manifest_dir.mkdir(exist_ok=True)
     manifest = manifest_dir / "plugin.json"
     if not manifest.exists():
@@ -97,7 +78,7 @@ def _ensure_skills_plugin(
             '"Questa Visualizer Tcl command skills"\n}\n',
             encoding="utf-8",
         )
-    return plugin_root
+    return _PLUGIN_ROOT
 
 
 def cancel_claude_sdk_stream(session_id: str) -> None:
@@ -168,43 +149,24 @@ def _make_can_use_tool(session_id: str):
     return _can_use_tool
 
 
-async def create_claude_sdk_agent(
-    session_id: str = "default",
-    agent_slug: str | None = None,
-) -> ClaudeSDKClient:
+async def create_claude_sdk_agent(session_id: str = "default") -> ClaudeSDKClient:
     """Create a ClaudeSDKClient session with MCP + progressive skills."""
-    selected_agent = (
-            custom_agents.resolve_custom_agent(agent_slug,agent_type=custom_agents.AGENT_TYPE_CLAUDE) if agent_slug else None
-        )
-    skills_dirs = config.get_claude_skills_dirs()
-    plugin_root = _ensure_skills_plugin(skills_dirs=skills_dirs)
+    plugin_root = _ensure_skills_plugin()
     workspace = Path(config.get_workspace_cwd())
     extra_dirs: list[str | Path] = []
-    for skills_dir in skills_dirs:
-        if not skills_dir.is_dir():
-            continue
+    if _SKILLS_DIR.is_dir():
         try:
-            skills_dir.resolve().relative_to(workspace.resolve())
+            _SKILLS_DIR.relative_to(workspace)
         except ValueError:
-            extra_dirs.append(skills_dir.resolve())
+            extra_dirs.append(_SKILLS_DIR)
     print(
-        f"[claude-sdk] cwd={workspace}; skills plugin={plugin_root}; sources="
-        f"{', '.join(str(path) for path in skills_dirs)}; MCP="
-        f"{', '.join(str(path) for path in config.get_claude_mcp_config_files())}; "
-        f"custom_agent={selected_agent.slug if selected_agent else 'none'}",
+        f"[claude-sdk] cwd={workspace}; skills plugin: {plugin_root} -> {_SKILLS_DIR}",
         flush=True,
     )
 
-    model = selected_agent.model if selected_agent and selected_agent.model else MODEL
-    system_prompt = custom_agents.apply_prompt_context(
-        selected_agent, SYSTEM_PROMPT, turn_index=1, agent_type=custom_agents.AGENT_TYPE_CLAUDE
-    )
-    mcp_servers = custom_agents.merge_agent_mcp_servers(
-        config.load_claude_mcp_servers(), selected_agent
-    )
     options = ClaudeAgentOptions(
-        model=model,
-        system_prompt=system_prompt,
+        model=MODEL,
+        system_prompt=SYSTEM_PROMPT,
         cwd=str(workspace),
         add_dirs=extra_dirs,
         # Avoid pulling unrelated user/project Claude Code settings; skills come
@@ -212,7 +174,7 @@ async def create_claude_sdk_agent(
         setting_sources=[],
         skills="all",
         plugins=[{"type": "local", "path": str(plugin_root)}],
-        mcp_servers=mcp_servers,
+        mcp_servers=config.load_mcp_servers(),
         strict_mcp_config=True,
         # Skill tool is auto-added when skills is set; Read lets the model pull
         # linked reference files from a skill on demand. Deliberately NOT put
@@ -221,11 +183,6 @@ async def create_claude_sdk_agent(
         can_use_tool=_make_can_use_tool(session_id),
         include_partial_messages=True,
         env=_sdk_env(),
-        tools=(
-            selected_agent.tools
-            if selected_agent is not None and selected_agent.tools is not None
-            else None
-        ),
     )
 
     client = ClaudeSDKClient(options=options)

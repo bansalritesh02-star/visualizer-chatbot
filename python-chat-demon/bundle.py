@@ -4,7 +4,6 @@ This module combines main_sse.py and frontend.py to run everything together.
 """
 
 import argparse
-import os
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -30,32 +29,14 @@ def valid_port(value):
     return port
 
 
-def _resolve_sessions_work_dir(cli_value: Path | None) -> Path | str | None:
-    if cli_value is not None:
-        return cli_value
-    env_workspace = os.environ.get("AGENT_WORKSPACE_CWD", "").strip()
-    if env_workspace:
-        return env_workspace
-    return None
-
-
 def main(
     sessions_work_dir=None,
     port=8765,
     log_level="warning",
-    merge_workspace_resources=False,
 ):
     """Start the SSE server with bundled frontend (FrontEnd + Backend)."""
-    if merge_workspace_resources:
-        os.environ[config.MERGE_WORKSPACE_RESOURCES_ENV] = "1"
-    workspace = config.apply_workspace_cwd(_resolve_sessions_work_dir(sessions_work_dir))
+    workspace = config.apply_workspace_cwd(sessions_work_dir)
     print(f"Agent workspace cwd: {workspace}", flush=True)
-    if config.merge_workspace_resources():
-        print(
-            "Merging workspace and bundled MCP servers and skills "
-            f"({config.MERGE_WORKSPACE_RESOURCES_ENV}=1)",
-            flush=True,
-        )
 
     app = FastAPI()
     app.add_middleware(
@@ -81,24 +62,8 @@ def start_sse_bundle():
         choices=["critical", "error", "warning", "info", "debug", "trace"],
         default="warning",
     )
-    parser.add_argument(
-        "--merge-workspace-resources",
-        action="store_true",
-        help=(
-            "Bundle provider-specific workspace resources with python-chat-demon/mcp.json "
-            "and visualizer-chatbot/skills. Copilot uses .vscode/mcp.json and "
-            ".github/skills; Claude uses .mcp.json and .claude/skills. "
-            f"Default keeps exclusive workspace preference. Also set by "
-            f"{config.MERGE_WORKSPACE_RESOURCES_ENV}=1."
-        ),
-    )
     args = parser.parse_args()
-    return main(
-        _resolve_sessions_work_dir(args.sessions_work_dir),
-        args.port,
-        args.log_level,
-        merge_workspace_resources=args.merge_workspace_resources,
-    )
+    return main(args.sessions_work_dir, args.port, args.log_level)
 
 
 if __name__ == "__main__":

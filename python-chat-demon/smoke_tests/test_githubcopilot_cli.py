@@ -70,7 +70,7 @@ def test_build_cli_argv_uses_session_id_not_resume(tmp_path, monkeypatch):
         model="claude-sonnet-4.6",
         mcp_config_path=mcp_config,
     )
-    monkeypatch.setattr(cli.config, "SKILLS_DIR", tmp_path)
+    monkeypatch.setattr(cli, "SKILLS_DIR", tmp_path)
     argv = cli._build_cli_argv(agent, "hello")
     assert argv[0] == "/usr/bin/copilot"
     assert "--prompt" in argv
