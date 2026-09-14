@@ -2584,6 +2584,7 @@ dependencies = [
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "python-dotenv" },
+    { name = "pyyaml" },
     { name = "unicorn" },
     { name = "websockets" },
 ]
@@ -2611,6 +2612,7 @@ requires-dist = [
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "pytest-asyncio", specifier = ">=1.4.0" },
     { name = "python-dotenv", specifier = ">=1.2.2" },
+    { name = "pyyaml", specifier = ">=6.0" },
     { name = "unicorn", specifier = ">=2.1.4" },
     { name = "websockets", specifier = ">=16.0" },
 ]

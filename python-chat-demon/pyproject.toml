@@ -28,6 +28,7 @@ dependencies = [
     "pytest>=9.1.1",
     "pytest-asyncio>=1.4.0",
     "httpx>=0.28.1",
+    "pyyaml>=6.0",
 ]
 
 [build-system]
@@ -39,6 +40,7 @@ py-modules = [
 "main",
 "main_sse",
 "config",
+"custom_agents",
 "ask_agent",
 "ask_githubcopilot",
 "ask_githubcopilot_cli",

@@ -44,9 +44,15 @@ export function MessageComposer({ onSend, disabled = false, onStop, isStopping =
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   // Auto-resize the textarea to fit content, capped at ~6 lines via CSS max-height.
+  // Skip measuring when empty: the long placeholder can wrap onto two lines in the
+  // narrow box and scrollHeight would pick that up, locking in a doubled height.
   useLayoutEffect(() => {
     const el = textareaRef.current
     if (!el) return
+    if (!text) {
+      el.style.height = ''
+      return
+    }
     el.style.height = 'auto'
     el.style.height = `${el.scrollHeight}px`
   }, [text])

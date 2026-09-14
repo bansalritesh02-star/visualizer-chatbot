@@ -85,7 +85,8 @@ if [ -z "$MTI_HOME" ]; then
     exit 1
 fi
 VISUALIZER_PATH="$(dirname "$MTI_HOME")"  # Base path for visualizer (derived from MTI_HOME)
-TEST="cd $DESIGN_TESTCASE_PATH ; rm -rf .qsim/ ~/.qsim/ ; qsim design.bin faults_dir/wavefiles/qwave.db +native_ai_support -do chatbot.do"
+TEST="cd $DESIGN_TESTCASE_PATH ; rm -rf .qsim/ ~/.qsim/ ; qsim design.bin gold.qwave.db +native_ai_support +skip_server_mcp_tools -do chatbot.do"
+#TEST="cd $DESIGN_TESTCASE_PATH ; rm -rf .qsim/ ~/.qsim/ ; qsim design.bin faults_dir/wavefiles/qwave.db +native_ai_support -do chatbot.do"
 
 #End
 
@@ -101,11 +102,12 @@ export VISUALIZER_PATH CHAT_DAEMON_PATH
 echo "Running Visualizer"
 
 export PATH="$VISUALIZER_PATH/modeltech/linux_x86_64:$PATH"
-export VIS_AGENT_PYTHON="/home/$USER/python_custom_venvs/python_agentic_package_08_25_2026_v1/venv/bin/python3"
+export VIS_AGENT_PYTHON="/home/$USER/python_custom_venvs/python_agentic_package_09_09_2026_v1/venv/bin/python3"
 export VIS_GRPC_PORT=50051
 export VIS_START_MCP_SERVER=1
 export VISUALIZER_CHATBOT_BACKEND="$CHAT_DAEMON_PATH"
 export AGENT_WORKSPACE_CWD="$DESIGN_TESTCASE_PATH" 
+export AGENT_MERGE_WORKSPACE_RESOURCES=1
 
 eval "$TEST +external_client+$VISUALIZER_PATH/devapps/visualizer/linux_x86_64/vxcWebEngineChatBot.so"
 
