@@ -162,7 +162,7 @@ async def get_agent(lm_type: str, session_id: str) -> Any:
                 from ask_githubcopilot_cli_persistent import create_gh_cli_persistent_agent
                 agent = await create_gh_cli_persistent_agent(session_id)
             else:
-                from ask_githubcopilot import create_gh_agent
+                from ask_githubcopilot_sdk_agent import create_gh_agent
                 agent = await create_gh_agent(session_id)
             agents[agent_key] = agent
         return agent
@@ -197,7 +197,7 @@ def _provider_event_stream(agent, user_message: str, lm_type: str, session_id: s
     if lm_type == "github copilot cli persistent":
         from ask_githubcopilot_cli_persistent import invoke_gh_cli_persistent_model_stream
         return invoke_gh_cli_persistent_model_stream(agent, user_message, session_id)
-    from ask_githubcopilot import invoke_gh_model_stream
+    from ask_githubcopilot_sdk_agent import invoke_gh_model_stream
     return invoke_gh_model_stream(agent, user_message, session_id)
 
 
