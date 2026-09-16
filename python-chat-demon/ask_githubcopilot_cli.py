@@ -1,6 +1,6 @@
 """GitHub Copilot CLI backend (subprocess) for the Visualizer chatbot GUI.
 
-This is the CLI-on-PATH alternative to ``ask_githubcopilot.py`` (SDK). It is
+This is the CLI-on-PATH alternative to ``ask_githubcopilot_sdk_agent.py`` (SDK). It is
 here so the two approaches can be compared in the same GUI: pick
 ``github copilot cli`` in the agent dropdown.
 

@@ -1,4 +1,4 @@
-"""Tests for the permission/approval implementation in ask_githubcopilot.py."""
+"""Tests for the permission/approval implementation in ask_githubcopilot_sdk_agent.py."""
 
 import asyncio
 import importlib
@@ -15,8 +15,8 @@ from copilot.generated.rpc import PermissionDecisionReject
 # ---------------------------------------------------------------------------
 
 def _fresh_module():
-    """Return ask_githubcopilot with its module-level dicts reset to empty."""
-    import ask_githubcopilot as mod
+    """Return ask_githubcopilot_sdk_agent with its module-level dicts reset to empty."""
+    import ask_githubcopilot_sdk_agent as mod
     mod._active_stream_queues.clear()
     mod._active_websockets.clear()
     mod._pending_permissions.clear()
@@ -354,7 +354,7 @@ class TestPermissionEndpoint:
         assert resp.status_code == 404
 
     async def test_valid_request_resolves_and_returns_200(self):
-        import ask_githubcopilot as mod
+        import ask_githubcopilot_sdk_agent as mod
         mod._pending_permissions.clear()
 
         sid = "ep-session"

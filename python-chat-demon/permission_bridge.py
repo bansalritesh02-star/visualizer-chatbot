@@ -1,5 +1,5 @@
 """Shared interactive permission bridge used by every agent backend
-(ask_githubcopilot.py, ask_claude_sdk_agent.py, ask_claude_agent.py,
+(ask_githubcopilot_sdk_agent.py, ask_claude_sdk_agent.py, ask_claude_agent.py,
 ask_fuse_agent.py).
 
 Each agent's tool-execution loop calls :func:`request_permission` before

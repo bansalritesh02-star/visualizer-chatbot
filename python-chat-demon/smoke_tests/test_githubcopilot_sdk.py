@@ -6,7 +6,7 @@ import pytest
 
 import config
 import custom_agents
-import ask_githubcopilot as sdk
+import ask_githubcopilot_sdk_agent as sdk
 
 
 def test_skills_dir_is_sibling_of_python_chat_demon():

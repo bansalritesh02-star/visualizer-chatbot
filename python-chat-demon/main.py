@@ -3,7 +3,7 @@ import uvicorn
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 #from ask import invoke_model, invoke_model_stream
 #from ask_langraph import invoke_model_stream
-from ask_githubcopilot import (
+from ask_githubcopilot_sdk_agent import (
     create_gh_agent,
     invoke_gh_model_websocket,
     register_gh_websocket,

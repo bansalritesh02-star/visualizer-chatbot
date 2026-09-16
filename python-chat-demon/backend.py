@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.responses import StreamingResponse, JSONResponse
 
-# NOTE: The provider agent modules (ask_githubcopilot, ask_claude_agent,
+# NOTE: The provider agent modules (ask_githubcopilot_sdk_agent, ask_claude_agent,
 # ask_claude_sdk_agent, ask_fuse_agent) each pull in heavyweight SDKs
 # (anthropic, mcp, langchain, jsonschema, opentelemetry, ...) that together
 # take several seconds to import. They used to be imported eagerly here at
@@ -325,7 +325,7 @@ def setup_backend(app: FastAPI) -> None:
             from ask_fuse_agent import cancel_fuse_stream
             cancel_fuse_stream(session_id)
         elif lm_type == "github copilot":
-            from ask_githubcopilot import cancel_gh_stream
+            from ask_githubcopilot_sdk_agent import cancel_gh_stream
             agent = agents.get(("github copilot", session_id))
             if agent:
                 await cancel_gh_stream(agent)
@@ -354,7 +354,7 @@ def setup_backend(app: FastAPI) -> None:
         if not request_id or action not in ("approve_once", "approve_all", "deny"):
             return JSONResponse(status_code=400, content={"error": "request_id and a valid action are required"})
 
-        from ask_githubcopilot import resolve_gh_permission
+        from ask_githubcopilot_sdk_agent import resolve_gh_permission
         resolved = resolve_gh_permission(session_id, request_id, action, feedback)
         if not resolved:
             return JSONResponse(
