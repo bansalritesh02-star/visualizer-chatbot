@@ -48,11 +48,11 @@ py-modules = [
 "config",
 "custom_agents",
 "ask_agent",
-"ask_claude_sdk_agent",
+"ask_claude_agent",
 "ask_githubcopilot_sdk_agent",
 "ask_githubcopilot_cli_persistent",
 "ask_githubcopilot_cli",
-"ask_claude_agent",
+"ask_claude_sdk_agent",
 "ask_claude_cli_persistent",
 "ask_fuse_agent",
 ]
