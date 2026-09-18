@@ -354,8 +354,8 @@ def setup_backend(app: FastAPI) -> None:
         if not request_id or action not in ("approve_once", "approve_all", "deny"):
             return JSONResponse(status_code=400, content={"error": "request_id and a valid action are required"})
 
-        from ask_githubcopilot_sdk_agent import resolve_gh_permission
-        resolved = resolve_gh_permission(session_id, request_id, action, feedback)
+        import permission_bridge as pb
+        resolved = pb.resolve_permission(session_id, request_id, action, feedback)
         if not resolved:
             return JSONResponse(
                 status_code=404,
