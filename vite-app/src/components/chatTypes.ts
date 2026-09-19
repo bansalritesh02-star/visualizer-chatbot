@@ -6,10 +6,18 @@ export type UserMessage = {
   text: string
 }
 
-export type MessageSegment = {
-  type: 'text' | 'reasoning' | 'tool_call' | 'error'
-  content: string
-}
+export type MessageSegment =
+  | { type: 'text'; content: string }
+  | { type: 'reasoning'; content: string }
+  | { type: 'error'; content: string }
+  | {
+      type: 'tool_call'
+      toolCallId: string
+      toolName: string
+      input?: unknown
+      output?: unknown
+      status: 'pending' | 'done'
+    }
 
 export type AssistantMessage = {
   id: string
@@ -46,7 +54,8 @@ export type PermissionRequestPayload = {
 export type StreamEvent =
   | { type: 'text'; content: string }
   | { type: 'reasoning'; content: string }
-  | { type: 'tool_call'; content: string }
+  | { type: 'tool_call_start'; toolCallId: string; toolName: string; input?: unknown }
+  | { type: 'tool_call_result'; toolCallId: string; output?: unknown }
   | { type: 'permission_request'; payload: PermissionRequestPayload }
   | { type: 'done' }
   | { type: 'error'; content: string }

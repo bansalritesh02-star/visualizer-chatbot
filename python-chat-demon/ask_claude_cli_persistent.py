@@ -237,6 +237,25 @@ def _user_message(prompt: str, session_id: str) -> dict[str, Any]:
     }
 
 
+# session_id -> {"agent", "queue", "done"} for a turn that was suspended (see
+# permission_bridge's "_stream_end" sentinel) while a permission decision was
+# pending. Resumed via invoke_claude_cli_persistent_resume_stream.
+_suspended_claude_cli_streams: dict[str, dict[str, Any]] = {}
+
+
+def _cleanup_suspended_claude_cli_stream(session_id: str) -> None:
+    """Clean up any stale suspended stream state for a session."""
+    state = _suspended_claude_cli_streams.pop(session_id, None)
+    if state is None:
+        return
+    queue = state.get("queue")
+    if queue is not None:
+        pb.unregister_stream_queue(session_id, queue)
+    agent: "PersistentClaudeCliAgent | None" = state.get("agent")
+    if agent is not None and agent._prompt_lock.locked():
+        agent._prompt_lock.release()
+
+
 class PersistentClaudeCliAgent:
     """One persistent Claude Code process and multi-turn conversation."""
 
@@ -739,47 +758,73 @@ class PersistentClaudeCliAgent:
             done.set_exception(error)
         self._queue_event("error", str(error))
 
+    async def _drain_turn(
+        self,
+        queue: "asyncio.Queue[dict[str, Any]]",
+        done: "asyncio.Future[dict[str, Any]]",
+    ):
+        """Yield raw queue events until the turn's ``result`` message arrives."""
+        while not done.done() or not queue.empty():
+            if not queue.empty():
+                yield queue.get_nowait()
+                continue
+            queue_task = asyncio.create_task(queue.get())
+            completed, _ = await asyncio.wait(
+                (done, queue_task),
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if queue_task in completed:
+                yield queue_task.result()
+            else:
+                queue_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await queue_task
+
     async def stream_prompt(self, prompt: str):
         if not self.running:
             raise RuntimeError("Persistent Claude CLI process is not running")
 
-        async with self._prompt_lock:
-            queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
-            self._event_queue = queue
-            self._turn_done = asyncio.get_running_loop().create_future()
-            self._seen_tool_ids.clear()
-            self._auth_failures = 0
-            self._saw_text_delta = False
-            pb.register_stream_queue(self.gui_session_id, queue)
-            try:
-                await self._write(_user_message(prompt, self.gui_session_id))
-                done = self._turn_done
-                assert done is not None
-                async with asyncio.timeout(_PROMPT_TIMEOUT_SECONDS):
-                    while not done.done() or not queue.empty():
-                        if not queue.empty():
-                            yield queue.get_nowait()
-                            continue
-                        queue_task = asyncio.create_task(queue.get())
-                        completed, _ = await asyncio.wait(
-                            (done, queue_task),
-                            return_when=asyncio.FIRST_COMPLETED,
+        _cleanup_suspended_claude_cli_stream(self.gui_session_id)
+
+        await self._prompt_lock.acquire()
+        queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        self._event_queue = queue
+        self._turn_done = asyncio.get_running_loop().create_future()
+        self._seen_tool_ids.clear()
+        self._auth_failures = 0
+        self._saw_text_delta = False
+        pb.register_stream_queue(self.gui_session_id, queue)
+        done = self._turn_done
+        suspended = False
+        try:
+            await self._write(_user_message(prompt, self.gui_session_id))
+            async with asyncio.timeout(_PROMPT_TIMEOUT_SECONDS):
+                async for event in self._drain_turn(queue, done):
+                    if event.get("type") == "_stream_end":
+                        suspended = True
+                        _suspended_claude_cli_streams[self.gui_session_id] = {
+                            "agent": self,
+                            "queue": queue,
+                            "done": done,
+                        }
+                        print(
+                            f"[claude-cli-persistent] stream suspended for permission "
+                            f"approval (session {self.gui_session_id})",
+                            flush=True,
                         )
-                        if queue_task in completed:
-                            yield queue_task.result()
-                        else:
-                            queue_task.cancel()
-                            with suppress(asyncio.CancelledError):
-                                await queue_task
-                await done
-            finally:
-                if self._turn_done is not None and not self._turn_done.done():
+                        return
+                    yield event
+            await done
+        finally:
+            if not suspended:
+                if not done.done():
                     with suppress(Exception):
                         await self.cancel()
                 pb.unregister_stream_queue(self.gui_session_id, queue)
                 if self._event_queue is queue:
                     self._event_queue = None
                 self._turn_done = None
+                self._prompt_lock.release()
 
     async def cancel(self) -> None:
         if not self.running:
@@ -873,6 +918,42 @@ async def invoke_claude_cli_persistent_model_stream(
 ):
     del session_id
     async for event in agent.stream_prompt(prompt):
+        yield event
+
+
+async def _resume_claude_cli_stream(session_id: str):
+    """Resume yielding events after a permission decision for the given session."""
+    state = _suspended_claude_cli_streams.pop(session_id, None)
+    if state is None:
+        raise RuntimeError(f"No suspended stream found for session {session_id}")
+
+    agent: PersistentClaudeCliAgent = state["agent"]
+    queue = state["queue"]
+    done = state["done"]
+    suspended = False
+    try:
+        async with asyncio.timeout(_PROMPT_TIMEOUT_SECONDS):
+            async for event in agent._drain_turn(queue, done):
+                if event.get("type") == "_stream_end":
+                    suspended = True
+                    _suspended_claude_cli_streams[session_id] = state
+                    return
+                yield event
+        await done
+    finally:
+        if not suspended:
+            if not done.done():
+                with suppress(Exception):
+                    await agent.cancel()
+            pb.unregister_stream_queue(session_id, queue)
+            if agent._event_queue is queue:
+                agent._event_queue = None
+            agent._turn_done = None
+            agent._prompt_lock.release()
+
+
+async def invoke_claude_cli_persistent_resume_stream(session_id: str):
+    async for event in _resume_claude_cli_stream(session_id):
         yield event
 
 

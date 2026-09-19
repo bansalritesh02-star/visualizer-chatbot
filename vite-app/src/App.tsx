@@ -192,7 +192,7 @@ function createTextSegment(content: string): MessageSegment {
 
 function appendSegment(message: AssistantMessage, segment: MessageSegment): AssistantMessage {
   const lastSegment = message.segments[message.segments.length - 1]
-  if (lastSegment?.type === segment.type && segment.type !== 'tool_call') {
+  if (lastSegment && segment.type !== 'tool_call' && lastSegment.type === segment.type) {
     return {
       ...message,
       segments: [...message.segments.slice(0, -1), { ...lastSegment, content: lastSegment.content + segment.content }],
@@ -200,6 +200,20 @@ function appendSegment(message: AssistantMessage, segment: MessageSegment): Assi
   }
 
   return { ...message, segments: [...message.segments, segment] }
+}
+
+// Marks the tool_call segment matching toolCallId as finished and attaches
+// its result — tool-input-available and tool-output-available arrive as two
+// separate stream events for the same call.
+function applyToolCallResult(message: AssistantMessage, toolCallId: string, output: unknown): AssistantMessage {
+  return {
+    ...message,
+    segments: message.segments.map((segment) =>
+      segment.type === 'tool_call' && segment.toolCallId === toolCallId
+        ? { ...segment, output, status: 'done' as const }
+        : segment,
+    ),
+  }
 }
 
 function applyStreamEvent(messages: Message[], event: StreamEvent): Message[] {
@@ -230,6 +244,36 @@ function applyStreamEvent(messages: Message[], event: StreamEvent): Message[] {
   if (event.type === 'permission_request') {
     // Permission prompts are handled out-of-band via permissionQueue state in
     // App(); they never become a message segment.
+    return messagesToUpdate
+  }
+
+  if (event.type === 'tool_call_start') {
+    const updatedMessage = appendSegment(activeMessage, {
+      type: 'tool_call',
+      toolCallId: event.toolCallId,
+      toolName: event.toolName,
+      input: event.input,
+      status: 'pending',
+    })
+    if (activeMessage === lastMessage) {
+      messagesToUpdate[messagesToUpdate.length - 1] = updatedMessage
+    } else {
+      messagesToUpdate.push(updatedMessage)
+    }
+    return messagesToUpdate
+  }
+
+  if (event.type === 'tool_call_result') {
+    // The matching tool_call segment can live in the active (still-streaming)
+    // message or, if the input/output pair straddled a flush boundary, the
+    // last completed assistant message — search backward for it.
+    for (let i = messagesToUpdate.length - 1; i >= 0; i -= 1) {
+      const candidate = messagesToUpdate[i]
+      if (candidate.type === 'assistant' && candidate.segments.some((segment) => segment.type === 'tool_call' && segment.toolCallId === event.toolCallId)) {
+        messagesToUpdate[i] = applyToolCallResult(candidate, event.toolCallId, event.output)
+        break
+      }
+    }
     return messagesToUpdate
   }
 
@@ -331,21 +375,28 @@ function App() {
   }
 
   // Sends the user's decision to the backend so the blocked tool call can
-  // resume (approve_once / approve_all / deny), then dismisses the prompt.
+  // proceed (approve_once / approve_all / deny), then reopens the SSE stream
+  // that the server suspended while it awaited the decision (see backend.py's
+  // /permission + /resume endpoints).
   const respondToPermission = async (requestId: string, action: 'approve_once' | 'approve_all' | 'deny', feedback?: string) => {
     setPermissionQueue((prev) => prev.filter((request) => request.request_id !== requestId))
     try {
-      await fetch(`/permission/${sessionIdRef.current}`, {
+      const response = await fetch(`/permission/${sessionIdRef.current}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ request_id: requestId, action, feedback }),
       })
-    } catch {
-      // Best-effort: if this fails the request will eventually time out server-side.
+      if (!response.ok) {
+        throw new Error(`Permission response failed (${response.status}).`)
+      }
+      await resumeStream()
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to resume after the permission decision.'
+      handleStreamEvent({ type: 'error', content: message })
     }
   }
 
-  const { isWaiting: streamWaiting, sendMessage: sendStreamMessage, cancel: cancelStream } = useChatStream({
+  const { isWaiting: streamWaiting, sendMessage: sendStreamMessage, resume: resumeStream, cancel: cancelStream } = useChatStream({
     onEvent: handleStreamEvent,
     modelType: selectedAgent,
     sessionId: sessionIdRef.current,

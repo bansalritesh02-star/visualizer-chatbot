@@ -21,7 +21,8 @@ type AgentGroup = {
 
 const agentGroups: AgentGroup[] = [
   { label: 'SDK based', agents: ['github copilot', 'claude sdk agent'] },
-  { label: 'CLI based', agents: ['github copilot cli persistent', 'claude cli persistent'] },
+  { label: 'CLI based', agents: ['github copilot cli persistent', 'claude cli persistent', 'github copilot cli'] },
+  { label: 'Direct LLM', agents: ['claude agent', 'fuse ai', 'DVT LLMs'] },
 ]
 
 type AgentSelectionProps = {

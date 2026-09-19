@@ -43,6 +43,7 @@ def test_map_delta_and_tool_events():
             {
                 "type": "tool.execution_start",
                 "data": {
+                    "toolCallId": "t1",
                     "toolName": "mcp",
                     "mcp_tool_name": "execute_tcl",
                     "arguments": {"command": "zoom"},
@@ -51,7 +52,30 @@ def test_map_delta_and_tool_events():
         ),
         saw_delta=True,
     )
-    assert events == [{"type": "tool_call", "content": "mcp (Tcl: zoom)"}]
+    assert events == [
+        {
+            "type": "tool_call",
+            "toolCallId": "t1",
+            "toolName": "mcp",
+            "arguments": {"command": "zoom"},
+            "content": "mcp (Tcl: zoom)",
+        }
+    ]
+
+
+def test_map_tool_execution_complete_event():
+    events, _ = cli.map_cli_jsonl_line(
+        json.dumps(
+            {
+                "type": "tool.execution_complete",
+                "data": {"toolCallId": "t1", "result": {"content": "done"}},
+            }
+        ),
+        saw_delta=True,
+    )
+    assert events == [
+        {"type": "tool_result", "toolCallId": "t1", "result": {"content": "done"}, "error": None}
+    ]
 
 
 def test_map_plain_text_fallback():

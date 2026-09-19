@@ -383,6 +383,16 @@
   white-space: pre-wrap;
 }
 
+.tool-call-message summary {
+  cursor: pointer;
+}
+
+.tool-call-message pre {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* ── Streaming cursor ─────────────────────────────────────────────────────── */
 
 .streaming-cursor {

@@ -1,6 +1,6 @@
 """GitHub Copilot CLI backend (subprocess) for the Visualizer chatbot GUI.
 
-This is the CLI-on-PATH alternative to ``ask_githubcopilot_sdk_agent.py`` (SDK). It is
+This is the CLI-on-PATH alternative to ``ask_githubcopilot.py`` (SDK). It is
 here so the two approaches can be compared in the same GUI: pick
 ``github copilot cli`` in the agent dropdown.
 
@@ -223,7 +223,31 @@ def map_cli_jsonl_line(line: str, *, saw_delta: bool) -> tuple[list[dict], bool]
         if content:
             events.append({"type": "reasoning", "content": content})
     elif etype in {"tool.execution_start", "tool_execution_start", "tool.start", "tool.call"}:
-        events.append({"type": "tool_call", "content": _tool_display(data)})
+        tool_call_id = str(data.get("toolCallId") or data.get("tool_call_id") or data.get("id") or "")
+        tool_name = str(data.get("toolName") or data.get("tool_name") or data.get("name") or "tool")
+        arguments = data.get("arguments") or data.get("args") or {}
+        events.append({
+            "type": "tool_call",
+            "toolCallId": tool_call_id or None,
+            "toolName": tool_name,
+            "arguments": arguments if isinstance(arguments, dict) else {},
+            "content": _tool_display(data),
+        })
+    elif etype in {
+        "tool.execution_complete", "tool_execution_complete", "tool.complete",
+        "tool.end", "tool.result", "tool_result",
+    }:
+        tool_call_id = str(data.get("toolCallId") or data.get("tool_call_id") or data.get("id") or "")
+        error = data.get("error")
+        result = data.get("result")
+        if result is None:
+            result = data.get("output") or data.get("content")
+        events.append({
+            "type": "tool_result",
+            "toolCallId": tool_call_id or None,
+            "result": None if error else result,
+            "error": str(error) if error else None,
+        })
     elif etype == "session.mcp_servers_loaded":
         servers = data.get("servers")
         if isinstance(servers, list):
@@ -346,6 +370,11 @@ async def _invoke_model_stream(agent: GhCliAgent, prompt: str, session_id: str):
                     print(f"\033[33m[Reasoning]:\033[0m {content}", flush=True)
                 elif kind == "tool_call":
                     print(f"\033[33m[Tool call]:\033[0m {content}", flush=True)
+                elif kind == "tool_result":
+                    if event.get("error"):
+                        print(f"\033[31m[Tool error]:\033[0m {event.get('error')}", flush=True)
+                    else:
+                        print(f"\033[33m[Tool result]:\033[0m (received)", flush=True)
                 yield event
                 if kind == "error":
                     raise RuntimeError(content)

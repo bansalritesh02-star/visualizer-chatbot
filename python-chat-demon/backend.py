@@ -1,6 +1,7 @@
 import json
 import asyncio
 import os
+import uuid
 from contextlib import suppress
 from typing import Any
 
@@ -36,6 +37,100 @@ def _debug_stream(label: str, payload: Any) -> None:
         text = f"{text[:_STREAM_DEBUG_MAX_CHARS]}... (+{len(text) - _STREAM_DEBUG_MAX_CHARS} chars)"
     print(f"[stream-debug] {label}: {text}", flush=True)
 # -----------------------------------------------------------------------------
+
+# --- Vercel AI SDK Data Stream Protocol converter ----------------------------
+
+async def _data_stream_protocol(source):
+    """Convert raw provider events into Vercel AI SDK Data Stream Protocol.
+
+    Wraps the provider event stream with proper start/end boundaries,
+    content part lifecycle (text-start/delta/end, reasoning-start/delta/end),
+    and tool call events.
+    """
+    message_id = f"msg_{uuid.uuid4().hex[:12]}"
+    text_part_id = None
+    reasoning_part_id = None
+
+    yield {"type": "start", "messageId": message_id}
+
+    try:
+        async for event in source:
+            event_type = event.get("type")
+
+            if event_type == "text":
+                if reasoning_part_id is not None:
+                    yield {"type": "reasoning-end", "id": reasoning_part_id}
+                    reasoning_part_id = None
+                if text_part_id is None:
+                    text_part_id = f"text_{uuid.uuid4().hex[:12]}"
+                    yield {"type": "text-start", "id": text_part_id}
+                yield {"type": "text-delta", "id": text_part_id, "delta": event.get("content", "")}
+
+            elif event_type == "reasoning":
+                if text_part_id is not None:
+                    yield {"type": "text-end", "id": text_part_id}
+                    text_part_id = None
+                if reasoning_part_id is None:
+                    reasoning_part_id = f"reasoning_{uuid.uuid4().hex[:12]}"
+                    yield {"type": "reasoning-start", "id": reasoning_part_id}
+                yield {"type": "reasoning-delta", "id": reasoning_part_id, "delta": event.get("content", "")}
+
+            elif event_type == "tool_call":
+                if text_part_id is not None:
+                    yield {"type": "text-end", "id": text_part_id}
+                    text_part_id = None
+                if reasoning_part_id is not None:
+                    yield {"type": "reasoning-end", "id": reasoning_part_id}
+                    reasoning_part_id = None
+                tool_call_id = event.get("toolCallId") or f"tool_{uuid.uuid4().hex[:12]}"
+                yield {
+                    "type": "tool-input-available",
+                    "toolCallId": tool_call_id,
+                    "toolName": event.get("toolName") or event.get("content", "unknown"),
+                    "input": event.get("arguments", {}),
+                }
+
+            elif event_type == "tool_result":
+                tool_call_id = event.get("toolCallId") or f"tool_{uuid.uuid4().hex[:12]}"
+                error = event.get("error")
+                if error:
+                    yield {
+                        "type": "tool-output-available",
+                        "toolCallId": tool_call_id,
+                        "output": {"error": str(error)},
+                    }
+                else:
+                    yield {
+                        "type": "tool-output-available",
+                        "toolCallId": tool_call_id,
+                        "output": event.get("result") or {},
+                    }
+
+            elif event_type == "permission_request":
+                # "data-*" prefix so UIMessageStreamDecoder routes this to the
+                # frontend's onData callback instead of silently dropping it.
+                yield {
+                    "type": "data-permission_request",
+                    "data": event.get("content", {}),
+                    "transient": True,
+                }
+
+            elif event_type == "error":
+                yield {"type": "error", "errorText": event.get("content", "Unknown error")}
+
+            else:
+                yield event
+
+    except Exception as e:
+        yield {"type": "error", "errorText": str(e)}
+
+    finally:
+        if text_part_id is not None:
+            yield {"type": "text-end", "id": text_part_id}
+        if reasoning_part_id is not None:
+            yield {"type": "reasoning-end", "id": reasoning_part_id}
+        yield {"type": "finish"}
+
 
 # --- Per-session agent creation locks ----------------------------------------
 # A GUI session uses one agent at a time.  Serializing create/retire per
@@ -204,14 +299,12 @@ def _provider_event_stream(agent, user_message: str, lm_type: str, session_id: s
 async def sse_token_stream(request: Request, agent, user_message: str, lm_type: str, session_id: str):
     loop = asyncio.get_running_loop()
     next_disconnect_check = 0.0
-    source = None
+    raw_source = None
     try:
-        source = _provider_event_stream(agent, user_message, lm_type, session_id)
+        raw_source = _provider_event_stream(agent, user_message, lm_type, session_id)
+        source = _data_stream_protocol(raw_source)
         async for event in source:
-            _debug_stream("provider-event", event)
-            # Polling on a timer rather than once per event: each check builds an
-            # anyio cancel scope and pulls from the ASGI receive channel, which
-            # is wasted work at token rates.
+            _debug_stream("dsp-event", event)
             now = loop.time()
             if now >= next_disconnect_check:
                 next_disconnect_check = now + _DISCONNECT_POLL_INTERVAL_S
@@ -222,21 +315,64 @@ async def sse_token_stream(request: Request, agent, user_message: str, lm_type: 
             _debug_stream(f"sse-out[{session_id}]", frame)
             yield frame
     except Exception as e:
-        error_frame = f"data: {json.dumps({'error': str(e)})}\n\n"
+        error_frame = f"data: {json.dumps({'type': 'error', 'errorText': str(e)})}\n\n"
         _debug_stream(f"sse-error[{session_id}]", error_frame)
         yield error_frame
     finally:
-        # Close deterministically instead of waiting for GC finalization.
-        aclose = getattr(source, "aclose", None)
+        aclose = getattr(raw_source, "aclose", None)
         if aclose is not None:
             try:
                 await aclose()
             except (asyncio.CancelledError, Exception):
                 pass
+    # UIMessageStreamDecoder requires this terminator or it errors with
+    # "Stream ended abruptly without receiving [DONE] marker".
+    yield "data: [DONE]\n\n"
 
-    done_frame = f"data: {json.dumps({'done': True})}\n\n"
-    _debug_stream(f"sse-done[{session_id}]", done_frame)
-    yield done_frame
+
+def _extract_latest_user_text(messages: list[dict]) -> str:
+    """Pull the text of the most recent user turn out of an AI SDK message list."""
+    for message in reversed(messages):
+        if message.get("role") != "user":
+            continue
+        content = message.get("content")
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            return "".join(
+                part.get("text", "")
+                for part in content
+                if isinstance(part, dict) and part.get("type") == "text"
+            )
+    return ""
+
+
+async def _stream_chat_response(
+    request: Request, session_id: str, user_message: str, lm_type: str
+) -> StreamingResponse | JSONResponse:
+    print(
+        f"\033[32mChat Request received - session:\033[0m {session_id} \033[32m- lm_type:\033[0m {lm_type} \033[32m- message:\033[0m {user_message}",
+        flush=True,
+    )
+    try:
+        agent = await get_agent(lm_type, session_id)
+    except Exception as e:
+        print(f"\033[31mAgent creation failed for lm_type='{lm_type}' session='{session_id}': {e}\033[0m", flush=True)
+        return JSONResponse(
+            status_code=503,
+            content={"error": f"Agent initialization failed: {e}"},
+        )
+
+    return StreamingResponse(
+        sse_token_stream(request, agent, user_message, lm_type, session_id),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+            "x-vercel-ai-ui-message-stream": "v1",
+        },
+    )
 
 
 def setup_backend(app: FastAPI) -> None:
@@ -270,31 +406,16 @@ def setup_backend(app: FastAPI) -> None:
         body = await request.json()
         user_message = body.get("message", "")
         lm_type = _normalize_lm_type(body.get("lm_type"))
-        print(
-            f"\033[32mChat Request received - session:\033[0m {session_id} \033[32m- lm_type:\033[0m {lm_type} \033[32m- message:\033[0m {user_message}",
-            flush=True,
-        )
+        return await _stream_chat_response(request, session_id, user_message, lm_type)
 
-        try:
-            agent = await get_agent(lm_type, session_id)
-        except Exception as e:
-            print(f"\033[31mAgent creation failed for lm_type='{lm_type}' session='{session_id}': {e}\033[0m", flush=True)
-            return JSONResponse(
-                status_code=503,
-                content={"error": f"Agent initialization failed: {e}"},
-            )
-
-        return StreamingResponse(
-            sse_token_stream(request, agent, user_message, lm_type, session_id),
-            media_type="text/event-stream",
-            headers={
-                # no-transform stops intermediaries from gzipping (and therefore
-                # buffering) the stream; X-Accel-Buffering does the same for nginx.
-                "Cache-Control": "no-cache, no-transform",
-                "X-Accel-Buffering": "no",
-                "Connection": "keep-alive",
-            },
-        )
+    @app.post("/api/chat")
+    async def chat_ai_sdk(request: Request):
+        """assistant-ui's useDataStreamRuntime posts {messages, threadId, ...} here."""
+        body = await request.json()
+        user_message = _extract_latest_user_text(body.get("messages") or [])
+        session_id = body.get("session_id") or body.get("threadId") or "assistant-ui-default"
+        lm_type = _normalize_lm_type(body.get("lm_type"))
+        return await _stream_chat_response(request, session_id, user_message, lm_type)
 
     @app.post("/interrupt/{session_id}")
     async def interrupt(session_id: str, request: Request):
@@ -354,14 +475,73 @@ def setup_backend(app: FastAPI) -> None:
         if not request_id or action not in ("approve_once", "approve_all", "deny"):
             return JSONResponse(status_code=400, content={"error": "request_id and a valid action are required"})
 
-        import permission_bridge as pb
-        resolved = pb.resolve_permission(session_id, request_id, action, feedback)
+        from ask_githubcopilot_sdk_agent import resolve_gh_permission
+        resolved = resolve_gh_permission(session_id, request_id, action, feedback)
         if not resolved:
             return JSONResponse(
                 status_code=404,
                 content={"error": "No pending permission request found for that request_id"},
             )
         return {"status": "resolved", "request_id": request_id, "action": action}
+
+    @app.post("/resume/{session_id}")
+    async def resume_stream(session_id: str, request: Request):
+        """Open a new SSE stream carrying the remaining events after a permission approval."""
+        body = await request.json()
+        lm_type = _normalize_lm_type(body.get("lm_type"))
+
+        async def _resume_sse():
+            loop = asyncio.get_running_loop()
+            next_disconnect_check = 0.0
+            raw_source = None
+            try:
+                if lm_type == "github copilot cli persistent":
+                    from ask_githubcopilot_cli_persistent import invoke_gh_cli_persistent_resume_stream
+                    raw_source = invoke_gh_cli_persistent_resume_stream(session_id)
+                elif lm_type == "claude cli persistent":
+                    from ask_claude_cli_persistent import invoke_claude_cli_persistent_resume_stream
+                    raw_source = invoke_claude_cli_persistent_resume_stream(session_id)
+                elif lm_type == "claude sdk agent":
+                    from ask_claude_sdk_agent import invoke_claude_sdk_resume_stream
+                    raw_source = invoke_claude_sdk_resume_stream(session_id)
+                else:
+                    from ask_githubcopilot_sdk_agent import invoke_gh_resume_stream
+                    raw_source = invoke_gh_resume_stream(session_id)
+                source = _data_stream_protocol(raw_source)
+                async for event in source:
+                    _debug_stream("dsp-event", event)
+                    now = loop.time()
+                    if now >= next_disconnect_check:
+                        next_disconnect_check = now + _DISCONNECT_POLL_INTERVAL_S
+                        if await request.is_disconnected():
+                            print(f"Client disconnected - stopping resume stream for session: {session_id}")
+                            break
+                    frame = f"data: {json.dumps(event)}\n\n"
+                    _debug_stream(f"sse-out[{session_id}]", frame)
+                    yield frame
+            except Exception as e:
+                error_frame = f"data: {json.dumps({'type': 'error', 'errorText': str(e)})}\n\n"
+                _debug_stream(f"sse-error[{session_id}]", error_frame)
+                yield error_frame
+            finally:
+                aclose = getattr(raw_source, "aclose", None)
+                if aclose is not None:
+                    try:
+                        await aclose()
+                    except (asyncio.CancelledError, Exception):
+                        pass
+            yield "data: [DONE]\n\n"
+
+        return StreamingResponse(
+            _resume_sse(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache, no-transform",
+                "X-Accel-Buffering": "no",
+                "Connection": "keep-alive",
+                "x-vercel-ai-ui-message-stream": "v1",
+            },
+        )
 
     @app.get("/health")
     async def health():

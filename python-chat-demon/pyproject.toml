@@ -39,6 +39,7 @@ build-backend = "setuptools.build_meta"
 py-modules = [
 "main",
 "main_sse",
+"cli_chat",
 "frontend",
 "backend",
 "bundle",

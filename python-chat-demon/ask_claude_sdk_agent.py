@@ -24,6 +24,7 @@ from claude_agent_sdk import (
     ResultMessage,
     TextBlock,
     ToolPermissionContext,
+    ToolResultBlock,
     ToolUseBlock,
 )
 from claude_agent_sdk.types import StreamEvent
@@ -258,7 +259,25 @@ def _tool_display(block: ToolUseBlock) -> str:
     return name
 
 
+# session_id -> {"queue", "task"} for a turn that was suspended (see
+# permission_bridge's "_stream_end" sentinel) while a permission decision was
+# pending. Resumed via invoke_claude_sdk_resume_stream.
+_suspended_claude_sdk_streams: dict[str, dict] = {}
+
+
+def _cleanup_suspended_claude_sdk_stream(session_id: str) -> None:
+    """Clean up any stale suspended stream state for a session."""
+    state = _suspended_claude_sdk_streams.pop(session_id, None)
+    if state is None:
+        return
+    queue = state.get("queue")
+    if queue is not None:
+        pb.unregister_stream_queue(session_id, queue)
+
+
 async def _invoke_model_stream(client: ClaudeSDKClient, prompt: str, session_id: str):
+    _cleanup_suspended_claude_sdk_stream(session_id)
+
     cancel_event = asyncio.Event()
     _cancel_events[session_id] = cancel_event
 
@@ -293,7 +312,26 @@ async def _invoke_model_stream(client: ClaudeSDKClient, prompt: str, session_id:
                 if isinstance(message, AssistantMessage):
                     for block in message.content:
                         if isinstance(block, ToolUseBlock):
-                            await queue.put({"type": "tool_call", "content": _tool_display(block)})
+                            await queue.put({
+                                "type": "tool_call",
+                                "toolCallId": block.id,
+                                "toolName": block.name,
+                                "arguments": block.input if isinstance(block.input, dict) else {},
+                                "content": _tool_display(block),
+                            })
+                        elif isinstance(block, ToolResultBlock):
+                            result_content = block.content
+                            if isinstance(result_content, list):
+                                result_content = " ".join(
+                                    item.get("text", "") if isinstance(item, dict) else str(item)
+                                    for item in result_content
+                                )
+                            await queue.put({
+                                "type": "tool_result",
+                                "toolCallId": block.tool_use_id,
+                                "result": result_content,
+                                "error": str(result_content) if block.is_error else None,
+                            })
                         elif isinstance(block, TextBlock) and not saw_text_delta and block.text:
                             # Fallback when partial stream events are unavailable.
                             await queue.put({"type": "text", "content": block.text})
@@ -312,21 +350,66 @@ async def _invoke_model_stream(client: ClaudeSDKClient, prompt: str, session_id:
             await queue.put(None)  # sentinel — signals the generator to stop
 
     task = asyncio.create_task(_run())
+    suspended = False
     try:
         while True:
             item = await queue.get()
             if item is None:
                 break
+            if item.get("type") == "_stream_end":
+                suspended = True
+                _suspended_claude_sdk_streams[session_id] = {
+                    "queue": queue,
+                    "task": task,
+                }
+                print(
+                    f"[claude-sdk] stream suspended for permission approval "
+                    f"(session {session_id})",
+                    flush=True,
+                )
+                return
             yield item
     finally:
-        pb.unregister_stream_queue(session_id, queue)
-        _cancel_events.pop(session_id, None)
-        if not task.done():
-            task.cancel()
-            try:
-                await task
-            except (asyncio.CancelledError, Exception):
-                pass
+        if not suspended:
+            pb.unregister_stream_queue(session_id, queue)
+            _cancel_events.pop(session_id, None)
+            if not task.done():
+                task.cancel()
+                try:
+                    await task
+                except (asyncio.CancelledError, Exception):
+                    pass
+
+
+async def _resume_model_stream(session_id: str):
+    """Resume yielding events after a permission decision for the given session."""
+    state = _suspended_claude_sdk_streams.pop(session_id, None)
+    if state is None:
+        raise RuntimeError(f"No suspended stream found for session {session_id}")
+
+    queue: asyncio.Queue = state["queue"]
+    task: asyncio.Task = state["task"]
+    suspended = False
+    try:
+        while True:
+            item = await queue.get()
+            if item is None:
+                break
+            if item.get("type") == "_stream_end":
+                suspended = True
+                _suspended_claude_sdk_streams[session_id] = state
+                return
+            yield item
+    finally:
+        if not suspended:
+            pb.unregister_stream_queue(session_id, queue)
+            _cancel_events.pop(session_id, None)
+            if not task.done():
+                task.cancel()
+                try:
+                    await task
+                except (asyncio.CancelledError, Exception):
+                    pass
 
 
 async def _invoke_model(client: ClaudeSDKClient, prompt: str, session_id: str) -> str:
@@ -342,6 +425,11 @@ async def _invoke_model(client: ClaudeSDKClient, prompt: str, session_id: str) -
 
 async def invoke_claude_sdk_model_stream(agent, prompt: str, session_id: str):
     async for token in _invoke_model_stream(agent, prompt, session_id):
+        yield token
+
+
+async def invoke_claude_sdk_resume_stream(session_id: str):
+    async for token in _resume_model_stream(session_id):
         yield token
 
 

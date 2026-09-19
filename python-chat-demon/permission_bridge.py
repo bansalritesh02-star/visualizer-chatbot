@@ -1,5 +1,5 @@
 """Shared interactive permission bridge used by every agent backend
-(ask_githubcopilot_sdk_agent.py, ask_claude_sdk_agent.py, ask_claude_agent.py,
+(ask_githubcopilot.py, ask_claude_sdk_agent.py, ask_claude_agent.py,
 ask_fuse_agent.py).
 
 Each agent's tool-execution loop calls :func:`request_permission` before
@@ -135,6 +135,7 @@ async def request_permission(session_id: str, payload: dict[str, Any], *, timeou
         future: asyncio.Future = asyncio.get_event_loop().create_future()
         _pending_permissions.setdefault(session_id, {})[request_id] = future
         queue.put_nowait({"type": "permission_request", "content": payload})
+        queue.put_nowait({"type": "_stream_end"})
         try:
             decision = await asyncio.wait_for(future, timeout=timeout)
         except asyncio.TimeoutError:

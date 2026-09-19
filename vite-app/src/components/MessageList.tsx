@@ -54,9 +54,18 @@ export function MessageList({ messages, isWaiting = false, progressText = '' }: 
                   }
                   if (segment.type === 'tool_call') {
                     return (
-                      <div key={`${message.id}-segment-${index}`} className="tool-call-message">
-                        Tool call: {segment.content}
-                      </div>
+                      <details key={`${message.id}-segment-${index}`} className="tool-call-message" open={false}>
+                        <summary>
+                          {segment.status === 'pending' ? 'Running tool: ' : 'Tool call: '}
+                          {segment.toolName}
+                        </summary>
+                        {segment.input !== undefined && (
+                          <pre>{JSON.stringify(segment.input, null, 2)}</pre>
+                        )}
+                        {segment.status === 'done' && segment.output !== undefined && (
+                          <pre>{JSON.stringify(segment.output, null, 2)}</pre>
+                        )}
+                      </details>
                     )
                   }
                   if (segment.type === 'error') {
