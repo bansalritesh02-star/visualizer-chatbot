@@ -32,6 +32,7 @@ from fastapi import WebSocket
 
 import config
 from jsonl_stream import STREAM_LIMIT, read_line
+from tool_events import extract_tool_output, parse_json_arguments, tool_call_event, tool_result_event
 _CONFIG_DIR = (Path(__file__).resolve().parent / ".copilot-cli-workspace").resolve()
 _CLI_SESSION_NS = uuid.UUID("8f3c1e2a-7b04-4d9e-9c6a-1f2e3d4c5b6a")
 
@@ -223,31 +224,61 @@ def map_cli_jsonl_line(line: str, *, saw_delta: bool) -> tuple[list[dict], bool]
         if content:
             events.append({"type": "reasoning", "content": content})
     elif etype in {"tool.execution_start", "tool_execution_start", "tool.start", "tool.call"}:
-        tool_call_id = str(data.get("toolCallId") or data.get("tool_call_id") or data.get("id") or "")
-        tool_name = str(data.get("toolName") or data.get("tool_name") or data.get("name") or "tool")
-        arguments = data.get("arguments") or data.get("args") or {}
+        events.append(
+            tool_call_event(
+                tool_call_id=str(
+                    data.get("toolCallId") or data.get("tool_call_id") or data.get("id") or ""
+                ),
+                name=str(
+                    data.get("toolName") or data.get("tool_name") or data.get("name") or "tool"
+                ),
+                title=_tool_display(data),
+                arguments=parse_json_arguments(data.get("arguments", data.get("args", {}))),
+            )
+        )
+    elif etype in {"tool.execution_partial_result", "tool_execution_partial_result"}:
+        events.append(
+            tool_result_event(
+                tool_call_id=str(data.get("toolCallId") or data.get("tool_call_id") or data.get("id") or ""),
+                output=extract_tool_output(
+                    data.get("partialOutput"), data.get("partial_output"),
+                    data.get("contents"), data.get("content"), data.get("result"),
+                    data.get("output"), data.get("structuredContent"),
+                    data.get("structured_content"),
+                ),
+                status="running",
+            )
+        )
+    elif etype in {"tool.execution_progress", "tool_execution_progress"}:
         events.append({
-            "type": "tool_call",
-            "toolCallId": tool_call_id or None,
-            "toolName": tool_name,
-            "arguments": arguments if isinstance(arguments, dict) else {},
-            "content": _tool_display(data),
+            "type": "tool_progress",
+            "tool_call_id": str(
+                data.get("toolCallId") or data.get("tool_call_id") or data.get("id") or ""
+            ),
+            "content": str(
+                data.get("progressMessage") or data.get("progress_message") or data.get("message") or ""
+            ),
         })
     elif etype in {
         "tool.execution_complete", "tool_execution_complete", "tool.complete",
         "tool.end", "tool.result", "tool_result",
     }:
-        tool_call_id = str(data.get("toolCallId") or data.get("tool_call_id") or data.get("id") or "")
         error = data.get("error")
-        result = data.get("result")
-        if result is None:
-            result = data.get("output") or data.get("content")
-        events.append({
-            "type": "tool_result",
-            "toolCallId": tool_call_id or None,
-            "result": None if error else result,
-            "error": str(error) if error else None,
-        })
+        output = extract_tool_output(
+            data.get("partialOutput"), data.get("partial_output"),
+            data.get("contents"), data.get("content"), data.get("result"),
+            data.get("output"), data.get("structuredContent"),
+            data.get("structured_content"),
+        )
+        events.append(
+            tool_result_event(
+                tool_call_id=str(
+                    data.get("toolCallId") or data.get("tool_call_id") or data.get("id") or ""
+                ),
+                output=output,
+                error=error,
+            )
+        )
     elif etype == "session.mcp_servers_loaded":
         servers = data.get("servers")
         if isinstance(servers, list):

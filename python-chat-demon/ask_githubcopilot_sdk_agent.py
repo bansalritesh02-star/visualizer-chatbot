@@ -14,6 +14,7 @@ from copilot.session_events import (
 import permission_bridge as pb
 import config
 import custom_agents
+from tool_events import extract_tool_output, json_safe, tool_call_event, tool_result_event
 
 
 def _resolve_model() -> str:
@@ -91,19 +92,6 @@ def _describe_permission_request(request) -> dict:
     except Exception:
         details = {"kind": getattr(request, "kind", "unknown")}
     return details
-
-
-def _to_jsonable(value):
-    """Convert SDK dataclasses (e.g. ToolExecutionCompleteResult) into JSON-safe values."""
-    if value is None or isinstance(value, (str, int, float, bool, dict, list)):
-        return value
-    to_dict = getattr(value, "to_dict", None)
-    if callable(to_dict):
-        try:
-            return to_dict()
-        except Exception:
-            pass
-    return str(value)
 
 
 def resolve_gh_permission(session_id: str, request_id: str, action: str, feedback: str | None = None) -> bool:
@@ -330,35 +318,70 @@ async def _invoke_model_stream(agent, prompt: str, session_id: str):
             tool_name = getattr(event.data, "mcp_tool_name", "") or getattr(event.data, "tool_name", "unknown")
             arguments = getattr(event.data, "arguments", {}) or {}
             turn_id = getattr(event.data, "turn_id", None)
-            tool_call_id = f"tool_{session_id}_{_tool_call_counter}"
+            tool_call_id = str(
+                getattr(event.data, "tool_call_id", "")
+                or f"tool_{session_id}_{_tool_call_counter}"
+            )
             if turn_id is not None:
                 _tool_call_ids[turn_id] = tool_call_id
             tool_display = tool_name
             if tool_name in ("execute_tcl", "_execute_tcl") and isinstance(arguments, dict) and "command" in arguments:
                 tool_display = f"{tool_name} (Tcl: {arguments['command']})"
             print(f"\033[33m[Tool call]:\033[0m {tool_display}", flush=True)
+            token_queue.put_nowait(
+                tool_call_event(
+                    tool_call_id=tool_call_id,
+                    name=str(tool_name),
+                    title=tool_display,
+                    arguments=arguments,
+                )
+            )
+        elif event.type == SessionEventType.TOOL_EXECUTION_PARTIAL_RESULT:
+            token_queue.put_nowait(
+                tool_result_event(
+                    tool_call_id=str(event.data.tool_call_id),
+                    output=event.data.partial_output,
+                    status="running",
+                )
+            )
+        elif event.type == SessionEventType.TOOL_EXECUTION_PROGRESS:
             token_queue.put_nowait({
-                "type": "tool_call",
-                "toolCallId": tool_call_id,
-                "toolName": tool_name,
-                "arguments": arguments,
-                "content": tool_display,
+                "type": "tool_progress",
+                "tool_call_id": str(event.data.tool_call_id),
+                "content": str(event.data.progress_message),
             })
         elif event.type == SessionEventType.TOOL_EXECUTION_COMPLETE:
             turn_id = getattr(event.data, "turn_id", None)
-            tool_call_id = _tool_call_ids.pop(turn_id, None) if turn_id else None
-            result = _to_jsonable(getattr(event.data, "result", None))
-            error = _to_jsonable(getattr(event.data, "error", None))
+            tool_call_id = str(
+                getattr(event.data, "tool_call_id", "")
+                or (_tool_call_ids.pop(turn_id, None) if turn_id else "")
+            )
+            result = getattr(event.data, "result", None)
+            output = extract_tool_output(
+                getattr(result, "detailed_content", None) if result is not None else None,
+                getattr(result, "contents", None) if result is not None else None,
+                getattr(result, "content", None) if result is not None else None,
+                getattr(result, "structured_content", None) if result is not None else None,
+                getattr(result, "mcp_meta", None) if result is not None else None,
+                result,
+            )
+            raw_error = getattr(event.data, "error", None)
+            error = (
+                getattr(raw_error, "message", None) or json_safe(raw_error)
+                if raw_error is not None
+                else None
+            )
             if error:
                 print(f"\033[31m[Tool error]:\033[0m {error}", flush=True)
             else:
                 print(f"\033[33m[Tool result]:\033[0m (received)", flush=True)
-            token_queue.put_nowait({
-                "type": "tool_result",
-                "toolCallId": tool_call_id,
-                "result": result,
-                "error": error,
-            })
+            token_queue.put_nowait(
+                tool_result_event(
+                    tool_call_id=tool_call_id,
+                    output=output,
+                    error=error,
+                )
+            )
         elif event.type == SessionEventType.SESSION_ERROR:
             error_event = Exception(f"Session error: {event.data.message or str(event.data)}")
             idle_event.set()

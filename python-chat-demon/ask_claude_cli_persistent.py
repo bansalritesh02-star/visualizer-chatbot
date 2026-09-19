@@ -22,6 +22,7 @@ import permission_bridge as pb
 import config
 import custom_agents
 from jsonl_stream import STREAM_LIMIT, read_line
+from tool_events import extract_tool_output, json_safe, tool_call_event, tool_result_event
 
 _WORK_DIR = Path(__file__).resolve().parent
 _PLUGIN_ROOT = _WORK_DIR / ".claude_cli_skills_plugin"
@@ -281,6 +282,7 @@ class PersistentClaudeCliAgent:
         self._turn_done: asyncio.Future[dict[str, Any]] | None = None
         self._permission_tasks: dict[str, asyncio.Task[None]] = {}
         self._seen_tool_ids: set[str] = set()
+        self._tool_arguments: dict[str, Any] = {}
         self._inflight_tasks: set[str] = set()
         self._auth_failures = 0
         self._saw_text_delta = False
@@ -599,21 +601,53 @@ class PersistentClaudeCliAgent:
 
     def _emit_tool(self, block: dict[str, Any]) -> None:
         tool_id = str(block.get("id") or "")
+        tool_input = json_safe(block.get("input") or {})
         if tool_id and tool_id in self._seen_tool_ids:
-            return
+            if self._tool_arguments.get(tool_id) == tool_input:
+                return
         if tool_id:
             self._seen_tool_ids.add(tool_id)
+            self._tool_arguments[tool_id] = tool_input
         name = str(block.get("name") or "tool")
-        tool_input = block.get("input")
+        title = name
         if (
             isinstance(tool_input, dict)
             and "execute_tcl" in name
             and "command" in tool_input
         ):
-            name = f"{name} (Tcl: {tool_input['command']})"
+            title = f"{name} (Tcl: {tool_input['command']})"
         elif name == "Skill" and isinstance(tool_input, dict) and tool_input.get("skill"):
-            name = f"Skill ({tool_input['skill']})"
-        self._queue_event("tool_call", name)
+            title = f"Skill ({tool_input['skill']})"
+        if self._event_queue is not None:
+            self._event_queue.put_nowait(
+                tool_call_event(
+                    tool_call_id=tool_id,
+                    name=name,
+                    title=title,
+                    arguments=tool_input,
+                )
+            )
+
+    def _emit_tool_results(self, message: dict[str, Any]) -> None:
+        body = message.get("message")
+        blocks = body.get("content") if isinstance(body, dict) else None
+        if not isinstance(blocks, list) or self._event_queue is None:
+            return
+        for block in blocks:
+            if not isinstance(block, dict) or block.get("type") != "tool_result":
+                continue
+            output = extract_tool_output(
+                block.get("content"),
+                message.get("tool_use_result"),
+            )
+            is_error = bool(block.get("is_error"))
+            self._event_queue.put_nowait(
+                tool_result_event(
+                    tool_call_id=str(block.get("tool_use_id") or ""),
+                    output=output,
+                    error=output if is_error else None,
+                )
+            )
 
     def _track_task_lifecycle(self, message: dict[str, Any]) -> None:
         """Keep the GUI turn open while delegated Claude tasks are still running."""
@@ -701,6 +735,10 @@ class PersistentClaudeCliAgent:
                     self._emit_tool(block)
                 elif block.get("type") == "text" and not self._saw_text_delta:
                     self._queue_event("text", str(block.get("text") or ""))
+            return
+
+        if message_type == "user":
+            self._emit_tool_results(message)
             return
 
         if message_type == "system":
@@ -791,6 +829,7 @@ class PersistentClaudeCliAgent:
         self._event_queue = queue
         self._turn_done = asyncio.get_running_loop().create_future()
         self._seen_tool_ids.clear()
+        self._tool_arguments.clear()
         self._auth_failures = 0
         self._saw_text_delta = False
         pb.register_stream_queue(self.gui_session_id, queue)

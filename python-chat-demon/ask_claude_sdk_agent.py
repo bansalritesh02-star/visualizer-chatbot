@@ -26,12 +26,14 @@ from claude_agent_sdk import (
     ToolPermissionContext,
     ToolResultBlock,
     ToolUseBlock,
+    UserMessage,
 )
 from claude_agent_sdk.types import StreamEvent
 
 import permission_bridge as pb
 import config
 import custom_agents
+from tool_events import extract_tool_output, tool_call_event, tool_result_event
 
 load_dotenv(dotenv_path=Path(__file__).parent / ".env")
 
@@ -312,29 +314,33 @@ async def _invoke_model_stream(client: ClaudeSDKClient, prompt: str, session_id:
                 if isinstance(message, AssistantMessage):
                     for block in message.content:
                         if isinstance(block, ToolUseBlock):
-                            await queue.put({
-                                "type": "tool_call",
-                                "toolCallId": block.id,
-                                "toolName": block.name,
-                                "arguments": block.input if isinstance(block.input, dict) else {},
-                                "content": _tool_display(block),
-                            })
-                        elif isinstance(block, ToolResultBlock):
-                            result_content = block.content
-                            if isinstance(result_content, list):
-                                result_content = " ".join(
-                                    item.get("text", "") if isinstance(item, dict) else str(item)
-                                    for item in result_content
+                            await queue.put(
+                                tool_call_event(
+                                    tool_call_id=str(block.id),
+                                    name=str(block.name),
+                                    title=_tool_display(block),
+                                    arguments=block.input,
                                 )
-                            await queue.put({
-                                "type": "tool_result",
-                                "toolCallId": block.tool_use_id,
-                                "result": result_content,
-                                "error": str(result_content) if block.is_error else None,
-                            })
+                            )
                         elif isinstance(block, TextBlock) and not saw_text_delta and block.text:
                             # Fallback when partial stream events are unavailable.
                             await queue.put({"type": "text", "content": block.text})
+                    continue
+
+                if isinstance(message, UserMessage) and isinstance(message.content, list):
+                    for block in message.content:
+                        if isinstance(block, ToolResultBlock):
+                            output = extract_tool_output(
+                                block.content,
+                                getattr(message, "tool_use_result", None),
+                            )
+                            await queue.put(
+                                tool_result_event(
+                                    tool_call_id=str(block.tool_use_id),
+                                    output=output,
+                                    error=output if block.is_error else None,
+                                )
+                            )
                     continue
 
                 if isinstance(message, ResultMessage):

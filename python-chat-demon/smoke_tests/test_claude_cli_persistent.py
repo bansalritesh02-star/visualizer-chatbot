@@ -214,7 +214,7 @@ def test_user_message_is_ndjson_serializable():
     assert message["session_id"] == "gui-session"
 
 
-def test_stream_events_emit_deltas_once_and_tool_calls():
+def test_stream_events_emit_completed_tool_arguments_without_duplicate_text():
     agent = persistent.PersistentClaudeCliAgent(
         "gui-session", "/bin/claude", "sonnet"
     )
@@ -255,7 +255,7 @@ def test_stream_events_emit_deltas_once_and_tool_calls():
                         "type": "tool_use",
                         "id": "tool-1",
                         "name": "Read",
-                        "input": {},
+                            "input": {"file_path": "/tmp/complete.txt"},
                     },
                 ]
             },
@@ -266,6 +266,20 @@ def test_stream_events_emit_deltas_once_and_tool_calls():
     assert agent._event_queue.get_nowait() == {
         "type": "tool_call",
         "content": "Read",
+        "tool_call_id": "tool-1",
+        "name": "Read",
+        "title": "Read",
+        "arguments": {},
+        "status": "running",
+    }
+    assert agent._event_queue.get_nowait() == {
+        "type": "tool_call",
+        "content": "Read",
+        "tool_call_id": "tool-1",
+        "name": "Read",
+        "title": "Read",
+        "arguments": {"file_path": "/tmp/complete.txt"},
+        "status": "running",
     }
     assert agent._event_queue.empty()
 

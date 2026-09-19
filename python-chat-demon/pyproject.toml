@@ -44,6 +44,7 @@ py-modules = [
 "backend",
 "bundle",
 "jsonl_stream",
+"tool_events",
 "tools",
 "permission_bridge",
 "config",

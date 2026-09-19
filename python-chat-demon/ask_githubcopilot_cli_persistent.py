@@ -23,6 +23,7 @@ import config
 import custom_agents
 import permission_bridge as pb
 from jsonl_stream import STREAM_LIMIT, read_line
+from tool_events import extract_tool_output, parse_json_arguments, tool_call_event, tool_result_event
 
 _RPC_TIMEOUT_SECONDS = 60.0
 _PROMPT_TIMEOUT_SECONDS = 1800.0
@@ -521,47 +522,77 @@ class PersistentCopilotCliAgent:
             if tool_call_id:
                 self._tool_calls[tool_call_id] = dict(update)
             title = str(update.get("title") or "tool")
-            raw_input = update.get("rawInput")
             if queue is not None:
-                queue.put_nowait({
-                    "type": "tool_call",
-                    "toolCallId": tool_call_id or None,
-                    "toolName": str(update.get("kind") or title),
-                    "arguments": raw_input if isinstance(raw_input, dict) else {},
-                    "content": title,
-                })
-            self._maybe_emit_tool_result(queue, tool_call_id, update)
+                raw_input = (
+                    update.get("rawInput")
+                    if "rawInput" in update
+                    else update.get("input", update.get("arguments", {}))
+                )
+                queue.put_nowait(
+                    tool_call_event(
+                        tool_call_id=tool_call_id,
+                        name=str(update.get("name") or update.get("kind") or title),
+                        title=title,
+                        arguments=parse_json_arguments(raw_input),
+                        status=str(update.get("status") or "running").lower(),
+                    )
+                )
+                output = extract_tool_output(update.get("rawOutput"), update.get("content"))
+                if output is not None:
+                    queue.put_nowait(
+                        tool_result_event(
+                            tool_call_id=tool_call_id,
+                            output=output,
+                            status=str(update.get("status") or "running").lower(),
+                        )
+                    )
             return
 
         if update_type == "tool_call_update":
             tool_call_id = str(update.get("toolCallId") or "")
-            known = self._tool_calls.setdefault(tool_call_id, {}) if tool_call_id else dict(update)
+            known = self._tool_calls.setdefault(tool_call_id, {}) if tool_call_id else {}
             known.update(update)
-            self._maybe_emit_tool_result(queue, tool_call_id, known)
-
-    def _maybe_emit_tool_result(
-        self, queue: "asyncio.Queue[dict[str, Any]] | None", tool_call_id: str, data: dict[str, Any]
-    ) -> None:
-        """Turn an ACP tool_call/tool_call_update that reached a terminal status into a tool_result event."""
-        status = data.get("status")
-        if queue is None or status not in ("completed", "failed"):
-            return
-        if tool_call_id:
-            self._tool_calls.pop(tool_call_id, None)
-        text_parts: list[str] = []
-        content = data.get("content")
-        if isinstance(content, list):
-            for item in content:
-                inner = item.get("content") if isinstance(item, dict) else None
-                if isinstance(inner, dict) and isinstance(inner.get("text"), str):
-                    text_parts.append(inner["text"])
-        result_text = "\n".join(text_parts) if text_parts else data.get("rawOutput")
-        queue.put_nowait({
-            "type": "tool_result",
-            "toolCallId": tool_call_id or None,
-            "result": None if status == "failed" else result_text,
-            "error": (result_text or "Tool call failed") if status == "failed" else None,
-        })
+            if queue is None:
+                return
+            if any(key in update for key in ("rawInput", "input", "arguments", "title", "status")):
+                raw_input = (
+                    known.get("rawInput")
+                    if "rawInput" in known
+                    else known.get("input", known.get("arguments", {}))
+                )
+                title = str(known.get("title") or "tool")
+                queue.put_nowait(
+                    tool_call_event(
+                        tool_call_id=tool_call_id,
+                        name=str(known.get("name") or known.get("kind") or title),
+                        title=title,
+                        arguments=parse_json_arguments(raw_input),
+                        status=str(known.get("status") or "running").lower(),
+                    )
+                )
+            output = extract_tool_output(
+                update.get("rawOutput"), update.get("content"),
+                known.get("rawOutput"), known.get("content"),
+            )
+            provider_status = str(update.get("status") or known.get("status") or "").lower()
+            if provider_status == "in_progress":
+                provider_status = "running"
+            if output is not None or provider_status in {"completed", "failed", "error"}:
+                status = (
+                    "error" if provider_status in {"failed", "error"}
+                    else "completed" if provider_status == "completed"
+                    else "running"
+                )
+                queue.put_nowait(
+                    tool_result_event(
+                        tool_call_id=tool_call_id,
+                        output=output,
+                        error=output if status == "error" else None,
+                        status=status,
+                    )
+                )
+                if status in {"completed", "error"} and tool_call_id:
+                    self._tool_calls.pop(tool_call_id, None)
 
     async def _handle_server_request(self, message: dict[str, Any]) -> None:
         request_id = message["id"]

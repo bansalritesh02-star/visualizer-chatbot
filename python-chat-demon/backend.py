@@ -82,29 +82,55 @@ async def _data_stream_protocol(source):
                 if reasoning_part_id is not None:
                     yield {"type": "reasoning-end", "id": reasoning_part_id}
                     reasoning_part_id = None
-                tool_call_id = event.get("toolCallId") or f"tool_{uuid.uuid4().hex[:12]}"
+                tool_call_id = (
+                    event.get("tool_call_id")
+                    or event.get("toolCallId")
+                    or f"tool_{uuid.uuid4().hex[:12]}"
+                )
                 yield {
                     "type": "tool-input-available",
                     "toolCallId": tool_call_id,
-                    "toolName": event.get("toolName") or event.get("content", "unknown"),
+                    "toolName": (
+                        event.get("name")
+                        or event.get("toolName")
+                        or event.get("content", "unknown")
+                    ),
+                    "title": event.get("title") or event.get("content"),
                     "input": event.get("arguments", {}),
+                    "status": event.get("status", "running"),
                 }
 
             elif event_type == "tool_result":
-                tool_call_id = event.get("toolCallId") or f"tool_{uuid.uuid4().hex[:12]}"
+                tool_call_id = (
+                    event.get("tool_call_id")
+                    or event.get("toolCallId")
+                    or f"tool_{uuid.uuid4().hex[:12]}"
+                )
                 error = event.get("error")
-                if error:
-                    yield {
-                        "type": "tool-output-available",
-                        "toolCallId": tool_call_id,
-                        "output": {"error": str(error)},
-                    }
-                else:
-                    yield {
-                        "type": "tool-output-available",
-                        "toolCallId": tool_call_id,
-                        "output": event.get("result") or {},
-                    }
+                output = event.get("output")
+                if output is None and "result" in event:
+                    output = event.get("result")
+                yield {
+                    "type": "tool-output-available",
+                    "toolCallId": tool_call_id,
+                    "output": output,
+                    "error": error,
+                    "status": event.get("status") or ("error" if error else "completed"),
+                }
+
+            elif event_type == "tool_progress":
+                yield {
+                    "type": "data-tool_progress",
+                    "data": {
+                        "toolCallId": (
+                            event.get("tool_call_id")
+                            or event.get("toolCallId")
+                            or ""
+                        ),
+                        "content": event.get("content", ""),
+                    },
+                    "transient": True,
+                }
 
             elif event_type == "permission_request":
                 # "data-*" prefix so UIMessageStreamDecoder routes this to the
@@ -117,6 +143,13 @@ async def _data_stream_protocol(source):
 
             elif event_type == "error":
                 yield {"type": "error", "errorText": event.get("content", "Unknown error")}
+
+            elif event_type == "interrupted":
+                yield {
+                    "type": "data-interrupted",
+                    "data": {"content": event.get("content", "")},
+                    "transient": True,
+                }
 
             else:
                 yield event

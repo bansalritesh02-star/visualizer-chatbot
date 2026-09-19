@@ -55,10 +55,12 @@ def test_map_delta_and_tool_events():
     assert events == [
         {
             "type": "tool_call",
-            "toolCallId": "t1",
-            "toolName": "mcp",
+            "tool_call_id": "t1",
+            "name": "mcp",
+            "title": "mcp (Tcl: zoom)",
             "arguments": {"command": "zoom"},
             "content": "mcp (Tcl: zoom)",
+            "status": "running",
         }
     ]
 
@@ -74,7 +76,13 @@ def test_map_tool_execution_complete_event():
         saw_delta=True,
     )
     assert events == [
-        {"type": "tool_result", "toolCallId": "t1", "result": {"content": "done"}, "error": None}
+        {
+            "type": "tool_result",
+            "tool_call_id": "t1",
+            "status": "completed",
+            "output": "done",
+            "error": None,
+        }
     ]
 
 
