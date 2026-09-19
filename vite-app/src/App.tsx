@@ -3,7 +3,7 @@ import { ChatHeader } from './components/ChatHeader'
 import { MessageComposer } from './components/MessageComposer.tsx'
 import { MessageList } from './components/MessageList.tsx'
 import { PermissionPrompt } from './components/PermissionPrompt.tsx'
-import type { AssistantMessage, Message, MessageSegment, PermissionRequestPayload, StreamEvent } from './components/chatTypes'
+import type { AssistantMessage, Message, MessageSegment, PermissionRequestPayload, StreamEvent, ToolCallSegment } from './components/chatTypes'
 import type { AgentOption } from './components/AgentSelection'
 import { useChatStream } from './hooks/useChatStream'
 import { useChatSocket } from './hooks/useChatSocket'
@@ -154,7 +154,6 @@ function createPaletteStyle(colors: Record<string, string>): CSSProperties {
     '--color-text-muted': color('placeholderText'),
     '--color-text-reasoning': textOnBase,
     '--color-text-tool-call': textOnAlternateBase,
-    '--color-cursor': textOnBase,
   } as CSSProperties
 }
 
@@ -190,6 +189,10 @@ function createTextSegment(content: string): MessageSegment {
   return { type: 'text', content }
 }
 
+function createStatusSegment(content: string): MessageSegment {
+  return { type: 'status', content }
+}
+
 function appendSegment(message: AssistantMessage, segment: MessageSegment): AssistantMessage {
   const lastSegment = message.segments[message.segments.length - 1]
   if (lastSegment && segment.type !== 'tool_call' && lastSegment.type === segment.type) {
@@ -202,20 +205,6 @@ function appendSegment(message: AssistantMessage, segment: MessageSegment): Assi
   return { ...message, segments: [...message.segments, segment] }
 }
 
-// Marks the tool_call segment matching toolCallId as finished and attaches
-// its result — tool-input-available and tool-output-available arrive as two
-// separate stream events for the same call.
-function applyToolCallResult(message: AssistantMessage, toolCallId: string, output: unknown): AssistantMessage {
-  return {
-    ...message,
-    segments: message.segments.map((segment) =>
-      segment.type === 'tool_call' && segment.toolCallId === toolCallId
-        ? { ...segment, output, status: 'done' as const }
-        : segment,
-    ),
-  }
-}
-
 function applyStreamEvent(messages: Message[], event: StreamEvent): Message[] {
   const messagesToUpdate = [...messages]
   const lastMessage = messagesToUpdate[messagesToUpdate.length - 1]
@@ -226,13 +215,49 @@ function applyStreamEvent(messages: Message[], event: StreamEvent): Message[] {
 
   if (event.type === 'done') {
     if (lastMessage?.type === 'assistant' && lastMessage.isStreaming) {
-      messagesToUpdate[messagesToUpdate.length - 1] = { ...lastMessage, isStreaming: false }
+      messagesToUpdate[messagesToUpdate.length - 1] = {
+        ...lastMessage,
+        isStreaming: false,
+        segments: lastMessage.segments
+          .filter((segment) => segment.type !== 'status')
+          .map((segment) =>
+            segment.type === 'tool_call' &&
+            (segment.status === 'running' || segment.status === 'pending')
+              ? { ...segment, status: 'completed' as const }
+              : segment,
+          ),
+      }
+    }
+    return messagesToUpdate
+  }
+
+  if (event.type === 'interrupted') {
+    if (lastMessage?.type === 'assistant' && lastMessage.isStreaming) {
+      messagesToUpdate[messagesToUpdate.length - 1] = {
+        ...lastMessage,
+        isStreaming: false,
+        segments: lastMessage.segments.map((segment) => {
+          if (segment.type === 'status') {
+            return { type: 'text' as const, content: event.content || 'Generation stopped.' }
+          }
+          if (
+            segment.type === 'tool_call' &&
+            (segment.status === 'running' || segment.status === 'pending')
+          ) {
+            return { ...segment, status: 'failed' as const, progress: 'Stopped by user' }
+          }
+          return segment
+        }),
+      }
     }
     return messagesToUpdate
   }
 
   if (event.type === 'error') {
-    const failedMessage = { ...appendSegment(activeMessage, createTextSegment(event.content)), isStreaming: false }
+    const failedMessage = {
+      ...appendSegment(activeMessage, { type: 'error', content: event.content }),
+      isStreaming: false,
+    }
     if (activeMessage === lastMessage) {
       messagesToUpdate[messagesToUpdate.length - 1] = failedMessage
     } else {
@@ -248,13 +273,31 @@ function applyStreamEvent(messages: Message[], event: StreamEvent): Message[] {
   }
 
   if (event.type === 'tool_call_start') {
-    const updatedMessage = appendSegment(activeMessage, {
+    const existingIndex = activeMessage.segments.findIndex(
+      (segment) => segment.type === 'tool_call' && segment.toolCallId === event.toolCallId,
+    )
+    const existing = existingIndex >= 0
+      ? activeMessage.segments[existingIndex] as ToolCallSegment
+      : undefined
+    const toolSegment: ToolCallSegment = {
       type: 'tool_call',
       toolCallId: event.toolCallId,
       toolName: event.toolName,
-      input: event.input,
-      status: 'pending',
-    })
+      title: event.title || existing?.title || event.toolName,
+      input: event.input ?? existing?.input ?? {},
+      status: event.status || existing?.status || 'running',
+      output: existing?.output,
+      error: existing?.error,
+      progress: existing?.progress,
+    }
+    const updatedMessage = existing
+      ? {
+          ...activeMessage,
+          segments: activeMessage.segments.map((segment, index) =>
+            index === existingIndex ? toolSegment : segment,
+          ),
+        }
+      : appendSegment(activeMessage, toolSegment)
     if (activeMessage === lastMessage) {
       messagesToUpdate[messagesToUpdate.length - 1] = updatedMessage
     } else {
@@ -263,15 +306,53 @@ function applyStreamEvent(messages: Message[], event: StreamEvent): Message[] {
     return messagesToUpdate
   }
 
-  if (event.type === 'tool_call_result') {
-    // The matching tool_call segment can live in the active (still-streaming)
-    // message or, if the input/output pair straddled a flush boundary, the
-    // last completed assistant message — search backward for it.
+  if (event.type === 'tool_call_result' || event.type === 'tool_progress') {
+    let matched = false
     for (let i = messagesToUpdate.length - 1; i >= 0; i -= 1) {
       const candidate = messagesToUpdate[i]
-      if (candidate.type === 'assistant' && candidate.segments.some((segment) => segment.type === 'tool_call' && segment.toolCallId === event.toolCallId)) {
-        messagesToUpdate[i] = applyToolCallResult(candidate, event.toolCallId, event.output)
+      if (candidate.type !== 'assistant') continue
+      const existingIndex = candidate.segments.findIndex(
+        (segment) => segment.type === 'tool_call' && segment.toolCallId === event.toolCallId,
+      )
+      if (existingIndex >= 0) {
+        const existing = candidate.segments[existingIndex] as ToolCallSegment
+        const updated = event.type === 'tool_progress'
+          ? { ...existing, progress: event.content }
+          : {
+              ...existing,
+              status: event.status || (event.error ? 'error' as const : 'completed' as const),
+              output: event.output == null || event.output === '' ? existing.output : event.output,
+              error: event.error ?? existing.error,
+            }
+        messagesToUpdate[i] = {
+          ...candidate,
+          segments: candidate.segments.map((segment, index) =>
+            index === existingIndex ? updated : segment,
+          ),
+        }
+        matched = true
         break
+      }
+    }
+    if (!matched) {
+      const placeholder: ToolCallSegment = {
+        type: 'tool_call',
+        toolCallId: event.toolCallId,
+        toolName: 'tool',
+        title: 'Tool',
+        input: {},
+        status: event.type === 'tool_progress'
+          ? 'running'
+          : event.status || (event.error ? 'error' : 'completed'),
+        progress: event.type === 'tool_progress' ? event.content : undefined,
+        output: event.type === 'tool_call_result' ? event.output : undefined,
+        error: event.type === 'tool_call_result' ? event.error : undefined,
+      }
+      const updatedMessage = appendSegment(activeMessage, placeholder)
+      if (activeMessage === lastMessage) {
+        messagesToUpdate[messagesToUpdate.length - 1] = updatedMessage
+      } else {
+        messagesToUpdate.push(updatedMessage)
       }
     }
     return messagesToUpdate
@@ -407,6 +488,10 @@ function App() {
   // Exposed to MessageComposer so the user can abort a hung or slow request.
   const handleStop = () => {
     clearPendingStreamEvents()
+    setMessages((previousMessages) =>
+      applyStreamEvent(previousMessages, { type: 'interrupted' }),
+    )
+    setPermissionQueue([])
     cancelStream()
   }
 
@@ -425,7 +510,14 @@ function App() {
   }
 
   const handleSend = async (text: string) => {
-    setMessages((prev) => [...prev, createUserMessage(text)])
+    setMessages((prev) => [
+      ...prev,
+      createUserMessage(text),
+      createAssistantMessage({
+        isStreaming: true,
+        segments: [createStatusSegment(`Starting ${selectedAgent}…`)],
+      }),
+    ])
     if (streamMode) {
       await sendStreamMessage(text)
       return

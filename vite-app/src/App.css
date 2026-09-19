@@ -26,7 +26,6 @@
   --color-header-hover: rgba(255, 255, 255, 0.1);
   --color-link: #0056b3;
   --color-message-user: #fff;
-  --color-cursor: #333;
   --border: #e0e0e0;
   --border-tool-call: #0084ff;
   --border-error: #f5c6cb;
@@ -62,7 +61,6 @@
   --color-header-hover: rgba(255, 255, 255, 0.1);
   --color-link: #5aacf5;
   --color-message-user: #fff;
-  --color-cursor: #e8e8e8;
   --border: #333;
   --border-tool-call: #1a6fd4;
   --border-error: #5c2525;
@@ -259,6 +257,16 @@
 
 /* ── Message list ─────────────────────────────────────────────────────────── */
 
+/* Positioning context for the floating "jump to latest" chip, so the chip
+   never takes layout height out of the scrollable list. */
+.message-list-viewport {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .message-list {
   flex: 1 1 auto;
   min-height: 0;
@@ -267,6 +275,62 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.jump-latest-btn {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-message-bot);
+  color: var(--color-text);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+}
+
+.jump-latest-btn:hover {
+  background: var(--bg-code-inline);
+}
+
+.jump-latest-btn--live {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.tool-tree-toolbar {
+  position: sticky;
+  top: -16px;
+  z-index: 3;
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin: -4px -4px 4px;
+  padding: 8px 4px;
+  background: var(--bg-app);
+}
+
+.tool-tree-toolbar-btn {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-input);
+  color: var(--color-text);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tool-tree-toolbar-btn:hover {
+  background: var(--bg-code-inline);
 }
 
 .message {
@@ -289,6 +353,7 @@
 
 .message.bot {
   align-self: flex-start;
+  max-width: min(92%, 900px);
   background: var(--bg-message-bot);
   color: var(--color-text-bot);
   border: 1px solid var(--border);
@@ -367,42 +432,251 @@
   margin-top: 4px;
 }
 
-.tool-call-list {
-  display: grid;
-  gap: 4px;
-  margin-bottom: 8px;
-}
-
-.tool-call-message {
-  border-left: 3px solid var(--border-tool-call);
+.tool-call-card {
+  margin: 8px 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 7px;
   background: var(--bg-tool-call);
   color: var(--color-text-tool-call);
-  padding: 4px 8px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
   font-size: 12px;
-  white-space: pre-wrap;
 }
 
-.tool-call-message summary {
+.tool-call-card--error {
+  border-color: var(--border-error-left);
+}
+
+.tool-call-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--border);
+}
+
+.tool-call-title {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.tool-call-status {
+  color: var(--color-text-muted);
+  font-family: inherit;
+  font-size: 11px;
+}
+
+.tool-status-icon {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 auto;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+}
+
+.tool-status-icon--running {
+  border-color: var(--color-text-muted);
+  border-top-color: var(--accent);
+  animation: tool-spin 0.8s linear infinite;
+}
+
+.tool-status-icon--completed {
+  border-color: #2da44e;
+  background: #2da44e;
+}
+
+.tool-status-icon--error {
+  border-color: var(--border-error-left);
+  background: var(--border-error-left);
+}
+
+.tool-call-progress,
+.tool-section,
+.tool-details {
+  padding: 7px 9px;
+}
+
+.tool-call-progress {
+  color: var(--color-text-muted);
+  border-bottom: 1px solid var(--border);
+}
+
+.tool-section-heading,
+.tool-details summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tool-section-label,
+.tool-details summary {
+  color: var(--color-text-muted);
+  font-family: system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.tool-details {
+  border-top: 1px solid var(--border);
+}
+
+.tool-details summary {
+  cursor: pointer;
+  user-select: none;
+  list-style-position: inside;
+}
+
+.tool-copy-btn {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-input);
+  color: var(--color-text-muted);
+  font-family: system-ui, sans-serif;
+  font-size: 10px;
+  font-weight: 600;
   cursor: pointer;
 }
 
-.tool-call-message pre {
-  margin: 4px 0 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+.tool-copy-btn:hover {
+  color: var(--color-text);
+  background: var(--bg-code-inline);
 }
 
-/* ── Streaming cursor ─────────────────────────────────────────────────────── */
+.tool-copy-btn--copied {
+  color: #2da44e;
+  border-color: #2da44e;
+}
 
-.streaming-cursor {
-  display: inline-block;
-  width: 2px;
-  height: 1em;
-  margin-left: 2px;
-  vertical-align: text-bottom;
-  background: var(--color-cursor);
-  animation: cursor-blink 0.8s step-end infinite;
+.tool-command,
+.tool-details pre {
+  max-height: 320px;
+  margin: 6px 0 0;
+  overflow: auto;
+  border-radius: 4px;
+  background: var(--bg-code-block);
+  color: var(--color-code-block);
+  padding: 8px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.tool-command code,
+.tool-details pre code {
+  padding: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.assistant-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.assistant-status-spinner {
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: tool-spin 0.8s linear infinite;
+}
+
+@keyframes tool-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ── Streaming / waiting indicator ────────────────────────────────────────── */
+
+.streaming-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.streaming-dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: streaming-dot-wave 1.1s ease-in-out infinite;
+}
+
+.streaming-dots span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.streaming-dots span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+.streaming-indicator {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+.streaming-indicator-label,
+.typing-indicator .progress-text {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text-muted);
+}
+
+/* Sweep the label from muted to full contrast so a long tool call still reads
+   as active. Guarded because the fallback would render invisible text. */
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+
+  .streaming-indicator-label,
+  .typing-indicator .progress-text {
+    background: linear-gradient(90deg,
+        var(--color-text-muted) 0%,
+        var(--color-text) 50%,
+        var(--color-text-muted) 100%);
+    background-size: 200% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: streaming-label-sweep 1.8s linear infinite;
+  }
+}
+
+@keyframes streaming-dot-wave {
+
+  0%,
+  70%,
+  100% {
+    transform: translateY(0) scale(0.85);
+    opacity: 0.35;
+  }
+
+  35% {
+    transform: translateY(-4px) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes streaming-label-sweep {
+  to {
+    background-position: -200% 0;
+  }
 }
 
 /* ── Permission prompt ────────────────────────────────────────────────────── */
@@ -774,47 +1048,10 @@
 .typing-indicator {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 12px 16px;
+  gap: 8px;
+  padding: 10px 14px;
   min-width: 48px;
-}
-
-.typing-indicator span {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #aaa;
-  animation: typing-bounce 1.2s infinite ease-in-out;
-}
-
-.typing-indicator span:nth-child(2) {
-  animation-delay: 0.2s;
-}
-
-.typing-indicator span:nth-child(3) {
-  animation-delay: 0.4s;
-}
-
-@keyframes typing-bounce {
-
-  0%,
-  60%,
-  100% {
-    transform: translateY(0);
-    opacity: 0.4;
-  }
-
-  30% {
-    transform: translateY(-5px);
-    opacity: 1;
-  }
-}
-
-@keyframes cursor-blink {
-  50% {
-    opacity: 0;
-  }
+  font-size: 12px;
 }
 
 @keyframes health-dot-flash {
@@ -826,17 +1063,6 @@
     opacity: 0.4;
     box-shadow: 0 0 2px rgba(231, 76, 60, 0.3);
   }
-}
-
-.typing-indicator .progress-text {
-  font-size: 12px;
-  color: var(--color-text-muted);
-  font-style: italic;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 240px;
-  animation: none;
 }
 
 /* ── Health dot ───────────────────────────────────────────────────────────── */

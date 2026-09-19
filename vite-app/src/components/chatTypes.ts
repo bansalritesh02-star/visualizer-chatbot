@@ -6,18 +6,26 @@ export type UserMessage = {
   text: string
 }
 
-export type MessageSegment =
-  | { type: 'text'; content: string }
-  | { type: 'reasoning'; content: string }
-  | { type: 'error'; content: string }
-  | {
-      type: 'tool_call'
-      toolCallId: string
-      toolName: string
-      input?: unknown
-      output?: unknown
-      status: 'pending' | 'done'
-    }
+export type TextMessageSegment = {
+  type: 'text' | 'reasoning' | 'error' | 'status'
+  content: string
+}
+
+export type ToolStatus = 'pending' | 'running' | 'completed' | 'error' | 'failed'
+
+export type ToolCallSegment = {
+  type: 'tool_call'
+  toolCallId: string
+  toolName: string
+  title: string
+  input: unknown
+  output?: unknown
+  error?: unknown
+  progress?: string
+  status: ToolStatus
+}
+
+export type MessageSegment = TextMessageSegment | ToolCallSegment
 
 export type AssistantMessage = {
   id: string
@@ -48,14 +56,32 @@ export type PermissionRequestPayload = {
   serverName?: string
   toolName?: string
   toolTitle?: string
+  tool_name?: string
+  tool_input?: Record<string, unknown>
   [key: string]: unknown
 }
 
 export type StreamEvent =
   | { type: 'text'; content: string }
   | { type: 'reasoning'; content: string }
-  | { type: 'tool_call_start'; toolCallId: string; toolName: string; input?: unknown }
-  | { type: 'tool_call_result'; toolCallId: string; output?: unknown }
+  | { type: 'status'; content: string }
+  | {
+      type: 'tool_call_start'
+      toolCallId: string
+      toolName: string
+      title?: string
+      input?: unknown
+      status?: ToolStatus
+    }
+  | {
+      type: 'tool_call_result'
+      toolCallId: string
+      output?: unknown
+      error?: unknown
+      status?: ToolStatus
+    }
+  | { type: 'tool_progress'; toolCallId: string; content: string }
   | { type: 'permission_request'; payload: PermissionRequestPayload }
+  | { type: 'interrupted'; content?: string }
   | { type: 'done' }
   | { type: 'error'; content: string }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { PermissionRequestPayload, StreamEvent } from '../components/chatTypes'
+import type { PermissionRequestPayload, StreamEvent, ToolStatus } from '../components/chatTypes'
 
 type UseChatStreamArgs = {
   onEvent: (event: StreamEvent) => void
@@ -15,10 +15,25 @@ type SsePayload = {
   errorText?: unknown
   toolCallId?: unknown
   toolName?: unknown
+  title?: unknown
   input?: unknown
   output?: unknown
+  error?: unknown
+  status?: unknown
   content?: unknown
   data?: unknown
+}
+
+function parseToolStatus(value: unknown): ToolStatus | undefined {
+  if (value === 'in_progress' || value === 'started') return 'running'
+  if (value === 'success' || value === 'done') return 'completed'
+  return value === 'pending' ||
+    value === 'running' ||
+    value === 'completed' ||
+    value === 'error' ||
+    value === 'failed'
+    ? value
+    : undefined
 }
 
 function parseSsePayload(rawPayload: string): StreamEvent | null {
@@ -45,12 +60,20 @@ function parseSsePayload(rawPayload: string): StreamEvent | null {
             type: 'tool_call_start',
             toolCallId: payload.toolCallId,
             toolName: typeof payload.toolName === 'string' ? payload.toolName : 'unknown',
+            title: typeof payload.title === 'string' ? payload.title : undefined,
             input: payload.input,
+            status: parseToolStatus(payload.status),
           }
         : null
     case 'tool-output-available':
       return typeof payload.toolCallId === 'string'
-        ? { type: 'tool_call_result', toolCallId: payload.toolCallId, output: payload.output }
+        ? {
+            type: 'tool_call_result',
+            toolCallId: payload.toolCallId,
+            output: payload.output,
+            error: payload.error,
+            status: parseToolStatus(payload.status),
+          }
         : null
     case 'error':
       return { type: 'error', content: typeof payload.errorText === 'string' ? payload.errorText : 'Unknown error' }
@@ -60,6 +83,19 @@ function parseSsePayload(rawPayload: string): StreamEvent | null {
       return payload.data && typeof payload.data === 'object'
         ? { type: 'permission_request', payload: payload.data as PermissionRequestPayload }
         : null
+    case 'data-tool_progress': {
+      const data = payload.data as { toolCallId?: unknown; content?: unknown } | undefined
+      return data && typeof data.toolCallId === 'string' && typeof data.content === 'string'
+        ? { type: 'tool_progress', toolCallId: data.toolCallId, content: data.content }
+        : null
+    }
+    case 'data-interrupted': {
+      const data = payload.data as { content?: unknown } | undefined
+      return {
+        type: 'interrupted',
+        content: data && typeof data.content === 'string' ? data.content : undefined,
+      }
+    }
     // "start" / "text-start" / "text-end" / "reasoning-start" / "reasoning-end"
     // are lifecycle markers only — nothing to render.
     default:
