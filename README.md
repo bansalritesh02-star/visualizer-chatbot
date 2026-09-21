@@ -8,7 +8,8 @@ the visualizer through natural language.
 
 | Directory            | Description                                              |
 | -------------------- | -------------------------------------------------------- |
-| `vite-app/`          | React + Vite frontend chat UI                            |
+| `vite-app/`          | React + Vite frontend chat UI (default)                  |
+| `assistant-ui-app/`  | Parallel assistant-ui frontend (dev on `:5174`)          |
 | `python-chat-demon/` | Python chat daemon (SSE server) that talks to the LLM    |
 | `agentic_scripts/`   | Helper scripts for launching/killing the dev environment |
 | `skills/`            | Tcl-command skill definitions for Visualizer windows     |
@@ -62,20 +63,38 @@ Kill all running processes and free the used ports (`8765`, `8080`, `5173`):
 
 ### Bundled Run.
 
-For manual control or production deployment, you can run the backend and frontend as a single process:
+For manual control or production deployment, you can run the backend and frontend as a single process.
 
-1. Build the Vite frontend:
-   ```bash
-   cd vite-app
-   npm run build
-   ```
+**Existing UI (`vite-app`, default):**
+```bash
+cd vite-app && npm run build
+cd ../python-chat-demon && uv run start-bundle
+```
 
-2. Start the bundled server:
-   ```bash
-   cd ../python-chat-demon
-   uv run start-sse-bundle
-   ```
+**assistant-ui UI:**
+```bash
+cd assistant-ui-app && npm run build
+cd ../python-chat-demon && CHAT_FRONTEND=assistant-ui-app uv run start-bundle
+```
 
 The application will be available at `http://localhost:8765` with both frontend and backend running in a single process.
 
 For more details, see the [bundled setup instructions](python-chat-demon/README.md#bundled-frontend--backend-single-process).
+
+## Parallel assistant-ui frontend
+
+An alternate UI lives in `assistant-ui-app/` (assistant-ui Thread primitives). It shares the same
+`python-chat-demon` backend and can run beside `vite-app`:
+
+```bash
+# Terminal A
+cd python-chat-demon && uv run start-sse
+
+# Terminal B — existing UI
+cd vite-app && npm run dev          # http://localhost:5173
+
+# Terminal C — assistant-ui UI
+cd assistant-ui-app && npm run dev  # http://localhost:5174
+```
+
+See [assistant-ui-app/README.md](assistant-ui-app/README.md) for feature notes.
