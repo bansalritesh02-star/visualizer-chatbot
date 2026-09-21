@@ -13,16 +13,23 @@ uv run start-sse
 
 ### Bundled Frontend + Backend (Single Process)
 
-First, build the Vite frontend:
+Pick which SPA to serve with `CHAT_FRONTEND` (`vite-app` by default, or `assistant-ui-app`).
+
+**Existing UI (default):**
 ```bash
 cd ../vite-app
 npm run build
+cd ../python-chat-demon
+uv run start-bundle
+# same as: CHAT_FRONTEND=vite-app uv run start-bundle
 ```
 
-Then start the bundled server:
+**assistant-ui UI:**
 ```bash
+cd ../assistant-ui-app
+npm run build
 cd ../python-chat-demon
-uv run start-sse-bundle
+CHAT_FRONTEND=assistant-ui-app uv run start-bundle
 ```
 
 The application will be available at `http://localhost:8765` with both frontend and backend running in a single process.

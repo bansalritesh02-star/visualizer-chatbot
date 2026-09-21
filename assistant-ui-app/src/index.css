@@ -1,0 +1,53 @@
+@import "tailwindcss";
+
+:root {
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --bg-app: #f8fafc;
+  --bg-code-block: #1e293b;
+  --bg-code-inline: #e2e8f0;
+  --bg-header: #1e293b;
+  --bg-input: #ffffff;
+  --bg-message-bot: #ffffff;
+  --bg-message-user: #2563eb;
+  --bg-mic-btn: #334155;
+  --bg-tool-call: #f1f5f9;
+  --border: #cbd5e1;
+  --border-tool-call: #93c5fd;
+  --color-code-block: #f8fafc;
+  --color-header-text: #f8fafc;
+  --color-header-border: #475569;
+  --color-header-hover: #334155;
+  --color-link: #2563eb;
+  --color-inline-code: #0f172a;
+  --color-message-user: #ffffff;
+  --color-text: #0f172a;
+  --color-text-bot: #0f172a;
+  --color-text-muted: #64748b;
+  --color-text-reasoning: #334155;
+  --color-text-tool-call: #0f172a;
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  line-height: 1.5;
+  font-weight: 400;
+  color: var(--color-text);
+  background-color: var(--bg-app);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  min-width: 320px;
+}

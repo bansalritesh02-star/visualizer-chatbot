@@ -1,0 +1,631 @@
+/* Chrome ~87 / Qt WebEngine safe layout.
+ * Do not rely on Tailwind @layer utilities here — older Chromium ignores @layer
+ * and drops those rules entirely. */
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+.aui-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100%;
+  background: var(--bg-app);
+  color: var(--color-text);
+}
+
+.aui-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--color-header-border);
+  background: var(--bg-header);
+  color: var(--color-header-text);
+  flex-shrink: 0;
+}
+
+.aui-header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.aui-header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.aui-header-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.aui-health-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #fbbf24;
+  flex-shrink: 0;
+}
+
+.aui-health-dot[data-status='ok'] {
+  background: #34d399;
+}
+
+.aui-health-dot[data-status='error'] {
+  background: #f87171;
+}
+
+.aui-header-btn,
+.aui-agent-trigger {
+  border: 1px solid var(--color-header-border);
+  background: transparent;
+  color: var(--color-header-text);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.aui-header-btn:hover,
+.aui-agent-trigger:hover {
+  background: var(--color-header-hover);
+}
+
+.aui-header-btn:disabled,
+.aui-agent-trigger:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.aui-agent-wrap {
+  position: relative;
+}
+
+.aui-agent-popup {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  min-width: 220px;
+  z-index: 30;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-app);
+  color: var(--color-text);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
+.aui-agent-group-label {
+  padding: 8px 12px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-muted);
+}
+
+.aui-agent-option {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  padding: 8px 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.aui-agent-option:hover {
+  background: var(--bg-tool-call);
+}
+
+.aui-agent-divider {
+  border-top: 1px solid var(--border);
+}
+
+.aui-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.aui-thread-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--bg-app);
+  color: var(--color-text);
+}
+
+.aui-thread-viewport {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 16px 16px 0;
+}
+
+.aui-thread-inner {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  width: 100%;
+  max-width: 48rem;
+  margin: 0 auto;
+}
+
+.aui-thread-inner.is-empty {
+  justify-content: center;
+}
+
+.aui-welcome {
+  margin: 0 0 24px;
+  padding: 0 8px;
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.aui-message-list {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  margin-bottom: 16px;
+}
+
+.aui-message-list:empty {
+  display: none;
+}
+
+.aui-thread-footer {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  padding: 8px 0 16px;
+  background: var(--bg-app);
+}
+
+.aui-scroll-bottom {
+  position: absolute;
+  top: -40px;
+  left: 50%;
+  margin-left: -18px;
+  z-index: 10;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--bg-app);
+  color: var(--color-text);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.aui-scroll-bottom:disabled {
+  visibility: hidden;
+}
+
+.aui-user-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.aui-user-bubble {
+  max-width: 85%;
+  border-radius: 16px;
+  padding: 8px 14px;
+  background: var(--bg-message-user);
+  color: var(--color-message-user);
+}
+
+.aui-user-bubble p {
+  margin: 0;
+  white-space: pre-wrap;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.aui-assistant-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.aui-assistant-bubble {
+  max-width: 95%;
+  border-radius: 16px;
+  padding: 8px 14px;
+  background: var(--bg-message-bot);
+  color: var(--color-text-bot);
+  border: 1px solid var(--border);
+}
+
+.aui-action-bar {
+  display: flex;
+  gap: 4px;
+}
+
+.aui-icon-btn {
+  border: 0;
+  background: transparent;
+  color: var(--color-text-muted);
+  border-radius: 6px;
+  padding: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.aui-icon-btn:hover {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.aui-reasoning {
+  margin: 8px 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.aui-reasoning-trigger {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-text-reasoning);
+  cursor: pointer;
+}
+
+.aui-reasoning-body {
+  border-top: 1px solid var(--border);
+  padding: 8px 12px;
+  font-size: 13px;
+  color: var(--color-text-reasoning);
+  opacity: 0.9;
+}
+
+.aui-reasoning-body p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.aui-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--bg-input);
+  padding: 8px;
+}
+
+.aui-composer-input,
+.aui-composer textarea {
+  width: 100%;
+  min-height: 40px;
+  max-height: 160px;
+  resize: none;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--color-text);
+  padding: 8px;
+  font-size: 14px;
+  line-height: 1.4;
+  font-family: inherit;
+}
+
+.aui-composer-input::placeholder,
+.aui-composer textarea::placeholder {
+  color: var(--color-text-muted);
+}
+
+.aui-composer-listening {
+  min-height: 40px;
+  padding: 8px;
+  font-size: 14px;
+  color: var(--color-text-muted);
+}
+
+.aui-composer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.aui-mic-btn,
+.aui-send-btn,
+.aui-stop-btn {
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.aui-mic-btn {
+  background: var(--bg-mic-btn);
+  color: var(--color-header-text);
+}
+
+.aui-mic-btn.is-recording {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.aui-send-btn {
+  background: var(--accent);
+  color: var(--color-message-user);
+}
+
+.aui-stop-btn {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--color-text);
+}
+
+.aui-mic-btn:disabled,
+.aui-send-btn:disabled,
+.aui-stop-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.aui-tool-card {
+  width: 100%;
+  margin: 8px 0;
+  border: 1px solid var(--border-tool-call);
+  border-radius: 10px;
+  background: var(--bg-tool-call);
+  color: var(--color-text-tool-call);
+}
+
+.aui-tool-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  padding: 8px 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.aui-tool-trigger-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aui-tool-progress {
+  font-size: 11px;
+  opacity: 0.7;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aui-tool-body {
+  border-top: 1px solid var(--border-tool-call);
+  padding: 8px 12px;
+  font-size: 12px;
+}
+
+.aui-tool-body > * + * {
+  margin-top: 8px;
+}
+
+.aui-tool-pre {
+  margin: 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.05);
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.aui-permission {
+  border-top: 1px solid var(--border);
+  background: var(--bg-tool-call);
+  color: var(--color-text-tool-call);
+  padding: 12px 16px;
+  flex-shrink: 0;
+}
+
+.aui-permission-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.aui-permission-title {
+  font-weight: 600;
+}
+
+.aui-permission-queue {
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.08);
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.aui-permission-intention {
+  margin-bottom: 8px;
+  font-size: 13px;
+  opacity: 0.9;
+}
+
+.aui-permission-pre {
+  margin: 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.08);
+  overflow-x: auto;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.aui-permission-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.aui-permission-btn {
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.aui-permission-btn-deny,
+.aui-permission-btn-all {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: inherit;
+}
+
+.aui-permission-btn-approve {
+  border: 0;
+  background: var(--accent);
+  color: var(--color-message-user);
+}
+
+.aui-spin {
+  animation: aui-spin 0.8s linear infinite;
+}
+
+@keyframes aui-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Activity strip in the message list while a run is in progress. */
+.aui-activity {
+  display: flex;
+  align-items: center;
+  -webkit-box-align: center;
+  gap: 10px;
+  margin: 4px 0 8px;
+  min-height: 32px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-tool-call);
+  color: var(--color-text);
+}
+
+.aui-activity-spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  -webkit-animation: aui-spin 0.75s linear infinite;
+  animation: aui-spin 0.75s linear infinite;
+}
+
+.aui-activity-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text);
+}
+
+.aui-activity-elapsed {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+}
+
+/* Markdown basics for Qt WebEngine (outside Tailwind @layer). */
+.aui-md p {
+  margin: 0.5em 0;
+  line-height: 1.55;
+}
+
+.aui-md p:first-child {
+  margin-top: 0;
+}
+
+.aui-md p:last-child {
+  margin-bottom: 0;
+}
+
+.aui-md ul,
+.aui-md ol {
+  margin: 0.5em 0;
+  padding-left: 1.25rem;
+}
+
+.aui-md pre {
+  margin: 0.5em 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  border-radius: 8px;
+  background: var(--bg-code-block);
+  color: var(--color-code-block);
+  font-size: 13px;
+}
+
+.aui-md code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.9em;
+}
+
+.aui-md :not(pre) > code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg-code-inline);
+  color: var(--color-inline-code);
+}
+
+.aui-md a {
+  color: var(--color-link);
+  text-decoration: underline;
+}
