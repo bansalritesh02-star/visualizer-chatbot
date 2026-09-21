@@ -23,6 +23,7 @@ from claude_agent_sdk import (
     PermissionResultDeny,
     ResultMessage,
     TextBlock,
+    ThinkingBlock,
     ToolPermissionContext,
     ToolResultBlock,
     ToolUseBlock,
@@ -225,6 +226,9 @@ async def create_claude_sdk_agent(
         # the whole tool, shadowing can_use_tool below.
         can_use_tool=_make_can_use_tool(session_id),
         include_partial_messages=True,
+        # Newer models omit thinking text unless display is summarized; without
+        # this the UI never receives a Reasoning block even when the model thinks.
+        thinking={"type": "adaptive", "display": "summarized"},
         env=_sdk_env(),
         tools=(
             selected_agent.tools
@@ -238,13 +242,23 @@ async def create_claude_sdk_agent(
     return client
 
 
-def _extract_stream_text(event: dict) -> str | None:
-    """Pull text delta content from a raw Anthropic stream event dict."""
-    if event.get("type") != "content_block_delta":
+def _extract_stream_content(event: dict) -> tuple[str, str] | None:
+    """Pull assistant text or thinking deltas from a raw Anthropic stream event.
+
+    Matches Claude CLI persistent: text_delta -> text, thinking_delta -> reasoning.
+    """
+    if not isinstance(event, dict) or event.get("type") != "content_block_delta":
         return None
     delta = event.get("delta") or {}
-    if delta.get("type") == "text_delta":
-        return delta.get("text") or None
+    if not isinstance(delta, dict):
+        return None
+    delta_type = delta.get("type")
+    if delta_type == "text_delta":
+        text = delta.get("text") or ""
+        return ("text", text) if text else None
+    if delta_type == "thinking_delta":
+        thinking = delta.get("thinking") or ""
+        return ("reasoning", thinking) if thinking else None
     return None
 
 
@@ -292,6 +306,7 @@ async def _invoke_model_stream(client: ClaudeSDKClient, prompt: str, session_id:
 
     async def _run() -> None:
         saw_text_delta = False
+        saw_reasoning_delta = False
         try:
             await client.query(prompt, session_id=session_id)
 
@@ -305,10 +320,14 @@ async def _invoke_model_stream(client: ClaudeSDKClient, prompt: str, session_id:
                     return
 
                 if isinstance(message, StreamEvent):
-                    text = _extract_stream_text(message.event)
-                    if text:
-                        saw_text_delta = True
-                        await queue.put({"type": "text", "content": text})
+                    extracted = _extract_stream_content(message.event)
+                    if extracted:
+                        kind, content = extracted
+                        if kind == "text":
+                            saw_text_delta = True
+                        else:
+                            saw_reasoning_delta = True
+                        await queue.put({"type": kind, "content": content})
                     continue
 
                 if isinstance(message, AssistantMessage):
@@ -322,6 +341,9 @@ async def _invoke_model_stream(client: ClaudeSDKClient, prompt: str, session_id:
                                     arguments=block.input,
                                 )
                             )
+                        elif isinstance(block, ThinkingBlock) and not saw_reasoning_delta and block.thinking:
+                            # Fallback when partial stream events are unavailable.
+                            await queue.put({"type": "reasoning", "content": block.thinking})
                         elif isinstance(block, TextBlock) and not saw_text_delta and block.text:
                             # Fallback when partial stream events are unavailable.
                             await queue.put({"type": "text", "content": block.text})

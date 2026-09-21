@@ -74,6 +74,7 @@ async def test_sdk_uses_merged_claude_resources_and_custom_agent(
     assert options.mcp_servers == servers
     assert options.add_dirs == [bundled_skills.resolve()]
     assert options.plugins == [{"type": "local", "path": str(plugin_root)}]
+    assert options.thinking == {"type": "adaptive", "display": "summarized"}
 
 
 def test_sdk_skills_plugin_workspace_package_overrides_bundled(tmp_path):
