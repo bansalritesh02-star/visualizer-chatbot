@@ -22,6 +22,8 @@ function describeKind(kind: string): string {
       return 'Call an external tool'
     case 'memory':
       return 'Store/update a memory'
+    case 'tool':
+      return 'Run a tool'
     default:
       return 'Perform an action'
   }
@@ -56,8 +58,20 @@ function PermissionDetails({ request }: { request: PermissionRequestPayload }) {
           {request.toolTitle || request.toolName}
         </div>
       )
-    default:
+    default: {
+      const isShellTool = request.kind === 'tool' &&
+        /(^|[_\s])(bash|shell|terminal|command)([_\s]|$)/i.test(request.tool_name || '')
+      const command = request.tool_input?.command ?? request.tool_input?.fullCommandText
+      if (isShellTool && typeof command === 'string') {
+        return (
+          <>
+            <div className="permission-file-name">{request.tool_name}</div>
+            <pre className="permission-command">{command}</pre>
+          </>
+        )
+      }
       return <pre className="permission-command">{JSON.stringify(request, null, 2)}</pre>
+    }
   }
 }
 

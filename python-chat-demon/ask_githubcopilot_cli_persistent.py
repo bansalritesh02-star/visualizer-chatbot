@@ -23,6 +23,7 @@ import config
 import custom_agents
 import permission_bridge as pb
 from jsonl_stream import STREAM_LIMIT, read_line
+from tool_events import extract_tool_output, parse_json_arguments, tool_call_event, tool_result_event
 
 _RPC_TIMEOUT_SECONDS = 60.0
 _PROMPT_TIMEOUT_SECONDS = 1800.0
@@ -187,6 +188,25 @@ def _permission_option(
             if option.get("kind") == kind:
                 return option
     return None
+
+
+# session_id -> {"agent", "queue", "request_task"} for a turn that was
+# suspended (see permission_bridge's "_stream_end" sentinel) while a
+# permission decision was pending. Resumed via invoke_gh_cli_persistent_resume_stream.
+_suspended_cli_streams: dict[str, dict[str, Any]] = {}
+
+
+def _cleanup_suspended_cli_stream(session_id: str) -> None:
+    """Clean up any stale suspended stream state for a session."""
+    state = _suspended_cli_streams.pop(session_id, None)
+    if state is None:
+        return
+    queue = state.get("queue")
+    if queue is not None:
+        pb.unregister_stream_queue(session_id, queue)
+    agent: "PersistentCopilotCliAgent | None" = state.get("agent")
+    if agent is not None and agent._prompt_lock.locked():
+        agent._prompt_lock.release()
 
 
 class PersistentCopilotCliAgent:
@@ -503,13 +523,76 @@ class PersistentCopilotCliAgent:
                 self._tool_calls[tool_call_id] = dict(update)
             title = str(update.get("title") or "tool")
             if queue is not None:
-                queue.put_nowait({"type": "tool_call", "content": title})
+                raw_input = (
+                    update.get("rawInput")
+                    if "rawInput" in update
+                    else update.get("input", update.get("arguments", {}))
+                )
+                queue.put_nowait(
+                    tool_call_event(
+                        tool_call_id=tool_call_id,
+                        name=str(update.get("name") or update.get("kind") or title),
+                        title=title,
+                        arguments=parse_json_arguments(raw_input),
+                        status=str(update.get("status") or "running").lower(),
+                    )
+                )
+                output = extract_tool_output(update.get("rawOutput"), update.get("content"))
+                if output is not None:
+                    queue.put_nowait(
+                        tool_result_event(
+                            tool_call_id=tool_call_id,
+                            output=output,
+                            status=str(update.get("status") or "running").lower(),
+                        )
+                    )
             return
 
         if update_type == "tool_call_update":
             tool_call_id = str(update.get("toolCallId") or "")
-            if tool_call_id:
-                self._tool_calls.setdefault(tool_call_id, {}).update(update)
+            known = self._tool_calls.setdefault(tool_call_id, {}) if tool_call_id else {}
+            known.update(update)
+            if queue is None:
+                return
+            if any(key in update for key in ("rawInput", "input", "arguments", "title", "status")):
+                raw_input = (
+                    known.get("rawInput")
+                    if "rawInput" in known
+                    else known.get("input", known.get("arguments", {}))
+                )
+                title = str(known.get("title") or "tool")
+                queue.put_nowait(
+                    tool_call_event(
+                        tool_call_id=tool_call_id,
+                        name=str(known.get("name") or known.get("kind") or title),
+                        title=title,
+                        arguments=parse_json_arguments(raw_input),
+                        status=str(known.get("status") or "running").lower(),
+                    )
+                )
+            output = extract_tool_output(
+                update.get("rawOutput"), update.get("content"),
+                known.get("rawOutput"), known.get("content"),
+            )
+            provider_status = str(update.get("status") or known.get("status") or "").lower()
+            if provider_status == "in_progress":
+                provider_status = "running"
+            if output is not None or provider_status in {"completed", "failed", "error"}:
+                status = (
+                    "error" if provider_status in {"failed", "error"}
+                    else "completed" if provider_status == "completed"
+                    else "running"
+                )
+                queue.put_nowait(
+                    tool_result_event(
+                        tool_call_id=tool_call_id,
+                        output=output,
+                        error=output if status == "error" else None,
+                        status=status,
+                    )
+                )
+                if status in {"completed", "error"} and tool_call_id:
+                    self._tool_calls.pop(tool_call_id, None)
 
     async def _handle_server_request(self, message: dict[str, Any]) -> None:
         request_id = message["id"]
@@ -615,53 +698,79 @@ class PersistentCopilotCliAgent:
             turn_index=self._custom_agent_turn_count,
         )
 
+    async def _drain_prompt(
+        self,
+        queue: "asyncio.Queue[dict[str, Any]]",
+        request_task: "asyncio.Task[dict[str, Any]]",
+    ):
+        """Yield raw queue events until the ACP prompt request settles."""
+        while not request_task.done() or not queue.empty():
+            if not queue.empty():
+                yield queue.get_nowait()
+                continue
+            queue_task = asyncio.create_task(queue.get())
+            done, pending = await asyncio.wait(
+                (request_task, queue_task),
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if queue_task in done:
+                yield queue_task.result()
+            else:
+                queue_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await queue_task
+            for task in pending:
+                if task is not request_task:
+                    task.cancel()
+
+    async def _finish_prompt(self, request_task: "asyncio.Task[dict[str, Any]]") -> None:
+        response = await request_task
+        stop_reason = response.get("stopReason")
+        if stop_reason not in (None, "end_turn", "cancelled"):
+            raise RuntimeError(f"Copilot ACP turn stopped with reason {stop_reason}")
+
     async def stream_prompt(self, prompt: str):
         if not self.running or self.acp_session_id is None:
             raise RuntimeError("Persistent Copilot CLI process is not running")
 
+        _cleanup_suspended_cli_stream(self.gui_session_id)
         effective_prompt = self._prepare_prompt(prompt)
 
-        async with self._prompt_lock:
-            queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
-            self._event_queue = queue
-            pb.register_stream_queue(self.gui_session_id, queue)
-            request_task = asyncio.create_task(
-                self._request(
-                    "session/prompt",
-                    {
-                        "sessionId": self.acp_session_id,
-                        "prompt": [{"type": "text", "text": effective_prompt}],
-                    },
-                    timeout=_PROMPT_TIMEOUT_SECONDS,
-                )
+        await self._prompt_lock.acquire()
+        queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        self._event_queue = queue
+        pb.register_stream_queue(self.gui_session_id, queue)
+        request_task = asyncio.create_task(
+            self._request(
+                "session/prompt",
+                {
+                    "sessionId": self.acp_session_id,
+                    "prompt": [{"type": "text", "text": effective_prompt}],
+                },
+                timeout=_PROMPT_TIMEOUT_SECONDS,
             )
-            try:
-                while not request_task.done() or not queue.empty():
-                    if not queue.empty():
-                        yield queue.get_nowait()
-                        continue
-                    queue_task = asyncio.create_task(queue.get())
-                    done, pending = await asyncio.wait(
-                        (request_task, queue_task),
-                        return_when=asyncio.FIRST_COMPLETED,
+        )
+        suspended = False
+        try:
+            async for event in self._drain_prompt(queue, request_task):
+                if event.get("type") == "_stream_end":
+                    suspended = True
+                    _suspended_cli_streams[self.gui_session_id] = {
+                        "agent": self,
+                        "queue": queue,
+                        "request_task": request_task,
+                    }
+                    print(
+                        f"[copilot-cli-persistent] stream suspended for permission "
+                        f"approval (session {self.gui_session_id})",
+                        flush=True,
                     )
-                    if queue_task in done:
-                        yield queue_task.result()
-                    else:
-                        queue_task.cancel()
-                        with suppress(asyncio.CancelledError):
-                            await queue_task
-                    for task in pending:
-                        if task is not request_task:
-                            task.cancel()
+                    return
+                yield event
 
-                response = await request_task
-                stop_reason = response.get("stopReason")
-                if stop_reason not in (None, "end_turn", "cancelled"):
-                    raise RuntimeError(
-                        f"Copilot ACP turn stopped with reason {stop_reason}"
-                    )
-            finally:
+            await self._finish_prompt(request_task)
+        finally:
+            if not suspended:
                 if not request_task.done():
                     await self.cancel()
                     request_task.cancel()
@@ -670,6 +779,7 @@ class PersistentCopilotCliAgent:
                 pb.unregister_stream_queue(self.gui_session_id, queue)
                 if self._event_queue is queue:
                     self._event_queue = None
+                self._prompt_lock.release()
 
     async def cancel(self) -> None:
         if self.running and self.acp_session_id is not None:
@@ -755,6 +865,43 @@ async def invoke_gh_cli_persistent_model_stream(
 ):
     del session_id
     async for event in agent.stream_prompt(prompt):
+        yield event
+
+
+async def _resume_cli_stream(session_id: str):
+    """Resume yielding events after a permission decision for the given session."""
+    state = _suspended_cli_streams.pop(session_id, None)
+    if state is None:
+        raise RuntimeError(f"No suspended stream found for session {session_id}")
+
+    agent: PersistentCopilotCliAgent = state["agent"]
+    queue = state["queue"]
+    request_task = state["request_task"]
+    suspended = False
+    try:
+        async for event in agent._drain_prompt(queue, request_task):
+            if event.get("type") == "_stream_end":
+                suspended = True
+                _suspended_cli_streams[session_id] = state
+                return
+            yield event
+
+        await agent._finish_prompt(request_task)
+    finally:
+        if not suspended:
+            if not request_task.done():
+                await agent.cancel()
+                request_task.cancel()
+                with suppress(asyncio.CancelledError, Exception):
+                    await request_task
+            pb.unregister_stream_queue(session_id, queue)
+            if agent._event_queue is queue:
+                agent._event_queue = None
+            agent._prompt_lock.release()
+
+
+async def invoke_gh_cli_persistent_resume_stream(session_id: str):
+    async for event in _resume_cli_stream(session_id):
         yield event
 
 

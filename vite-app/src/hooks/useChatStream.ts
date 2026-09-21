@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { PermissionRequestPayload, StreamEvent } from '../components/chatTypes'
+import type { PermissionRequestPayload, StreamEvent, ToolStatus } from '../components/chatTypes'
 
 type UseChatStreamArgs = {
   onEvent: (event: StreamEvent) => void
@@ -7,15 +7,41 @@ type UseChatStreamArgs = {
   sessionId: string
 }
 
+// Shape produced by backend.py's _data_stream_protocol() (Vercel AI SDK Data
+// Stream Protocol), plus the passthrough "permission_request" event.
 type SsePayload = {
-  token?: unknown
   type?: unknown
-  content?: unknown
-  done?: unknown
+  delta?: unknown
+  errorText?: unknown
+  toolCallId?: unknown
+  toolName?: unknown
+  title?: unknown
+  input?: unknown
+  output?: unknown
   error?: unknown
+  status?: unknown
+  content?: unknown
+  data?: unknown
+}
+
+function parseToolStatus(value: unknown): ToolStatus | undefined {
+  if (value === 'in_progress' || value === 'started') return 'running'
+  if (value === 'success' || value === 'done') return 'completed'
+  return value === 'pending' ||
+    value === 'running' ||
+    value === 'completed' ||
+    value === 'error' ||
+    value === 'failed'
+    ? value
+    : undefined
 }
 
 function parseSsePayload(rawPayload: string): StreamEvent | null {
+  // Terminal marker required by the SSE contract, not a JSON event.
+  if (rawPayload === '[DONE]') {
+    return null
+  }
+
   let payload: SsePayload
   try {
     payload = JSON.parse(rawPayload) as SsePayload
@@ -23,30 +49,58 @@ function parseSsePayload(rawPayload: string): StreamEvent | null {
     return { type: 'error', content: 'The streaming server sent an invalid event.' }
   }
 
-  if (payload.done === true) {
-    return { type: 'done' }
+  switch (payload.type) {
+    case 'text-delta':
+      return typeof payload.delta === 'string' ? { type: 'text', content: payload.delta } : null
+    case 'reasoning-delta':
+      return typeof payload.delta === 'string' ? { type: 'reasoning', content: payload.delta } : null
+    case 'tool-input-available':
+      return typeof payload.toolCallId === 'string'
+        ? {
+            type: 'tool_call_start',
+            toolCallId: payload.toolCallId,
+            toolName: typeof payload.toolName === 'string' ? payload.toolName : 'unknown',
+            title: typeof payload.title === 'string' ? payload.title : undefined,
+            input: payload.input,
+            status: parseToolStatus(payload.status),
+          }
+        : null
+    case 'tool-output-available':
+      return typeof payload.toolCallId === 'string'
+        ? {
+            type: 'tool_call_result',
+            toolCallId: payload.toolCallId,
+            output: payload.output,
+            error: payload.error,
+            status: parseToolStatus(payload.status),
+          }
+        : null
+    case 'error':
+      return { type: 'error', content: typeof payload.errorText === 'string' ? payload.errorText : 'Unknown error' }
+    case 'finish':
+      return { type: 'done' }
+    case 'data-permission_request':
+      return payload.data && typeof payload.data === 'object'
+        ? { type: 'permission_request', payload: payload.data as PermissionRequestPayload }
+        : null
+    case 'data-tool_progress': {
+      const data = payload.data as { toolCallId?: unknown; content?: unknown } | undefined
+      return data && typeof data.toolCallId === 'string' && typeof data.content === 'string'
+        ? { type: 'tool_progress', toolCallId: data.toolCallId, content: data.content }
+        : null
+    }
+    case 'data-interrupted': {
+      const data = payload.data as { content?: unknown } | undefined
+      return {
+        type: 'interrupted',
+        content: data && typeof data.content === 'string' ? data.content : undefined,
+      }
+    }
+    // "start" / "text-start" / "text-end" / "reasoning-start" / "reasoning-end"
+    // are lifecycle markers only — nothing to render.
+    default:
+      return null
   }
-  if (typeof payload.error === 'string') {
-    return { type: 'error', content: payload.error }
-  }
-  if (typeof payload.token === 'string') {
-    return { type: 'text', content: payload.token }
-  }
-  if (
-    (payload.type === 'text' || payload.type === 'reasoning' || payload.type === 'tool_call') &&
-    typeof payload.content === 'string'
-  ) {
-    return { type: payload.type, content: payload.content }
-  }
-  if (
-    payload.type === 'permission_request' &&
-    payload.content &&
-    typeof payload.content === 'object'
-  ) {
-    return { type: 'permission_request', payload: payload.content as PermissionRequestPayload }
-  }
-
-  return null
 }
 
 function splitSseEvents(chunk: string): { events: string[]; remainder: string } {
@@ -89,6 +143,43 @@ export function useChatStream({ onEvent, modelType, sessionId }: UseChatStreamAr
     setIsWaiting(false)
   }, [])
 
+  // Reads SSE frames off *response* and dispatches parsed events until the
+  // stream ends. Shared by sendMessage (/chat) and resume (/resume) since
+  // both speak the same data-stream-protocol wire format.
+  const consumeStream = useCallback(async (response: Response): Promise<boolean> => {
+    if (!response.ok || !response.body) {
+      throw new Error(`Streaming request failed (${response.status}).`)
+    }
+
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder()
+    let pending = ''
+
+    while (true) {
+      const { done, value } = await reader.read()
+      if (value) {
+        pending += decoder.decode(value, { stream: true })
+      }
+      if (done) {
+        pending += decoder.decode()
+      }
+      const { events, remainder } = splitSseEvents(pending)
+      pending = remainder
+
+      for (const rawEvent of events) {
+        const event = parseSsePayload(rawEvent)
+        if (event) {
+          onEventRef.current(event)
+        }
+      }
+
+      if (done) {
+        break
+      }
+    }
+    return true
+  }, [])
+
   const sendMessage = useCallback(
     async (text: string): Promise<boolean> => {
       if (controllerRef.current) {
@@ -106,37 +197,7 @@ export function useChatStream({ onEvent, modelType, sessionId }: UseChatStreamAr
           body: JSON.stringify({ message: text, lm_type: modelTypeRef.current }),
           signal: controller.signal,
         })
-        if (!response.ok || !response.body) {
-          throw new Error(`Streaming request failed (${response.status}).`)
-        }
-
-        const reader = response.body.getReader()
-        const decoder = new TextDecoder()
-        let pending = ''
-
-        while (true) {
-          const { done, value } = await reader.read()
-          if (value) {
-            pending += decoder.decode(value, { stream: true })
-          }
-          if (done) {
-            pending += decoder.decode()
-          }
-          const { events, remainder } = splitSseEvents(pending)
-          pending = remainder
-
-          for (const rawEvent of events) {
-            const event = parseSsePayload(rawEvent)
-            if (event) {
-              onEventRef.current(event)
-            }
-          }
-
-          if (done) {
-            break
-          }
-        }
-        return true
+        return await consumeStream(response)
       } catch (error) {
         if (!controller.signal.aborted) {
           const message = error instanceof Error ? error.message : 'The streaming request failed.'
@@ -150,10 +211,46 @@ export function useChatStream({ onEvent, modelType, sessionId }: UseChatStreamAr
         }
       }
     },
-    [],
+    [consumeStream],
+  )
+
+  // Opens a fresh SSE connection to pick up the events the server withheld
+  // while a permission decision was pending (see backend.py's /resume).
+  const resume = useCallback(
+    async (): Promise<boolean> => {
+      if (controllerRef.current) {
+        return false
+      }
+
+      const controller = new AbortController()
+      controllerRef.current = controller
+      setIsWaiting(true)
+
+      try {
+        const response = await fetch(`/resume/${sessionIdRef.current}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+          body: JSON.stringify({ lm_type: modelTypeRef.current }),
+          signal: controller.signal,
+        })
+        return await consumeStream(response)
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          const message = error instanceof Error ? error.message : 'The resume request failed.'
+          onEventRef.current({ type: 'error', content: message })
+        }
+        return false
+      } finally {
+        if (controllerRef.current === controller) {
+          controllerRef.current = null
+          setIsWaiting(false)
+        }
+      }
+    },
+    [consumeStream],
   )
 
   useEffect(() => cancel, [cancel])
 
-  return { isWaiting, sendMessage, cancel }
+  return { isWaiting, sendMessage, resume, cancel }
 }

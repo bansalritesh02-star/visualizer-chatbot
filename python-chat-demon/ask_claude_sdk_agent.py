@@ -23,14 +23,18 @@ from claude_agent_sdk import (
     PermissionResultDeny,
     ResultMessage,
     TextBlock,
+    ThinkingBlock,
     ToolPermissionContext,
+    ToolResultBlock,
     ToolUseBlock,
+    UserMessage,
 )
 from claude_agent_sdk.types import StreamEvent
 
 import permission_bridge as pb
 import config
 import custom_agents
+from tool_events import extract_tool_output, tool_call_event, tool_result_event
 
 load_dotenv(dotenv_path=Path(__file__).parent / ".env")
 
@@ -222,6 +226,9 @@ async def create_claude_sdk_agent(
         # the whole tool, shadowing can_use_tool below.
         can_use_tool=_make_can_use_tool(session_id),
         include_partial_messages=True,
+        # Newer models omit thinking text unless display is summarized; without
+        # this the UI never receives a Reasoning block even when the model thinks.
+        thinking={"type": "adaptive", "display": "summarized"},
         env=_sdk_env(),
         tools=(
             selected_agent.tools
@@ -235,13 +242,23 @@ async def create_claude_sdk_agent(
     return client
 
 
-def _extract_stream_text(event: dict) -> str | None:
-    """Pull text delta content from a raw Anthropic stream event dict."""
-    if event.get("type") != "content_block_delta":
+def _extract_stream_content(event: dict) -> tuple[str, str] | None:
+    """Pull assistant text or thinking deltas from a raw Anthropic stream event.
+
+    Matches Claude CLI persistent: text_delta -> text, thinking_delta -> reasoning.
+    """
+    if not isinstance(event, dict) or event.get("type") != "content_block_delta":
         return None
     delta = event.get("delta") or {}
-    if delta.get("type") == "text_delta":
-        return delta.get("text") or None
+    if not isinstance(delta, dict):
+        return None
+    delta_type = delta.get("type")
+    if delta_type == "text_delta":
+        text = delta.get("text") or ""
+        return ("text", text) if text else None
+    if delta_type == "thinking_delta":
+        thinking = delta.get("thinking") or ""
+        return ("reasoning", thinking) if thinking else None
     return None
 
 
@@ -258,7 +275,25 @@ def _tool_display(block: ToolUseBlock) -> str:
     return name
 
 
+# session_id -> {"queue", "task"} for a turn that was suspended (see
+# permission_bridge's "_stream_end" sentinel) while a permission decision was
+# pending. Resumed via invoke_claude_sdk_resume_stream.
+_suspended_claude_sdk_streams: dict[str, dict] = {}
+
+
+def _cleanup_suspended_claude_sdk_stream(session_id: str) -> None:
+    """Clean up any stale suspended stream state for a session."""
+    state = _suspended_claude_sdk_streams.pop(session_id, None)
+    if state is None:
+        return
+    queue = state.get("queue")
+    if queue is not None:
+        pb.unregister_stream_queue(session_id, queue)
+
+
 async def _invoke_model_stream(client: ClaudeSDKClient, prompt: str, session_id: str):
+    _cleanup_suspended_claude_sdk_stream(session_id)
+
     cancel_event = asyncio.Event()
     _cancel_events[session_id] = cancel_event
 
@@ -271,6 +306,7 @@ async def _invoke_model_stream(client: ClaudeSDKClient, prompt: str, session_id:
 
     async def _run() -> None:
         saw_text_delta = False
+        saw_reasoning_delta = False
         try:
             await client.query(prompt, session_id=session_id)
 
@@ -284,19 +320,49 @@ async def _invoke_model_stream(client: ClaudeSDKClient, prompt: str, session_id:
                     return
 
                 if isinstance(message, StreamEvent):
-                    text = _extract_stream_text(message.event)
-                    if text:
-                        saw_text_delta = True
-                        await queue.put({"type": "text", "content": text})
+                    extracted = _extract_stream_content(message.event)
+                    if extracted:
+                        kind, content = extracted
+                        if kind == "text":
+                            saw_text_delta = True
+                        else:
+                            saw_reasoning_delta = True
+                        await queue.put({"type": kind, "content": content})
                     continue
 
                 if isinstance(message, AssistantMessage):
                     for block in message.content:
                         if isinstance(block, ToolUseBlock):
-                            await queue.put({"type": "tool_call", "content": _tool_display(block)})
+                            await queue.put(
+                                tool_call_event(
+                                    tool_call_id=str(block.id),
+                                    name=str(block.name),
+                                    title=_tool_display(block),
+                                    arguments=block.input,
+                                )
+                            )
+                        elif isinstance(block, ThinkingBlock) and not saw_reasoning_delta and block.thinking:
+                            # Fallback when partial stream events are unavailable.
+                            await queue.put({"type": "reasoning", "content": block.thinking})
                         elif isinstance(block, TextBlock) and not saw_text_delta and block.text:
                             # Fallback when partial stream events are unavailable.
                             await queue.put({"type": "text", "content": block.text})
+                    continue
+
+                if isinstance(message, UserMessage) and isinstance(message.content, list):
+                    for block in message.content:
+                        if isinstance(block, ToolResultBlock):
+                            output = extract_tool_output(
+                                block.content,
+                                getattr(message, "tool_use_result", None),
+                            )
+                            await queue.put(
+                                tool_result_event(
+                                    tool_call_id=str(block.tool_use_id),
+                                    output=output,
+                                    error=output if block.is_error else None,
+                                )
+                            )
                     continue
 
                 if isinstance(message, ResultMessage):
@@ -312,21 +378,66 @@ async def _invoke_model_stream(client: ClaudeSDKClient, prompt: str, session_id:
             await queue.put(None)  # sentinel — signals the generator to stop
 
     task = asyncio.create_task(_run())
+    suspended = False
     try:
         while True:
             item = await queue.get()
             if item is None:
                 break
+            if item.get("type") == "_stream_end":
+                suspended = True
+                _suspended_claude_sdk_streams[session_id] = {
+                    "queue": queue,
+                    "task": task,
+                }
+                print(
+                    f"[claude-sdk] stream suspended for permission approval "
+                    f"(session {session_id})",
+                    flush=True,
+                )
+                return
             yield item
     finally:
-        pb.unregister_stream_queue(session_id, queue)
-        _cancel_events.pop(session_id, None)
-        if not task.done():
-            task.cancel()
-            try:
-                await task
-            except (asyncio.CancelledError, Exception):
-                pass
+        if not suspended:
+            pb.unregister_stream_queue(session_id, queue)
+            _cancel_events.pop(session_id, None)
+            if not task.done():
+                task.cancel()
+                try:
+                    await task
+                except (asyncio.CancelledError, Exception):
+                    pass
+
+
+async def _resume_model_stream(session_id: str):
+    """Resume yielding events after a permission decision for the given session."""
+    state = _suspended_claude_sdk_streams.pop(session_id, None)
+    if state is None:
+        raise RuntimeError(f"No suspended stream found for session {session_id}")
+
+    queue: asyncio.Queue = state["queue"]
+    task: asyncio.Task = state["task"]
+    suspended = False
+    try:
+        while True:
+            item = await queue.get()
+            if item is None:
+                break
+            if item.get("type") == "_stream_end":
+                suspended = True
+                _suspended_claude_sdk_streams[session_id] = state
+                return
+            yield item
+    finally:
+        if not suspended:
+            pb.unregister_stream_queue(session_id, queue)
+            _cancel_events.pop(session_id, None)
+            if not task.done():
+                task.cancel()
+                try:
+                    await task
+                except (asyncio.CancelledError, Exception):
+                    pass
 
 
 async def _invoke_model(client: ClaudeSDKClient, prompt: str, session_id: str) -> str:
@@ -342,6 +453,11 @@ async def _invoke_model(client: ClaudeSDKClient, prompt: str, session_id: str) -
 
 async def invoke_claude_sdk_model_stream(agent, prompt: str, session_id: str):
     async for token in _invoke_model_stream(agent, prompt, session_id):
+        yield token
+
+
+async def invoke_claude_sdk_resume_stream(session_id: str):
+    async for token in _resume_model_stream(session_id):
         yield token
 
 

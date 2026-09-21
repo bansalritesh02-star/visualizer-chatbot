@@ -14,6 +14,7 @@ from copilot.session_events import (
 import permission_bridge as pb
 import config
 import custom_agents
+from tool_events import extract_tool_output, json_safe, tool_call_event, tool_result_event
 
 
 def _resolve_model() -> str:
@@ -79,6 +80,9 @@ class PersistentCopilotSdkAgent:
 # the agent until the user responds. The user can approve/deny a single
 # request, or opt to bypass all further prompts for the rest of the session
 # ("Allow all").
+
+
+_suspended_streams: dict[str, dict] = {}
 
 
 def _describe_permission_request(request) -> dict:
@@ -231,18 +235,33 @@ async def create_gh_agent(
     )
     return PersistentCopilotSdkAgent(client, session, custom_agent=selected_agent)
 
+def _cleanup_suspended_stream(session_id: str) -> None:
+    """Clean up any stale suspended stream state for a session."""
+    state = _suspended_streams.pop(session_id, None)
+    if state is None:
+        return
+    unsub = state.get("unsubscribe")
+    if callable(unsub):
+        unsub()
+    queue = state.get("token_queue")
+    if queue is not None:
+        pb.unregister_stream_queue(session_id, queue)
+
+
 async def _invoke_model_stream(agent, prompt: str, session_id: str):
+    _cleanup_suspended_stream(session_id)
+
     token_queue = asyncio.Queue()
     idle_event = asyncio.Event()
     error_event = None
     saw_delta = False
     saw_reasoning_delta = False
+    suspended = False
 
-    # Tracks whether we have already printed the "[Assistant]: " prefix for the
-    # current assistant turn so that streaming text tokens run on one line.
     in_assistant_turn = False
-    # Tracks whether we are mid-reasoning-stream so deltas continue on the same line.
     in_reasoning_turn = False
+    _tool_call_ids: dict[str, str] = {}
+    _tool_call_counter = 0
 
     print(f"\n\033[33m[User]:\033[0m {prompt}", flush=True)
 
@@ -260,7 +279,6 @@ async def _invoke_model_stream(agent, prompt: str, session_id: str):
                 print(event.data.delta_content, end="", flush=True)
                 token_queue.put_nowait({"type": "text", "content": event.data.delta_content})
         elif event.type == SessionEventType.ASSISTANT_MESSAGE:
-            # Fallback for providers/sessions that don't emit delta events.
             if (not saw_delta) and event.data.content:
                 if in_reasoning_turn:
                     print(flush=True)
@@ -282,7 +300,6 @@ async def _invoke_model_stream(agent, prompt: str, session_id: str):
                 print(event.data.delta_content, end="", flush=True)
                 token_queue.put_nowait({"type": "reasoning", "content": event.data.delta_content})
         elif event.type == SessionEventType.ASSISTANT_REASONING:
-            # Fallback for providers/sessions that don't emit reasoning deltas.
             if (not saw_reasoning_delta) and event.data.content:
                 if in_assistant_turn:
                     print()
@@ -296,16 +313,75 @@ async def _invoke_model_stream(agent, prompt: str, session_id: str):
             if in_reasoning_turn:
                 print(flush=True)
                 in_reasoning_turn = False
-            # If this is execute_tcl, also display the command
-            tool_display = event.data.tool_name
-            # Check if this is _execute_tcl and extract the command from arguments
-            mcp_tool_name = getattr(event.data, "mcp_tool_name", "")
+            nonlocal _tool_call_counter
+            _tool_call_counter += 1
+            tool_name = getattr(event.data, "mcp_tool_name", "") or getattr(event.data, "tool_name", "unknown")
             arguments = getattr(event.data, "arguments", {}) or {}
-            if mcp_tool_name in ("execute_tcl", "_execute_tcl") and isinstance(arguments, dict) and "command" in arguments:
-                tcl_cmd = arguments["command"]
-                tool_display = f"{event.data.tool_name} (Tcl: {tcl_cmd})"
+            turn_id = getattr(event.data, "turn_id", None)
+            tool_call_id = str(
+                getattr(event.data, "tool_call_id", "")
+                or f"tool_{session_id}_{_tool_call_counter}"
+            )
+            if turn_id is not None:
+                _tool_call_ids[turn_id] = tool_call_id
+            tool_display = tool_name
+            if tool_name in ("execute_tcl", "_execute_tcl") and isinstance(arguments, dict) and "command" in arguments:
+                tool_display = f"{tool_name} (Tcl: {arguments['command']})"
             print(f"\033[33m[Tool call]:\033[0m {tool_display}", flush=True)
-            token_queue.put_nowait({"type": "tool_call", "content": tool_display})
+            token_queue.put_nowait(
+                tool_call_event(
+                    tool_call_id=tool_call_id,
+                    name=str(tool_name),
+                    title=tool_display,
+                    arguments=arguments,
+                )
+            )
+        elif event.type == SessionEventType.TOOL_EXECUTION_PARTIAL_RESULT:
+            token_queue.put_nowait(
+                tool_result_event(
+                    tool_call_id=str(event.data.tool_call_id),
+                    output=event.data.partial_output,
+                    status="running",
+                )
+            )
+        elif event.type == SessionEventType.TOOL_EXECUTION_PROGRESS:
+            token_queue.put_nowait({
+                "type": "tool_progress",
+                "tool_call_id": str(event.data.tool_call_id),
+                "content": str(event.data.progress_message),
+            })
+        elif event.type == SessionEventType.TOOL_EXECUTION_COMPLETE:
+            turn_id = getattr(event.data, "turn_id", None)
+            tool_call_id = str(
+                getattr(event.data, "tool_call_id", "")
+                or (_tool_call_ids.pop(turn_id, None) if turn_id else "")
+            )
+            result = getattr(event.data, "result", None)
+            output = extract_tool_output(
+                getattr(result, "detailed_content", None) if result is not None else None,
+                getattr(result, "contents", None) if result is not None else None,
+                getattr(result, "content", None) if result is not None else None,
+                getattr(result, "structured_content", None) if result is not None else None,
+                getattr(result, "mcp_meta", None) if result is not None else None,
+                result,
+            )
+            raw_error = getattr(event.data, "error", None)
+            error = (
+                getattr(raw_error, "message", None) or json_safe(raw_error)
+                if raw_error is not None
+                else None
+            )
+            if error:
+                print(f"\033[31m[Tool error]:\033[0m {error}", flush=True)
+            else:
+                print(f"\033[33m[Tool result]:\033[0m (received)", flush=True)
+            token_queue.put_nowait(
+                tool_result_event(
+                    tool_call_id=tool_call_id,
+                    output=output,
+                    error=error,
+                )
+            )
         elif event.type == SessionEventType.SESSION_ERROR:
             error_event = Exception(f"Session error: {event.data.message or str(event.data)}")
             idle_event.set()
@@ -315,15 +391,23 @@ async def _invoke_model_stream(agent, prompt: str, session_id: str):
             idle_event.set()
 
     unsubscribe = agent.on(handler)
-    # Registering the queue lets the session's permission handler (see
-    # _make_permission_handler) push "permission_request" events into this
-    # stream so the front-end can prompt the user for approval.
     pb.register_stream_queue(session_id, token_queue)
     try:
         await agent.send(prompt)
         while True:
             while not token_queue.empty():
-                yield token_queue.get_nowait()
+                item = token_queue.get_nowait()
+                if item.get("type") == "_stream_end":
+                    suspended = True
+                    _suspended_streams[session_id] = {
+                        "token_queue": token_queue,
+                        "idle_event": idle_event,
+                        "error_event": error_event,
+                        "unsubscribe": unsubscribe,
+                    }
+                    print(f"[copilot] Stream suspended for permission approval (session {session_id})", flush=True)
+                    return
+                yield item
 
             if idle_event.is_set():
                 break
@@ -337,7 +421,62 @@ async def _invoke_model_stream(agent, prompt: str, session_id: str):
                 task.cancel()
 
             if next_token in done:
-                yield next_token.result()
+                item = next_token.result()
+                if item.get("type") == "_stream_end":
+                    suspended = True
+                    _suspended_streams[session_id] = {
+                        "token_queue": token_queue,
+                        "idle_event": idle_event,
+                        "error_event": error_event,
+                        "unsubscribe": unsubscribe,
+                    }
+                    print(f"[copilot] Stream suspended for permission approval (session {session_id})", flush=True)
+                    return
+                yield item
+
+        if error_event is not None:
+            raise error_event
+    finally:
+        if not suspended:
+            unsubscribe()
+            pb.unregister_stream_queue(session_id, token_queue)
+
+
+async def _resume_model_stream(session_id: str):
+    """Resume yielding events after a permission decision for the given session."""
+    state = _suspended_streams.pop(session_id, None)
+    if state is None:
+        raise RuntimeError(f"No suspended stream found for session {session_id}")
+
+    token_queue: asyncio.Queue = state["token_queue"]
+    idle_event: asyncio.Event = state["idle_event"]
+    error_event = state["error_event"]
+    unsubscribe = state["unsubscribe"]
+
+    try:
+        while True:
+            while not token_queue.empty():
+                item = token_queue.get_nowait()
+                if item.get("type") == "_stream_end":
+                    continue
+                yield item
+
+            if idle_event.is_set():
+                break
+
+            next_token = asyncio.create_task(token_queue.get())
+            became_idle = asyncio.create_task(idle_event.wait())
+            done, pending = await asyncio.wait(
+                [next_token, became_idle], return_when=asyncio.FIRST_COMPLETED
+            )
+            for task in pending:
+                task.cancel()
+
+            if next_token in done:
+                item = next_token.result()
+                if item.get("type") == "_stream_end":
+                    continue
+                yield item
 
         if error_event is not None:
             raise error_event
@@ -372,6 +511,10 @@ async def invoke_gh_model_stream(agent, prompt: str, session_id: str):
     async for token in _invoke_model_stream(agent, prompt, session_id):
         yield token
 
+async def invoke_gh_resume_stream(session_id: str):
+    async for token in _resume_model_stream(session_id):
+        yield token
+
 #This function can be called with SSE or with Websockets.
 async def invoke_gh_model_websocket(websocket: WebSocket, agent, prompt: str, session_id: str):
     result = await _invoke_model(agent, prompt, session_id)
@@ -398,6 +541,40 @@ async def main():
     finally:
         await agent.close()
 
+
+async def main_stream():
+    """Streaming CLI variant of ``main()``.
+
+    Uses ``invoke_gh_model_stream`` instead of ``_invoke_model``, so tokens
+    (assistant text, reasoning, tool calls/results) print as they arrive
+    rather than only after the full response is ready.
+    """
+    agent = await create_gh_agent()
+    session_id = "cli-session-stream"
+    print("Chat started (streaming). Type 'exit' or 'quit' to stop.")
+
+    try:
+        while True:
+            prompt = input("You: ").strip()
+            if not prompt:
+                continue
+            if prompt.lower() in {"exit", "quit"}:
+                print("Bye")
+                break
+
+            # The handler inside invoke_gh_model_stream already prints each
+            # token as it arrives; just drain the generator to drive it.
+            async for _ in invoke_gh_model_stream(agent, prompt, session_id):
+                pass
+            print()
+    finally:
+        await agent.close()
+
 if __name__ == "__main__":
-    asyncio.run(main())
+    import sys
+
+    if "--stream" in sys.argv:
+        asyncio.run(main_stream())
+    else:
+        asyncio.run(main())
     print("Agent invoked successfully.")

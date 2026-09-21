@@ -1,6 +1,6 @@
 """GitHub Copilot CLI backend (subprocess) for the Visualizer chatbot GUI.
 
-This is the CLI-on-PATH alternative to ``ask_githubcopilot_sdk_agent.py`` (SDK). It is
+This is the CLI-on-PATH alternative to ``ask_githubcopilot.py`` (SDK). It is
 here so the two approaches can be compared in the same GUI: pick
 ``github copilot cli`` in the agent dropdown.
 
@@ -32,6 +32,7 @@ from fastapi import WebSocket
 
 import config
 from jsonl_stream import STREAM_LIMIT, read_line
+from tool_events import extract_tool_output, parse_json_arguments, tool_call_event, tool_result_event
 _CONFIG_DIR = (Path(__file__).resolve().parent / ".copilot-cli-workspace").resolve()
 _CLI_SESSION_NS = uuid.UUID("8f3c1e2a-7b04-4d9e-9c6a-1f2e3d4c5b6a")
 
@@ -223,7 +224,61 @@ def map_cli_jsonl_line(line: str, *, saw_delta: bool) -> tuple[list[dict], bool]
         if content:
             events.append({"type": "reasoning", "content": content})
     elif etype in {"tool.execution_start", "tool_execution_start", "tool.start", "tool.call"}:
-        events.append({"type": "tool_call", "content": _tool_display(data)})
+        events.append(
+            tool_call_event(
+                tool_call_id=str(
+                    data.get("toolCallId") or data.get("tool_call_id") or data.get("id") or ""
+                ),
+                name=str(
+                    data.get("toolName") or data.get("tool_name") or data.get("name") or "tool"
+                ),
+                title=_tool_display(data),
+                arguments=parse_json_arguments(data.get("arguments", data.get("args", {}))),
+            )
+        )
+    elif etype in {"tool.execution_partial_result", "tool_execution_partial_result"}:
+        events.append(
+            tool_result_event(
+                tool_call_id=str(data.get("toolCallId") or data.get("tool_call_id") or data.get("id") or ""),
+                output=extract_tool_output(
+                    data.get("partialOutput"), data.get("partial_output"),
+                    data.get("contents"), data.get("content"), data.get("result"),
+                    data.get("output"), data.get("structuredContent"),
+                    data.get("structured_content"),
+                ),
+                status="running",
+            )
+        )
+    elif etype in {"tool.execution_progress", "tool_execution_progress"}:
+        events.append({
+            "type": "tool_progress",
+            "tool_call_id": str(
+                data.get("toolCallId") or data.get("tool_call_id") or data.get("id") or ""
+            ),
+            "content": str(
+                data.get("progressMessage") or data.get("progress_message") or data.get("message") or ""
+            ),
+        })
+    elif etype in {
+        "tool.execution_complete", "tool_execution_complete", "tool.complete",
+        "tool.end", "tool.result", "tool_result",
+    }:
+        error = data.get("error")
+        output = extract_tool_output(
+            data.get("partialOutput"), data.get("partial_output"),
+            data.get("contents"), data.get("content"), data.get("result"),
+            data.get("output"), data.get("structuredContent"),
+            data.get("structured_content"),
+        )
+        events.append(
+            tool_result_event(
+                tool_call_id=str(
+                    data.get("toolCallId") or data.get("tool_call_id") or data.get("id") or ""
+                ),
+                output=output,
+                error=error,
+            )
+        )
     elif etype == "session.mcp_servers_loaded":
         servers = data.get("servers")
         if isinstance(servers, list):
@@ -346,6 +401,11 @@ async def _invoke_model_stream(agent: GhCliAgent, prompt: str, session_id: str):
                     print(f"\033[33m[Reasoning]:\033[0m {content}", flush=True)
                 elif kind == "tool_call":
                     print(f"\033[33m[Tool call]:\033[0m {content}", flush=True)
+                elif kind == "tool_result":
+                    if event.get("error"):
+                        print(f"\033[31m[Tool error]:\033[0m {event.get('error')}", flush=True)
+                    else:
+                        print(f"\033[33m[Tool result]:\033[0m (received)", flush=True)
                 yield event
                 if kind == "error":
                     raise RuntimeError(content)
