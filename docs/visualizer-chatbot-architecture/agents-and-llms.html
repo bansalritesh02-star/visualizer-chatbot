@@ -8,11 +8,12 @@
 <body data-page="agents">
   <header class="hero"><div class="hero-inner"><p class="eyebrow">Conversation orchestration</p><h1>Agents and LLMs</h1><p class="lede">How the daemon chooses providers, preserves conversations, attaches tools and skills, resolves custom-agent personas, streams events, and isolates provider-specific protocols behind one UI contract.</p></div></header>
   <nav class="topnav"><div class="nav-inner">
-    <a data-page="index" href="index.html">Overview</a><a data-page="startup" href="startup-and-deployment.html">Startup</a><a data-page="native" href="hdlclient-hdlserver-mcp.html">HDL + MCP</a><a data-page="frontend" href="frontend-backend-flow.html">Frontend + Backend</a><a data-page="agents" href="agents-and-llms.html">Agents + LLMs</a><a data-page="sequences" href="end-to-end-sequences.html">Sequences</a><a data-page="operations" href="configuration-and-operations.html">Operations</a><a data-page="review" href="source-map-and-review.html">Source + Review</a>
+    <a data-page="index" href="index.html">Overview</a><a data-page="startup" href="startup-and-deployment.html">Startup</a><a data-page="native" href="hdlclient-hdlserver-mcp.html">HDL + MCP</a><a data-page="frontend" href="frontend-backend-flow.html">Frontend + Backend</a><a data-page="agents" href="agents-and-llms.html">Agents + LLMs</a><a data-page="copilot-claude" href="copilot-and-claude-agents.html">Copilot + Claude</a><a data-page="sequences" href="end-to-end-sequences.html">Sequences</a><a data-page="operations" href="configuration-and-operations.html">Operations</a><a data-page="review" href="source-map-and-review.html">Source + Review</a>
   </div></nav>
   <main>
     <section>
       <h2>Provider-neutral orchestration</h2>
+      <div class="callout good"><strong>Copilot and Claude internals</strong>This page covers all providers. For long-form block diagrams of Copilot SDK, Copilot CLI, Claude SDK, and Claude CLI only, open the <a href="copilot-and-claude-agents.html">Copilot + Claude deep dive</a>.</div>
       <div class="diagram"><pre class="mermaid">
 flowchart TB
   UI["Request: session_id, lm_type, prompt"]

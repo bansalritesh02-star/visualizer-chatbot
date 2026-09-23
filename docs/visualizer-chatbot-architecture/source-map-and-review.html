@@ -8,7 +8,7 @@
 <body data-page="review">
   <header class="hero"><div class="hero-inner"><p class="eyebrow">Evidence and findings</p><h1>Source map and implementation review</h1><p class="lede">Where each architectural responsibility is implemented, what the code establishes, where documentation diverges, and which integration assumptions remain external.</p></div></header>
   <nav class="topnav"><div class="nav-inner">
-    <a data-page="index" href="index.html">Overview</a><a data-page="startup" href="startup-and-deployment.html">Startup</a><a data-page="native" href="hdlclient-hdlserver-mcp.html">HDL + MCP</a><a data-page="frontend" href="frontend-backend-flow.html">Frontend + Backend</a><a data-page="agents" href="agents-and-llms.html">Agents + LLMs</a><a data-page="sequences" href="end-to-end-sequences.html">Sequences</a><a data-page="operations" href="configuration-and-operations.html">Operations</a><a data-page="review" href="source-map-and-review.html">Source + Review</a>
+    <a data-page="index" href="index.html">Overview</a><a data-page="startup" href="startup-and-deployment.html">Startup</a><a data-page="native" href="hdlclient-hdlserver-mcp.html">HDL + MCP</a><a data-page="frontend" href="frontend-backend-flow.html">Frontend + Backend</a><a data-page="agents" href="agents-and-llms.html">Agents + LLMs</a><a data-page="copilot-claude" href="copilot-and-claude-agents.html">Copilot + Claude</a><a data-page="sequences" href="end-to-end-sequences.html">Sequences</a><a data-page="operations" href="configuration-and-operations.html">Operations</a><a data-page="review" href="source-map-and-review.html">Source + Review</a>
   </div></nav>
   <main>
     <section>
@@ -65,9 +65,12 @@ flowchart TB
         <tr><td><code>python-chat-demon/custom_agents.py</code></td><td>Parse/select profiles, merge MCP, build prompt/system context</td></tr>
         <tr><td><code>python-chat-demon/permission_bridge.py</code></td><td>Approval futures, SSE/WS delivery, bypass and MCP exemption</td></tr>
         <tr><td><code>python-chat-demon/tool_events.py</code></td><td>Provider-neutral tool call/result events</td></tr>
-        <tr><td><code>python-chat-demon/ask_githubcopilot_*.py</code></td><td>Copilot SDK, one-shot CLI and persistent ACP adapters</td></tr>
-        <tr><td><code>python-chat-demon/ask_claude_*.py</code></td><td>Claude SDK, CLI and Messages API adapters</td></tr>
-        <tr><td><code>python-chat-demon/ask_fuse_agent.py</code></td><td>Fuse/OpenAI-compatible agent adapter</td></tr>
+        <tr><td><code>python-chat-demon/ask_githubcopilot_sdk_agent.py</code></td><td>Copilot SDK session, custom-agent registration, event map, permissions</td></tr>
+        <tr><td><code>python-chat-demon/ask_githubcopilot_cli.py</code></td><td>One-shot Copilot CLI JSONL, allow-all tools</td></tr>
+        <tr><td><code>python-chat-demon/ask_githubcopilot_cli_persistent.py</code></td><td>Persistent Copilot ACP process, prompt injection, permissions</td></tr>
+        <tr><td><code>python-chat-demon/ask_claude_sdk_agent.py</code></td><td>ClaudeSDKClient, skills plugin, system-prompt merge</td></tr>
+        <tr><td><code>python-chat-demon/ask_claude_cli_persistent.py</code></td><td>Long-lived claude stream-json, stdio permissions</td></tr>
+        <tr><td><code>python-chat-demon/ask_claude_agent.py</code></td><td>Anthropic Messages API adapter (not in Copilot/Claude deep dive)</td></tr>
         <tr><td><code>python-chat-demon/ask_agent.py</code></td><td>DVT/LangGraph agent adapter</td></tr>
         <tr><td><code>vite-app/src/App.tsx</code></td><td>Production chat UI, host events, permissions and theme</td></tr>
         <tr><td><code>vite-app/src/hooks/useChatStream.ts</code></td><td>SSE request, resume and interrupt transport</td></tr>

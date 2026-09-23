@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en"><head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GitHub Copilot SDK Agent · Visualizer Chatbot</title>
+  <link rel="stylesheet" href="assets/architecture.css">
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+</head>
+<body data-page="copilot-claude">
+  <header class="hero"><div class="hero-inner">
+    <p class="eyebrow">ask_githubcopilot_sdk_agent.py</p>
+    <h1>GitHub Copilot SDK agent</h1>
+    <p class="lede">Default UI provider (<code>lm_type = github copilot</code>). A Python wrapper around <code>CopilotClient</code> that owns both the SDK runtime process and a streaming session, then maps session events into the chatbot SSE protocol.</p>
+  </div></header>
+  <nav class="topnav"><div class="nav-inner">
+    <a data-page="index" href="index.html">Overview</a>
+    <a data-page="startup" href="startup-and-deployment.html">Startup</a>
+    <a data-page="native" href="hdlclient-hdlserver-mcp.html">HDL + MCP</a>
+    <a data-page="frontend" href="frontend-backend-flow.html">Frontend + Backend</a>
+    <a data-page="agents" href="agents-and-llms.html">Agents + LLMs</a>
+    <a data-page="copilot-claude" href="copilot-and-claude-agents.html">Copilot + Claude</a>
+    <a data-page="sequences" href="end-to-end-sequences.html">Sequences</a>
+    <a data-page="operations" href="configuration-and-operations.html">Operations</a>
+    <a data-page="review" href="source-map-and-review.html">Source + Review</a>
+  </div></nav>
+  <main>
+    <section>
+      <h2>Internal block diagram</h2>
+      <div class="diagram">
+        <p class="diagram-title">Objects owned by PersistentCopilotSdkAgent</p>
+        <pre class="mermaid">
+flowchart TB
+  subgraph Wrapper [PersistentCopilotSdkAgent]
+    Client[CopilotClient]
+    Session[Copilot session]
+    Profile[optional CustomAgentProfile]
+  end
+  subgraph SessionOpts [create_session options]
+    Model[model]
+    Cwd[working_directory]
+    Mcp[mcp_servers]
+    Skills[skill_directories]
+    CA[custom_agents array]
+    AgentName[agent slug]
+    Perm[on_permission_request]
+  end
+  subgraph Runtime [Copilot SDK runtime]
+    LLM[gpt model e.g. gpt-5.6-sol]
+    Tools[builtin plus MCP tools]
+    Sub[custom sub-agent if delegated]
+  end
+  MCP[Visualizer MCP :8080]
+  PB[permission_bridge]
+  SSE[token_queue then FastAPI SSE]
+  Client --> Session
+  Profile --> CA
+  Profile --> AgentName
+  SessionOpts --> Session
+  Session --> Runtime
+  Runtime --> LLM
+  Runtime --> Tools
+  Runtime --> Sub
+  Tools --> MCP
+  Perm --> PB
+  Session --> SSE
+        </pre>
+      </div>
+      <p>The wrapper exists because SDK <code>session.close()</code> is a canvas API, not process teardown. Backend cache cleanup calls <code>close()</code> first, so this class maps it to <code>session.disconnect()</code> plus <code>client.stop()</code>.</p>
+      <p class="source">Sources: <code>ask_githubcopilot_sdk_agent.py:26–70, 192–236</code>.</p>
+    </section>
+
+    <section>
+      <h2>Session construction</h2>
+      <div class="diagram">
+        <p class="diagram-title">create_gh_agent</p>
+        <pre class="mermaid">
+sequenceDiagram
+  participant BE as backend.get_agent
+  participant Factory as create_gh_agent
+  participant CA as custom_agents
+  participant Cfg as config
+  participant SDK as CopilotClient
+  BE->>Factory: session_id
+  Factory->>CA: resolve_custom_agent
+  Factory->>Cfg: workspace cwd MCP servers skill dirs
+  Factory->>CA: merge_agent_mcp_servers
+  Factory->>SDK: start
+  Factory->>SDK: create_session with model cwd mcp skills permission handler and custom agent kwargs
+  SDK-->>Factory: session
+  Factory-->>BE: PersistentCopilotSdkAgent
+        </pre>
+      </div>
+      <dl class="kvs">
+        <dt>Model</dt><dd>Profile <code>model</code> if present, else <code>COPILOT_SDK_MODEL</code>, else <code>COPILOT_CLI_MODEL</code>, else <code>config.DEFAULT_GH_MODEL</code> (<code>gpt-5.6-sol</code>).</dd>
+        <dt>MCP</dt><dd><code>load_mcp_servers(include_tools=True)</code> merged with profile <code>mcp-servers</code>.</dd>
+        <dt>Skills</dt><dd>Every existing path from <code>config.get_skills_dirs()</code> is passed as <code>skill_directories</code>.</dd>
+        <dt>Custom agent</dt><dd>SDK does not read <code>.github/agents</code>. The parsed file is registered as <code>custom_agents=[{name, prompt, ...}]</code> and selected with <code>agent=slug</code>.</dd>
+      </dl>
+    </section>
+
+    <section>
+      <h2>Custom agent as a registered sub-agent</h2>
+      <div class="diagram">
+        <p class="diagram-title">Why Who are you stays Copilot CLI unless delegated</p>
+        <pre class="mermaid">
+flowchart TD
+  File["workspace/.github/agents/q1-debug-agent.agent.md"]
+  Parse[parse_agent_file]
+  Config["_custom_agent_config: name prompt description infer tools model"]
+  Session["create_session custom_agents plus agent=slug"]
+  Parent[Parent session remains Copilot CLI]
+  Match{User request matches description?}
+  Sub[Runtime delegates to sub-agent]
+  Identity[Parent answers as Copilot CLI]
+  File --> Parse --> Config --> Session --> Parent
+  Parent --> Match
+  Match -- debug flow request --> Sub
+  Match -- Who are you --> Identity
+        </pre>
+      </div>
+      <p>User prompts are sent as-is. The adapter does not inject the agent markdown into the first turn. That is intentional: injecting “Use the q1-debug-agent custom agent for this task” caused the SDK runtime to spawn the sub-agent as a tool/task even for identity questions.</p>
+      <div class="callout warn"><strong>Prompt field is the agent body</strong><code>prompt</code> is <code>instructions</code> or the front-matter description. <code>infer</code> is the inverse of <code>disable-model-invocation</code>. Empty <code>tools: []</code> is forwarded so the runtime locks the agent down; omitted tools means all tools.</div>
+    </section>
+
+    <section>
+      <h2>Streaming event map</h2>
+      <p><code>_invoke_model_stream</code> registers a session handler, calls <code>agent.send(prompt)</code>, and yields queue items until <code>SESSION_IDLE</code>.</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>SessionEventType</th><th>GUI event</th></tr></thead>
+        <tbody>
+          <tr><td><code>ASSISTANT_MESSAGE_DELTA</code> / <code>ASSISTANT_MESSAGE</code></td><td><code>text</code></td></tr>
+          <tr><td><code>ASSISTANT_REASONING_DELTA</code> / <code>ASSISTANT_REASONING</code></td><td><code>reasoning</code></td></tr>
+          <tr><td><code>TOOL_EXECUTION_START</code></td><td><code>tool_call</code></td></tr>
+          <tr><td><code>TOOL_EXECUTION_PARTIAL_RESULT</code> / <code>PROGRESS</code></td><td>running result / <code>tool_progress</code></td></tr>
+          <tr><td><code>TOOL_EXECUTION_COMPLETE</code></td><td><code>tool_result</code></td></tr>
+          <tr><td><code>SESSION_ERROR</code></td><td>raises after idle</td></tr>
+          <tr><td><code>SESSION_IDLE</code></td><td>end of turn</td></tr>
+        </tbody>
+      </table></div>
+      <p>Tcl commands are renamed in the UI when the tool is <code>execute_tcl</code> / <code>_execute_tcl</code> and arguments contain <code>command</code>.</p>
+    </section>
+
+    <section>
+      <h2>Permission and stream suspend</h2>
+      <div class="diagram">
+        <p class="diagram-title">SDK permission callback</p>
+        <pre class="mermaid">
+sequenceDiagram
+  participant Runtime as Copilot runtime
+  participant Handler as on_permission_request
+  participant PB as permission_bridge
+  participant UI as SPA
+  Runtime->>Handler: PermissionRequest
+  alt kind mcp and questa-visualizer-service
+    Handler-->>Runtime: ApproveOnce
+  else other tool
+    Handler->>PB: request_permission
+    PB-->>UI: permission_request plus stream_end
+    UI->>PB: POST /permission
+    alt approved
+      Handler-->>Runtime: ApproveOnce
+    else denied
+      Handler-->>Runtime: Reject with feedback
+    end
+    UI->>Runtime: POST /resume drains suspended queue
+  end
+        </pre>
+      </div>
+      <p>When the bridge injects <code>_stream_end</code>, the generator stores <code>token_queue</code>, <code>idle_event</code>, and the unsubscribe callback in <code>_suspended_streams[session_id]</code> and returns. <code>invoke_gh_resume_stream</code> continues that queue.</p>
+    </section>
+
+    <section>
+      <h2>Cancel and close</h2>
+      <dl class="kvs">
+        <dt>Interrupt</dt><dd><code>cancel_gh_stream</code> → <code>agent.abort()</code>. The session object is reused.</dd>
+        <dt>Close</dt><dd><code>disconnect()</code> then <code>client.stop()</code>.</dd>
+        <dt>Diagnostics</dt><dd>Optional <code>COPILOT_SDK_AGENT_DEBUG=1</code> traces sub-agent start/complete and attributes tool calls via <code>parent_tool_call_id</code>.</dd>
+      </dl>
+    </section>
+  </main>
+  <footer><div class="footer-inner">Visualizer Chatbot Architecture Pack · GitHub Copilot SDK · <a href="copilot-and-claude-agents.html">Back to Copilot + Claude</a></div></footer>
+  <script src="assets/architecture.js"></script>
+</body></html>

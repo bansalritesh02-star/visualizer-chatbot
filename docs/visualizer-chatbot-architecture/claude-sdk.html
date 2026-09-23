@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en"><head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Claude SDK Agent · Visualizer Chatbot</title>
+  <link rel="stylesheet" href="assets/architecture.css">
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+</head>
+<body data-page="copilot-claude">
+  <header class="hero"><div class="hero-inner">
+    <p class="eyebrow">ask_claude_sdk_agent.py</p>
+    <h1>Claude SDK agent</h1>
+    <p class="lede"><code>lm_type = claude sdk agent</code>. A connected <code>ClaudeSDKClient</code> with progressive Skill loading through a local plugin, a merged system prompt for the workspace Claude profile, strict MCP config, and interactive <code>can_use_tool</code>.</p>
+  </div></header>
+  <nav class="topnav"><div class="nav-inner">
+    <a data-page="index" href="index.html">Overview</a>
+    <a data-page="startup" href="startup-and-deployment.html">Startup</a>
+    <a data-page="native" href="hdlclient-hdlserver-mcp.html">HDL + MCP</a>
+    <a data-page="frontend" href="frontend-backend-flow.html">Frontend + Backend</a>
+    <a data-page="agents" href="agents-and-llms.html">Agents + LLMs</a>
+    <a data-page="copilot-claude" href="copilot-and-claude-agents.html">Copilot + Claude</a>
+    <a data-page="sequences" href="end-to-end-sequences.html">Sequences</a>
+    <a data-page="operations" href="configuration-and-operations.html">Operations</a>
+    <a data-page="review" href="source-map-and-review.html">Source + Review</a>
+  </div></nav>
+  <main>
+    <section>
+      <h2>Internal block diagram</h2>
+      <div class="diagram">
+        <p class="diagram-title">ClaudeSDKClient session</p>
+        <pre class="mermaid">
+flowchart TB
+  subgraph Create [create_claude_sdk_agent]
+    Profile[resolve_claude_custom_agent]
+    Plugin[_ensure_skills_plugin]
+    Prompt[build_claude_system_prompt]
+    MCP[load_claude_mcp_servers merge]
+    Opts[ClaudeAgentOptions]
+    Client[ClaudeSDKClient.connect]
+  end
+  subgraph Options [ClaudeAgentOptions]
+    Model[model]
+    Sys[system_prompt]
+    Cwd[cwd workspace]
+    Add[add_dirs extra skill trees]
+    Skills[skills all]
+    Plug[plugins local plugin_root]
+    Servers[mcp_servers]
+    Strict[strict_mcp_config]
+    Can[can_use_tool]
+    Think["thinking adaptive summarized"]
+    Env[_sdk_env]
+    Tools[optional profile tools]
+  end
+  subgraph Runtime [Claude Agent SDK runtime]
+    SkillTool[Skill tool]
+    Read[Read for skill references]
+    McpTools[Visualizer MCP tools]
+    LLM[Claude model]
+  end
+  Profile --> Prompt
+  Plugin --> Plug
+  MCP --> Servers
+  Opts --> Client
+  Options --> Opts
+  Client --> Runtime
+  Runtime --> SkillTool
+  Runtime --> Read
+  Runtime --> McpTools
+  Runtime --> LLM
+        </pre>
+      </div>
+      <p class="source">Sources: <code>ask_claude_sdk_agent.py:47–53, 59–104, 115–242</code>.</p>
+    </section>
+
+    <section>
+      <h2>Skills plugin layout</h2>
+      <p>Claude Agent SDK discovers skills only under <code>&lt;plugin&gt;/skills/&lt;name&gt;/SKILL.md</code>. The adapter therefore builds <code>python-chat-demon/.claude_skills_plugin</code>:</p>
+      <div class="diagram">
+        <pre class="mermaid">
+flowchart LR
+  Bundled[visualizer-chatbot/skills]
+  Workspace["workspace/.claude/skills"]
+  Plugin[".claude_skills_plugin"]
+  Manifest[".claude-plugin/plugin.json"]
+  Link["skills symlink or per-package links"]
+  Bundled --> Plugin
+  Workspace --> Plugin
+  Plugin --> Manifest
+  Plugin --> Link
+        </pre>
+      </div>
+      <p>One skills directory becomes a single symlink. Multiple directories become a folder of per-package symlinks. Extra trees outside the design cwd are passed as <code>add_dirs</code> so Read can open skill reference files. <code>setting_sources=[]</code> prevents unrelated user/project Claude Code settings from leaking in.</p>
+    </section>
+
+    <section>
+      <h2>Custom agent as system prompt</h2>
+      <div class="diagram">
+        <pre class="mermaid">
+flowchart TD
+  Base["SYSTEM_PROMPT: Visualizer assistant plus MCP plus Skills"]
+  File["workspace/.claude/agents/q1-debug-agent.md"]
+  Env["CLAUDE_CUSTOM_AGENT or default q1-debug-agent"]
+  Merge[build_claude_system_prompt]
+  Out["Active custom agent name slug description plus instructions"]
+  File --> Env
+  Env --> Merge
+  Base --> Merge --> Out
+        </pre>
+      </div>
+      <p>Default profile filename is <code>q1-debug-agent</code>. Set <code>CLAUDE_CUSTOM_AGENT</code> to <code>none</code>/<code>off</code> to disable. This is a parent-session persona merge, not Copilot-style sub-agent registration. Profile <code>tools</code> become <code>ClaudeAgentOptions.tools</code> when explicitly set.</p>
+    </section>
+
+    <section>
+      <h2>Environment for the Claude Code subprocess</h2>
+      <dl class="kvs">
+        <dt><code>CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1</code></dt><dd>Forced. Siemens/proxy gateways reject experimental fields such as <code>context_management</code>.</dd>
+        <dt>Forwarded when set</dt><dd><code>ANTHROPIC_API_KEY</code>, <code>ANTHROPIC_BASE_URL</code>, <code>ANTHROPIC_AUTH_TOKEN</code>, <code>CLAUDE_MODEL</code>, <code>CLAUDE_SDK_MODEL</code>, <code>DISABLE_PROMPT_CACHING</code>.</dd>
+        <dt>Model</dt><dd>Profile model, else <code>CLAUDE_SDK_MODEL</code>, else <code>CLAUDE_MODEL</code>, else <code>DEFAULT_CLAUDE_MODEL</code>.</dd>
+      </dl>
+    </section>
+
+    <section>
+      <h2>Permission hook</h2>
+      <div class="diagram">
+        <pre class="mermaid">
+sequenceDiagram
+  participant SDK as ClaudeSDKClient
+  participant Hook as can_use_tool
+  participant PB as permission_bridge
+  participant UI
+  SDK->>Hook: tool_name tool_input context
+  alt mcp__questa-visualizer-service__*
+    Hook-->>SDK: PermissionResultAllow
+  else other tool
+    Hook->>PB: request_permission
+    PB-->>UI: permission_request
+    UI->>PB: /permission
+    alt approved
+      Hook-->>SDK: Allow
+    else denied
+      Hook-->>SDK: Deny with feedback
+    end
+  end
+        </pre>
+      </div>
+      <div class="callout"><strong>No bare allowed_tools auto-approve</strong>Skill is auto-added when <code>skills="all"</code>. The adapter does not put tools in a bare <code>allowed_tools</code> list, because that would auto-approve and shadow <code>can_use_tool</code>.</div>
+      <p>Exemption matches Claude’s <code>mcp__&lt;server&gt;__&lt;tool&gt;</code> names. Unlike Copilot SDK, this hook does not pass a separate <code>server_name</code>.</p>
+    </section>
+
+    <section>
+      <h2>Streaming</h2>
+      <p><code>include_partial_messages=True</code> plus <code>thinking={"type":"adaptive","display":"summarized"}</code> so the UI receives reasoning. Stream mapping:</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>SDK / Anthropic event</th><th>GUI event</th></tr></thead>
+        <tbody>
+          <tr><td>TextBlock / text_delta</td><td><code>text</code></td></tr>
+          <tr><td>ThinkingBlock / thinking_delta</td><td><code>reasoning</code></td></tr>
+          <tr><td>ToolUseBlock</td><td><code>tool_call</code></td></tr>
+          <tr><td>ToolResultBlock</td><td><code>tool_result</code></td></tr>
+        </tbody>
+      </table></div>
+      <p>Cancel sets a per-session <code>asyncio.Event</code> and calls <code>client.interrupt()</code>. Suspended streams follow the same <code>_stream_end</code> / <code>/resume</code> pattern as Copilot SDK.</p>
+    </section>
+  </main>
+  <footer><div class="footer-inner">Visualizer Chatbot Architecture Pack · Claude SDK · <a href="copilot-and-claude-agents.html">Back to Copilot + Claude</a></div></footer>
+  <script src="assets/architecture.js"></script>
+</body></html>

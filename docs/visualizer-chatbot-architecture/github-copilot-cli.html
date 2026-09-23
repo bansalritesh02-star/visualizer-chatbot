@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en"><head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GitHub Copilot CLI Persistent Agent · Visualizer Chatbot</title>
+  <link rel="stylesheet" href="assets/architecture.css">
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+</head>
+<body data-page="copilot-claude">
+  <header class="hero"><div class="hero-inner">
+    <p class="eyebrow">ask_githubcopilot_cli_persistent.py</p>
+    <h1>GitHub Copilot CLI persistent agent</h1>
+    <p class="lede"><code>lm_type = github copilot cli persistent</code>. One long-lived <code>copilot --acp --stdio</code> child process driven over Agent Client Protocol, reused for every turn of a GUI session, with interactive permissions and workspace custom agents.</p>
+  </div></header>
+  <nav class="topnav"><div class="nav-inner">
+    <a data-page="index" href="index.html">Overview</a>
+    <a data-page="startup" href="startup-and-deployment.html">Startup</a>
+    <a data-page="native" href="hdlclient-hdlserver-mcp.html">HDL + MCP</a>
+    <a data-page="frontend" href="frontend-backend-flow.html">Frontend + Backend</a>
+    <a data-page="agents" href="agents-and-llms.html">Agents + LLMs</a>
+    <a data-page="copilot-claude" href="copilot-and-claude-agents.html">Copilot + Claude</a>
+    <a data-page="sequences" href="end-to-end-sequences.html">Sequences</a>
+    <a data-page="operations" href="configuration-and-operations.html">Operations</a>
+    <a data-page="review" href="source-map-and-review.html">Source + Review</a>
+  </div></nav>
+  <main>
+    <section>
+      <h2>Scope</h2>
+      <div class="callout"><strong>Persistent ACP only.</strong>This page documents the persistent Copilot CLI provider. The one-shot <code>copilot -p</code> variant is deliberately out of scope for this deep dive; it remains listed as an existing provider in the repo-wide <a href="agents-and-llms.html">provider matrix</a> and <a href="source-map-and-review.html">source map</a>.</div>
+      <p>Binary resolution is <code>COPILOT_CLI_PATH</code> if set and executable, otherwise <code>copilot</code> on <code>PATH</code>. The child runs with the design workspace as its working directory, so Read and shell tools see Visualizer project files rather than <code>python-chat-demon</code>. ACP support in Copilot CLI is public preview.</p>
+    </section>
+
+    <section>
+      <h2>Internal block diagram</h2>
+      <div class="diagram">
+        <p class="diagram-title">PersistentCopilotCliAgent and its child process</p>
+        <pre class="mermaid">
+flowchart TB
+  subgraph Agent [PersistentCopilotCliAgent]
+    Proc[child process handle]
+    Reader[_read_loop stdout JSON-RPC]
+    Stderr[_stderr_loop diagnostics]
+    Pending[pending request futures]
+    Queue[per-turn event queue]
+    Lock[_prompt_lock one turn at a time]
+    Calls[_tool_calls by tool call id]
+    Turns[_custom_agent_turn_count]
+  end
+  subgraph Argv [command line]
+    Acp["--acp --stdio"]
+    Model["--model resolved model"]
+    NoUp["--no-auto-update"]
+    McpFlag["--additional-mcp-config merged JSON"]
+    AddDir["--add-dir workspace plus external skill trees"]
+    AgentFlag["--agent slug when a profile is selected"]
+    ToolFlag["--available-tools list or empty form"]
+  end
+  subgraph ACP [ACP methods]
+    Init[initialize]
+    New[session/new]
+    Prompt[session/prompt]
+    Update[session/update notifications]
+    Perm[session/request_permission]
+    Cancel[session/cancel]
+    Close[session/close]
+  end
+  MCP[Visualizer MCP SSE]
+  PB[permission_bridge]
+  SSE[FastAPI SSE stream]
+  Argv --> Proc
+  Proc --> Reader
+  Proc --> Stderr
+  Reader --> Pending
+  Reader --> Queue
+  Init --> New --> Prompt
+  Prompt --> Update --> Queue
+  Perm --> PB
+  Queue --> SSE
+  McpFlag --> MCP
+        </pre>
+      </div>
+      <p class="source">Sources: <code>ask_githubcopilot_cli_persistent.py:131–175, 212–350, 641–748</code>.</p>
+    </section>
+
+    <section>
+      <h2>Startup sequence</h2>
+      <div class="diagram">
+        <p class="diagram-title">One process, one ACP session, many turns</p>
+        <pre class="mermaid">
+sequenceDiagram
+  participant BE as backend.get_agent
+  participant Factory as create_gh_cli_persistent_agent
+  participant Child as copilot ACP process
+  BE->>Factory: session_id
+  Factory->>Factory: resolve_custom_agent and build argv
+  Factory->>Child: spawn with cwd workspace and skills env
+  Factory->>Child: initialize protocolVersion 1
+  Child-->>Factory: negotiated protocol version
+  Factory->>Child: session/new cwd plus mcpServers
+  Child-->>Factory: sessionId
+  Note over Factory,Child: subsequent turns reuse this process and session
+        </pre>
+      </div>
+      <p>Initialization rejects any negotiated protocol version other than 1. If <code>session/new</code> returns no <code>sessionId</code>, startup fails and the process is closed rather than left half-initialized.</p>
+    </section>
+
+    <section>
+      <h2>MCP attachment has two paths</h2>
+      <div class="diagram">
+        <p class="diagram-title">Flag is authoritative, session/new is secondary</p>
+        <pre class="mermaid">
+flowchart LR
+  Cfg[config.load_mcp_servers]
+  Profile[profile mcp-servers]
+  Merge[merge_agent_mcp_servers]
+  Flag["--additional-mcp-config mcpServers JSON"]
+  AcpParam["session/new mcpServers ACP objects"]
+  Child[copilot ACP process]
+  Cfg --> Merge
+  Profile --> Merge
+  Merge --> Flag --> Child
+  Merge --> AcpParam --> Child
+        </pre>
+      </div>
+      <div class="callout warn"><strong>Why both</strong>The implementation notes that the ACP <code>session/new</code> <code>mcpServers</code> parameter is not reliably honored by the CLI, so <code>--additional-mcp-config</code> is the documented way to make the session use <code>mcp.json</code> instead of only <code>~/.copilot/mcp-config.json</code>.</div>
+      <p><code>_mcp_servers_as_acp</code> converts each server into ACP shape: <code>streamable-http</code> is normalized to <code>http</code>; <code>http</code>/<code>sse</code> entries require a URL and always send a <code>headers</code> array (required even when empty); <code>stdio</code> entries require a command and convert <code>env</code> into name/value pairs. Any other transport raises.</p>
+    </section>
+
+    <section>
+      <h2>Custom agent: native flag plus prompt injection</h2>
+      <div class="diagram">
+        <p class="diagram-title">Two mechanisms, because --agent alone is unreliable</p>
+        <pre class="mermaid">
+flowchart TD
+  Profile[CustomAgentProfile from .github/agents]
+  Flag["argv --agent slug"]
+  Tools{profile tools value}
+  AllTools[omit the flag so all tools stay enabled]
+  SomeTools["--available-tools name name"]
+  NoTools["--available-tools= locks the agent down"]
+  Prepare[_prepare_prompt]
+  Turn1[turn 1 full invocation block plus instructions]
+  Reminder[every Nth later turn compact reminder]
+  Plain[other turns plain user text]
+  Profile --> Flag
+  Profile --> Tools
+  Tools -- none --> AllTools
+  Tools -- list --> SomeTools
+  Tools -- empty list --> NoTools
+  Profile --> Prepare
+  Prepare --> Turn1
+  Prepare --> Reminder
+  Prepare --> Plain
+        </pre>
+      </div>
+      <p><code>_prepare_prompt</code> calls <code>custom_agents.apply_prompt_context</code> because ACP may ignore <code>--agent</code>. Turn 1 prepends the full agent block; later turns get a compact reminder on the interval from <code>COPILOT_CUSTOM_AGENT_REMINDER_INTERVAL</code> (default 8). This injection is why the persistent CLI answers identity questions as the workspace debug agent.</p>
+      <p><code>--add-dir</code> on the workspace root lets Copilot load <code>.github/skills</code> and <code>.github/agents</code>; skill trees outside the workspace are trusted with extra <code>--add-dir</code> entries computed by <code>_skill_add_dirs</code>. Discovery itself comes from <code>config.apply_copilot_skills_env</code>.</p>
+    </section>
+
+    <section>
+      <h2>Turn streaming and permissions</h2>
+      <div class="diagram">
+        <p class="diagram-title">session/prompt with a permission interruption</p>
+        <pre class="mermaid">
+sequenceDiagram
+  participant UI as SPA
+  participant Adapter as PersistentCopilotCliAgent
+  participant ACP as copilot ACP process
+  participant PB as permission_bridge
+  UI->>Adapter: stream_prompt text
+  Adapter->>Adapter: _prepare_prompt and acquire prompt lock
+  Adapter->>ACP: session/prompt
+  ACP-->>Adapter: session/update text reasoning tool calls
+  Adapter-->>UI: normalized stream events
+  ACP->>Adapter: session/request_permission
+  alt Visualizer service tool
+    Adapter-->>ACP: selected allow option
+  else other tool
+    Adapter->>PB: request_permission
+    PB-->>UI: permission card then stream end
+    UI->>PB: POST /permission decision
+    UI->>Adapter: POST /resume
+    Adapter-->>ACP: selected option id
+  end
+  ACP-->>Adapter: stopReason end_turn
+  Adapter-->>UI: remaining events then finish
+        </pre>
+      </div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>GUI decision</th><th>Preferred ACP option kind</th><th>Fallback</th></tr></thead>
+        <tbody>
+          <tr><td><code>approve_once</code></td><td><code>allow_once</code></td><td><code>allow_always</code></td></tr>
+          <tr><td><code>approve_all</code></td><td><code>allow_always</code></td><td><code>allow_once</code></td></tr>
+          <tr><td><code>deny</code></td><td><code>reject_once</code></td><td><code>reject_always</code></td></tr>
+        </tbody>
+      </table></div>
+      <p>If no matching option is offered, the adapter returns a cancelled outcome. Permission titles matching the Visualizer service pattern are auto-approved, consistent with the other providers. A turn ending with any <code>stopReason</code> other than <code>end_turn</code> or <code>cancelled</code> raises.</p>
+    </section>
+
+    <section>
+      <h2>Suspend and resume</h2>
+      <div class="diagram">
+        <p class="diagram-title">State kept while a decision is pending</p>
+        <pre class="mermaid">
+flowchart LR
+  Turn[active turn]
+  Marker[stream end marker from bridge]
+  Store["_suspended_cli_streams session id"]
+  Keep[queue plus agent plus request task]
+  Resume[invoke_gh_cli_persistent_resume_stream]
+  Release[release prompt lock on cleanup]
+  Turn --> Marker --> Store --> Keep
+  Keep --> Resume
+  Store --> Release
+        </pre>
+      </div>
+      <p>Suspension stores the event queue, the agent, and the in-flight request task so a second SSE connection can finish the same logical turn. Stale suspended state is cleaned up on the next prompt, including releasing a still-held prompt lock.</p>
+    </section>
+
+    <section>
+      <h2>Lifecycle controls</h2>
+      <dl class="kvs">
+        <dt>Model</dt><dd>Profile model when set, otherwise the resolved Copilot model.</dd>
+        <dt>Cancel</dt><dd>ACP cancel for the active turn; the child process stays alive for later prompts.</dd>
+        <dt>Close</dt><dd><code>session/close</code> with a 5s budget, close stdin, terminate with a 2s wait, then kill; pending futures fail and reader and stderr tasks are cancelled.</dd>
+        <dt>Timeouts</dt><dd>RPC 60s; prompt 1800s.</dd>
+        <dt>Large output</dt><dd>stdout is read with the shared JSONL reader and an increased stream limit.</dd>
+      </dl>
+      <div class="callout good"><strong>Closest CLI to the SDK</strong>Persistent ACP keeps one process and one conversation per GUI session, supports interactive approvals, honors workspace skills and custom agents, and supports suspend/resume. That combination is what makes it the CLI path used alongside the SDK provider.</div>
+    </section>
+  </main>
+  <footer><div class="footer-inner">Visualizer Chatbot Architecture Pack · GitHub Copilot CLI persistent · <a href="copilot-and-claude-agents.html">Back to Copilot + Claude</a></div></footer>
+  <script src="assets/architecture.js"></script>
+</body></html>

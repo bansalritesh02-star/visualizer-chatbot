@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en"><head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Claude CLI Agent · Visualizer Chatbot</title>
+  <link rel="stylesheet" href="assets/architecture.css">
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+</head>
+<body data-page="copilot-claude">
+  <header class="hero"><div class="hero-inner">
+    <p class="eyebrow">ask_claude_cli_persistent.py</p>
+    <h1>Claude CLI persistent agent</h1>
+    <p class="lede"><code>lm_type = claude cli persistent</code>. One long-lived <code>claude</code> subprocess using bidirectional stream-json. The adapter does not instantiate <code>ClaudeSDKClient</code>; stdin/stdout carry the same JSON-lines protocol the SDK uses under the hood.</p>
+  </div></header>
+  <nav class="topnav"><div class="nav-inner">
+    <a data-page="index" href="index.html">Overview</a>
+    <a data-page="startup" href="startup-and-deployment.html">Startup</a>
+    <a data-page="native" href="hdlclient-hdlserver-mcp.html">HDL + MCP</a>
+    <a data-page="frontend" href="frontend-backend-flow.html">Frontend + Backend</a>
+    <a data-page="agents" href="agents-and-llms.html">Agents + LLMs</a>
+    <a data-page="copilot-claude" href="copilot-and-claude-agents.html">Copilot + Claude</a>
+    <a data-page="sequences" href="end-to-end-sequences.html">Sequences</a>
+    <a data-page="operations" href="configuration-and-operations.html">Operations</a>
+    <a data-page="review" href="source-map-and-review.html">Source + Review</a>
+  </div></nav>
+  <main>
+    <section>
+      <h2>Internal block diagram</h2>
+      <div class="diagram">
+        <p class="diagram-title">PersistentClaudeCliAgent</p>
+        <pre class="mermaid">
+flowchart TB
+  subgraph Agent [PersistentClaudeCliAgent]
+    Proc[claude child process]
+    Reader[_read_loop]
+    Stderr[_stderr_loop]
+    Control[_control_request futures]
+    Queue[turn event queue]
+    Tasks[delegated task tracking]
+  end
+  subgraph Argv [command line]
+    Fmt["--output-format stream-json --input-format stream-json"]
+    Partial[--include-partial-messages]
+    Sys["--system-prompt merged persona"]
+    Perm["--permission-prompt-tool stdio"]
+    Settings["--setting-sources="]
+    Plugin["--plugin-dir .claude_cli_skills_plugin"]
+    Allowed["--allowedTools Skill"]
+    Mcp["--mcp-config JSON --strict-mcp-config"]
+    Tools["optional --tools from profile"]
+    Add["--add-dir extra skill trees"]
+  end
+  MCP[Visualizer MCP]
+  PB[permission_bridge]
+  SSE[GUI SSE]
+  Argv --> Proc
+  Proc --> Reader
+  Reader --> Queue --> SSE
+  Reader --> Control
+  Perm --> PB
+  Mcp --> MCP
+        </pre>
+      </div>
+      <p class="source">Sources: <code>ask_claude_cli_persistent.py:72–229, 297–351, 519+</code>.</p>
+    </section>
+
+    <section>
+      <h2>Startup</h2>
+      <div class="diagram">
+        <pre class="mermaid">
+sequenceDiagram
+  participant BE as backend
+  participant Factory as create_claude_cli_persistent_agent
+  participant Plugin as _ensure_skills_plugin
+  participant Child as claude process
+  BE->>Factory: resolve_claude_custom_agent
+  Factory->>Plugin: link .claude/skills and bundled skills
+  Factory->>Child: spawn argv cwd=workspace
+  Factory->>Child: control initialize
+  Child-->>Factory: subtype success
+        </pre>
+      </div>
+      <p>Plugin root is <code>python-chat-demon/.claude_cli_skills_plugin</code> (separate from the SDK plugin directory). Duplicate skill package names prefer later trees, so workspace skills win over bundled Visualizer skills.</p>
+      <div class="callout warn"><strong>Child environment</strong>The adapter drops <code>CLAUDECODE</code>, <code>CI</code>, and <code>CONTINUOUS_INTEGRATION</code> because Claude Code 2.1+ can suppress stream-json in CI, and a nested <code>claude</code> refuses to start when <code>CLAUDECODE</code> is set. It forces <code>CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1</code> like the SDK path.</div>
+    </section>
+
+    <section>
+      <h2>System prompt and MCP</h2>
+      <p>Unlike Copilot ACP, Claude CLI gets the workspace persona as <code>--system-prompt</code> via <code>build_claude_system_prompt(SYSTEM_PROMPT, profile)</code>. MCP servers come from Claude-specific config (<code>.mcp.json</code> or bundled) merged with profile <code>mcp-servers</code>, passed as <code>--mcp-config</code> with <code>--strict-mcp-config</code>.</p>
+      <div class="diagram">
+        <pre class="mermaid">
+flowchart LR
+  Base[Visualizer SYSTEM_PROMPT]
+  Profile[.claude/agents profile]
+  Merge[merged --system-prompt]
+  McpFile[.mcp.json]
+  Bundled[bundled mcp.json]
+  Json["--mcp-config mcpServers JSON"]
+  Base --> Merge
+  Profile --> Merge
+  McpFile --> Json
+  Bundled --> Json
+        </pre>
+      </div>
+    </section>
+
+    <section>
+      <h2>Stream-json turn</h2>
+      <div class="diagram">
+        <pre class="mermaid">
+sequenceDiagram
+  participant UI
+  participant Adapter
+  participant CLI as claude stream-json
+  participant PB as permission_bridge
+  UI->>Adapter: stream_prompt
+  Adapter->>CLI: user message JSON line
+  CLI-->>Adapter: assistant text_delta thinking_delta tool_use
+  Adapter-->>UI: text reasoning tool_call
+  CLI->>Adapter: control permission request
+  Adapter->>PB: request_permission
+  PB-->>UI: permission card
+  UI->>Adapter: /permission then /resume
+  Adapter->>CLI: control permission result
+  CLI-->>Adapter: tool_result then result
+  Note over Adapter: wait for deferred local_agent or local_workflow tasks
+        </pre>
+      </div>
+      <p>Skill is pre-allowed so loading a skill does not pop a permission dialog. Other tools go through stdio permission prompts mapped onto <code>permission_bridge</code>.</p>
+    </section>
+
+    <section>
+      <h2>Task tracking and auth failures</h2>
+      <div class="grid two">
+        <div class="card"><h3>Deferred tasks</h3><p>Delegated <code>local_agent</code> / <code>local_workflow</code> tasks can outlive the parent turn’s first <code>result</code>. The adapter tracks them until status is completed, failed, stopped, or killed. Background shells are not tracked because they may never terminate.</p></div>
+        <div class="card"><h3>Auth retries</h3><p>Claude Code retries rejected credentials many times. The adapter surfaces HTTP 401/403 after two retries and ends the turn instead of appearing hung.</p></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Cancel and close</h2>
+      <dl class="kvs">
+        <dt>Cancel</dt><dd>Control-channel interrupt; process stays alive for later prompts.</dd>
+        <dt>Close</dt><dd>Terminate the child and cancel reader/stderr tasks.</dd>
+        <dt>Timeouts</dt><dd>Control RPC 60s; prompt wait 1800s.</dd>
+      </dl>
+      <div class="callout"><strong>Parity with Claude SDK</strong>Both Claude adapters merge the same system prompt, use the same MCP resolution, expose skills as a plugin, force the experimental-betas env, and use <code>permission_bridge</code>. They differ only in transport: in-process SDK client versus an explicit <code>claude</code> binary protocol.</div>
+    </section>
+  </main>
+  <footer><div class="footer-inner">Visualizer Chatbot Architecture Pack · Claude CLI · <a href="copilot-and-claude-agents.html">Back to Copilot + Claude</a></div></footer>
+  <script src="assets/architecture.js"></script>
+</body></html>

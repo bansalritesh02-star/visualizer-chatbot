@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en"><head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Copilot and Claude Agents · Visualizer Chatbot</title>
+  <link rel="stylesheet" href="assets/architecture.css">
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+</head>
+<body data-page="copilot-claude">
+  <header class="hero"><div class="hero-inner">
+    <p class="eyebrow">python-chat-demon deep dive</p>
+    <h1>GitHub Copilot and Claude agents</h1>
+    <p class="lede">Block-level architecture of the four persistent Visualizer adapters: Copilot SDK, Copilot CLI persistent ACP, Claude SDK, and Claude CLI. The one-shot <code>copilot -p</code> adapter, Fuse, DVT, and the Anthropic Messages API adapter are out of scope here.</p>
+  </div></header>
+  <nav class="topnav"><div class="nav-inner">
+    <a data-page="index" href="index.html">Overview</a>
+    <a data-page="startup" href="startup-and-deployment.html">Startup</a>
+    <a data-page="native" href="hdlclient-hdlserver-mcp.html">HDL + MCP</a>
+    <a data-page="frontend" href="frontend-backend-flow.html">Frontend + Backend</a>
+    <a data-page="agents" href="agents-and-llms.html">Agents + LLMs</a>
+    <a data-page="copilot-claude" href="copilot-and-claude-agents.html">Copilot + Claude</a>
+    <a data-page="sequences" href="end-to-end-sequences.html">Sequences</a>
+    <a data-page="operations" href="configuration-and-operations.html">Operations</a>
+    <a data-page="review" href="source-map-and-review.html">Source + Review</a>
+  </div></nav>
+  <main>
+    <section>
+      <h2>Where these adapters sit</h2>
+      <p>The SPA never talks to Copilot or Claude directly. <code>backend.get_agent()</code> maps the UI <code>lm_type</code> onto a cached adapter object. Each adapter owns its runtime process or SDK client, attaches Visualizer MCP, and yields the same event vocabulary (<code>text</code>, <code>reasoning</code>, <code>tool_call</code>, <code>tool_result</code>, <code>permission_request</code>).</p>
+      <div class="diagram">
+        <p class="diagram-title">Daemon dispatch into the four adapters</p>
+        <pre class="mermaid">
+flowchart TB
+  UI["SPA POST /chat or /api/chat"]
+  BE[backend.py]
+  Cache["agents cache keyed by lm_type plus session_id"]
+  subgraph GH [GitHub Copilot]
+    Sdk["github copilot<br/>ask_githubcopilot_sdk_agent.py"]
+    CliP["github copilot cli persistent<br/>ask_githubcopilot_cli_persistent.py"]
+  end
+  subgraph CL [Claude]
+    CSdk["claude sdk agent<br/>ask_claude_sdk_agent.py"]
+    CCli["claude cli persistent<br/>ask_claude_cli_persistent.py"]
+  end
+  MCP["Visualizer MCP SSE :8080"]
+  ModelGH[GitHub Copilot models]
+  ModelCL[Anthropic Claude models]
+  UI --> BE --> Cache
+  Cache --> Sdk
+  Cache --> CliP
+  Cache --> CSdk
+  Cache --> CCli
+  Sdk --> ModelGH
+  CliP --> ModelGH
+  CSdk --> ModelCL
+  CCli --> ModelCL
+  Sdk --> MCP
+  CliP --> MCP
+  CSdk --> MCP
+  CCli --> MCP
+        </pre>
+      </div>
+      <div class="grid two">
+        <a class="card" href="github-copilot-sdk.html"><h3>1. GitHub Copilot SDK</h3><p><code>PersistentCopilotSdkAgent</code>: CopilotClient, session custom agents, SDK event stream, interactive permissions.</p></a>
+        <a class="card" href="github-copilot-cli.html"><h3>2. GitHub Copilot CLI persistent</h3><p>Long-lived <code>copilot --acp --stdio</code> process: ACP startup, MCP attachment, prompt injection, permissions.</p></a>
+        <a class="card" href="claude-sdk.html"><h3>3. Claude SDK</h3><p><code>ClaudeSDKClient</code>: merged system prompt, skills plugin, <code>can_use_tool</code>, streaming thinking.</p></a>
+        <a class="card" href="claude-cli.html"><h3>4. Claude CLI</h3><p>Long-lived <code>claude</code> stream-json process, stdio permission tool, plugin-dir skills.</p></a>
+      </div>
+    </section>
+
+    <section>
+      <h2>Process model comparison</h2>
+      <div class="diagram">
+        <p class="diagram-title">What lives across turns</p>
+        <pre class="mermaid">
+flowchart LR
+  subgraph SdkLife [Copilot SDK]
+    Client[CopilotClient process]
+    Sess[Persistent session object]
+  end
+  subgraph AcpLife [Copilot CLI persistent]
+    AcpProc[copilot --acp --stdio]
+    AcpSess[ACP session/new]
+  end
+  subgraph ClaudeSdkLife [Claude SDK]
+    CClient[ClaudeSDKClient connect]
+  end
+  subgraph ClaudeCliLife [Claude CLI]
+    CProc[long-lived claude process]
+  end
+  Client --- Sess
+  AcpProc --- AcpSess
+        </pre>
+      </div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Adapter</th><th>UI lm_type</th><th>Process</th><th>Conversation</th><th>Interactive permission</th></tr></thead>
+        <tbody>
+          <tr><td>Copilot SDK</td><td><code>github copilot</code> (default)</td><td>SDK-managed Copilot runtime + session</td><td>In the session</td><td>Yes; Visualizer MCP exempt by server name</td></tr>
+          <tr><td>Copilot CLI persistent</td><td><code>github copilot cli persistent</code></td><td>One <code>copilot --acp --stdio</code> child</td><td>ACP <code>session/new</code></td><td>Yes; ACP <code>session/request_permission</code></td></tr>
+          <tr><td>Claude SDK</td><td><code>claude sdk agent</code></td><td><code>ClaudeSDKClient</code> connected session</td><td>SDK session</td><td>Yes; <code>can_use_tool</code></td></tr>
+          <tr><td>Claude CLI</td><td><code>claude cli persistent</code></td><td>One <code>claude</code> stream-json child</td><td>Child process session</td><td>Yes; <code>--permission-prompt-tool stdio</code></td></tr>
+        </tbody>
+      </table></div>
+      <p class="source">Dispatch: <code>python-chat-demon/backend.py:245–329</code>.</p>
+    </section>
+
+    <section>
+      <h2>Shared resource resolution</h2>
+      <p>All four adapters share <code>config.py</code> and <code>custom_agents.py</code>, but Copilot and Claude resolve different workspace files.</p>
+      <div class="diagram">
+        <p class="diagram-title">Workspace resources by vendor</p>
+        <pre class="mermaid">
+flowchart TB
+  WS[Design workspace cwd]
+  subgraph CopilotRes [Copilot adapters]
+    CAgents[".github/agents/*.agent.md"]
+    CSkills[".github/skills or bundled skills"]
+    CMcp[".vscode/mcp.json or bundled mcp.json"]
+  end
+  subgraph ClaudeRes [Claude adapters]
+    ClAgents[".claude/agents/*.md default q1-debug-agent"]
+    ClSkills[".claude/skills or bundled skills"]
+    ClMcp[".mcp.json or bundled mcp.json"]
+  end
+  WS --> CAgents
+  WS --> CSkills
+  WS --> CMcp
+  WS --> ClAgents
+  WS --> ClSkills
+  WS --> ClMcp
+        </pre>
+      </div>
+      <div class="callout"><strong>Merge mode</strong><code>AGENT_MERGE_WORKSPACE_RESOURCES=1</code> combines workspace and bundled MCP/skills. Exclusive mode prefers the workspace file when it exists, otherwise the bundled Visualizer resources.</div>
+    </section>
+
+    <section>
+      <h2>Custom-agent application differs by vendor</h2>
+      <div class="diagram">
+        <p class="diagram-title">How a parsed profile actually reaches the model</p>
+        <pre class="mermaid">
+flowchart TD
+  Profile[CustomAgentProfile]
+  CopilotSdk["Copilot SDK: register custom_agents and agent=slug"]
+  CopilotCli["Copilot CLI persistent: --agent plus prompt prefix because ACP may ignore --agent"]
+  ClaudeBoth["Claude SDK and CLI: merge profile into system_prompt"]
+  Profile --> CopilotSdk
+  Profile --> CopilotCli
+  Profile --> ClaudeBoth
+        </pre>
+      </div>
+      <div class="callout warn"><strong>Identity vs sub-agent</strong>Copilot SDK treats the profile as a registered custom/sub-agent. Claude merges the instructions into the parent system prompt, so identity questions typically stay in the workspace persona without a task handoff.</div>
+    </section>
+
+    <section>
+      <h2>Permission and resume coverage</h2>
+      <div class="diagram">
+        <p class="diagram-title">Shared permission_bridge, adapter-specific hooks</p>
+        <pre class="mermaid">
+flowchart LR
+  subgraph Adapters [Adapter hooks]
+    H1[Copilot SDK on_permission_request]
+    H2[Copilot ACP session/request_permission]
+    H3[Claude SDK can_use_tool]
+    H4[Claude CLI stdio permission tool]
+  end
+  PB[permission_bridge]
+  UI["SPA POST /permission then /resume"]
+  H1 --> PB
+  H2 --> PB
+  H3 --> PB
+  H4 --> PB
+  PB --> UI
+  UI --> PB
+        </pre>
+      </div>
+      <p>Visualizer MCP tools named under <code>questa-visualizer-service</code> skip the prompt. Backend <code>/resume</code> is wired for Copilot SDK, Copilot CLI persistent, Claude SDK, and Claude CLI persistent.</p>
+    </section>
+
+    <section>
+      <h2>Read next</h2>
+      <ol class="steps">
+        <li><a href="github-copilot-sdk.html">Copilot SDK internals</a> — session construction, event mapping, suspend/resume.</li>
+        <li><a href="github-copilot-cli.html">Copilot CLI persistent internals</a> — ACP process, session, and turn protocol.</li>
+        <li><a href="claude-sdk.html">Claude SDK internals</a> — plugin skills, system prompt merge, stream blocks.</li>
+        <li><a href="claude-cli.html">Claude CLI internals</a> — stream-json control protocol, permission stdio, task tracking.</li>
+      </ol>
+    </section>
+  </main>
+  <footer><div class="footer-inner">Visualizer Chatbot Architecture Pack · Copilot and Claude agents</div></footer>
+  <script src="assets/architecture.js"></script>
+</body></html>
