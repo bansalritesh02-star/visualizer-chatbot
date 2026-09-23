@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en"><head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HDL Client, HDL Server and MCP · Visualizer Chatbot</title>
+  <link rel="stylesheet" href="assets/architecture.css">
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+</head>
+<body data-page="native">
+  <header class="hero"><div class="hero-inner"><p class="eyebrow">Native and tool planes</p><h1>HDL client, hdlserver and MCP</h1><p class="lede">The dual-gRPC architecture that lets conversational agents control Visualizer windows and query design, waveform and debug intelligence without collapsing native process boundaries.</p></div></header>
+  <nav class="topnav"><div class="nav-inner">
+    <a data-page="index" href="index.html">Overview</a><a data-page="startup" href="startup-and-deployment.html">Startup</a><a data-page="native" href="hdlclient-hdlserver-mcp.html">HDL + MCP</a><a data-page="frontend" href="frontend-backend-flow.html">Frontend + Backend</a><a data-page="agents" href="agents-and-llms.html">Agents + LLMs</a><a data-page="sequences" href="end-to-end-sequences.html">Sequences</a><a data-page="operations" href="configuration-and-operations.html">Operations</a><a data-page="review" href="source-map-and-review.html">Source + Review</a>
+  </div></nav>
+  <main>
+    <section>
+      <h2>Two native processes, two gRPC service surfaces</h2>
+      <div class="diagram"><p class="diagram-title">Native ownership and bridge routing</p><pre class="mermaid">
+flowchart LR
+  subgraph HC [hdlclient Visualizer GUI]
+    Win[Window manager]
+    Vxc[VXC plugin]
+    CG["questaGrpcClientServer<br/>window service"]
+    LegacyC[Classic client IPC]
+  end
+  subgraph HS [hdlserver or hdloffice]
+    DB[Loaded design and waveform DB]
+    DG[Design service]
+    WG[Wave service]
+    DI[DI service]
+    LegacyS[Classic server IPC]
+  end
+  subgraph MP [MCP process]
+    SSE[MCP SSE endpoint]
+    Router[Tool handlers and gRPC stubs]
+  end
+  Win --- Vxc
+  LegacyC <-->|"normal Visualizer operations"| LegacyS
+  LegacyS --- DB
+  SSE --> Router
+  Router -->|"base port"| CG
+  CG --> Win
+  Router -->|"base port plus 1"| DG
+  Router -->|"base port plus 1"| WG
+  Router -->|"base port plus 1"| DI
+  DG --> DB
+  WG --> DB
+  DI --> DB
+      </pre></div>
+      <div class="callout"><strong>Why two endpoints?</strong>The GUI process owns window state and docking operations. The server process owns loaded design and waveform data. MCP opens stubs to both, preserving ownership rather than mirroring server data into the GUI.</div>
+    </section>
+
+    <section>
+      <h2>Service ownership</h2>
+      <div class="table-wrap"><table><thead><tr><th>Service group</th><th>Process</th><th>Endpoint</th><th>Examples</th></tr></thead><tbody>
+        <tr><td>Window service</td><td>hdlclient</td><td><code>VIS_GRPC_PORT</code></td><td>Get state, raise, minimize, restore, maximize, dock, undock, collapse, close</td></tr>
+        <tr><td>Design service</td><td>hdlserver</td><td><code>VIS_GRPC_PORT+1</code></td><td>Top modules, instances, source info, variables, signal search</td></tr>
+        <tr><td>Wave service</td><td>hdlserver</td><td><code>VIS_GRPC_PORT+1</code></td><td>Loaded waveforms, time range, values, statistics, comparison, load/unload</td></tr>
+        <tr><td>DI service</td><td>hdlserver</td><td><code>VIS_GRPC_PORT+1</code></td><td>Drivers/receivers and X-trace signal analysis</td></tr>
+        <tr><td>Tcl execution</td><td>Routed by MCP/native APIs</td><td>Tool dependent</td><td>Visualizer command execution used by window-specific skills</td></tr>
+      </tbody></table></div>
+      <p class="source">Client registration: <code>grpc/src/questaGrpcClientServer.cxx:8–12</code>. Server registrations: <code>hdloffice/portal/grpc_comm/questaGrpcServer.cxx:21–24</code>. Tool inventory is additionally exercised by <code>mcp_tools_tests/tests/smoke/cases.py:557–588</code>.</p>
+    </section>
+
+    <section>
+      <h2>MCP as protocol and semantic adapter</h2>
+      <p>The chatbot providers do not import Visualizer C++ APIs. They discover and call MCP tools over HTTP SSE. The separately deployed <code>mcp_server.py</code> maintains native gRPC stubs and turns model-friendly tool arguments into typed Visualizer RPCs.</p>
+      <div class="diagram"><p class="diagram-title">Tool call translation</p><pre class="mermaid">
+sequenceDiagram
+  participant Agent as LLM agent
+  participant McpClient as Provider MCP client
+  participant MCP as mcp_server.py
+  participant Client as hdlclient gRPC
+  participant Server as hdlserver gRPC
+  Agent->>McpClient: call tool name plus JSON arguments
+  McpClient->>MCP: tools/call over SSE transport
+  alt window or chrome operation
+    MCP->>Client: window RPC
+    Client-->>MCP: state or acknowledgement
+  else design waveform or DI operation
+    MCP->>Server: typed RPC
+    Server-->>MCP: design or trace payload
+  end
+  MCP-->>McpClient: MCP content or error
+  McpClient-->>Agent: normalized tool result
+      </pre></div>
+      <div class="grid two">
+        <div class="card"><h3>MCP contract visible here</h3><p>Server name/URL configuration, client attachment, smoke-test tool names and argument examples, response/error handling, and process launch are visible in the reviewed trees.</p></div>
+        <div class="card"><h3>MCP implementation external</h3><p>The deployed server source is resolved from <code>$QUESTASIM_DIR/grpc_client/mcp_server.py</code>. Full tool schemas and internal handler code are therefore an external runtime dependency, not part of <code>visualizer-chatbot</code>.</p></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Classic client/server IPC remains active</h2>
+      <p>Agentic gRPC is an additional access plane. It does not replace the established hdlclient ↔ hdlserver mechanisms represented by <code>HaAgentObjectC</code>/<code>SERVERFUNC</code> and related native communication. Normal Visualizer operations still use that channel; MCP uses gRPC specifically for model-driven tool access.</p>
+      <div class="callout good"><strong>Architectural invariant</strong>Chat UI state belongs to hdlclient; loaded verification data belongs to hdlserver. Each transport should call the owning process instead of copying authoritative state across boundaries.</div>
+    </section>
+
+    <section>
+      <h2>Port derivation and enablement</h2>
+      <div class="diagram"><pre class="mermaid">
+flowchart TD
+  Env["VIS_GRPC_PORT=N"]
+  Flag["+native_ai_support"]
+  CS["Client gRPC listens on N"]
+  Cmd["Client adds +grpc_port=N+1 to hdlserver"]
+  Parse["hdloffice_main parses grpc_port"]
+  SS["Server gRPC listens on N+1"]
+  MCP["MCP creates stubs to N and N+1"]
+  Env --> CS
+  Flag --> CS
+  Env --> Cmd
+  Flag --> Cmd
+  Cmd --> Parse --> SS
+  CS --> MCP
+  SS --> MCP
+      </pre></div>
+      <p>The launch script commonly sets <code>VIS_GRPC_PORT=50051</code>, yielding server port 50052. The exact MCP invocation shown in the plugin passes no explicit base-port argument; deployment must ensure the MCP server reads the same environment/default.</p>
+      <div class="callout warn"><strong>Configuration risk</strong>If <code>VIS_GRPC_PORT</code> differs from the MCP server's effective default and the environment is not consumed by that server, MCP can connect to the wrong native endpoint. The reviewed C++ spawn path does not append a port argument.</div>
+    </section>
+
+    <section>
+      <h2>Representative tool families</h2>
+      <div class="grid three">
+        <div class="card"><h3>Connectivity and Tcl</h3><p><code>_di_get_version</code>, <code>_execute_tcl</code></p></div>
+        <div class="card"><h3>Hierarchy and design</h3><p><code>_get_top_modules</code>, <code>_get_child_inst</code>, <code>_get_variables</code>, <code>_find_signal_by_name</code></p></div>
+        <div class="card"><h3>Waveforms</h3><p><code>_get_loaded_waveforms</code>, <code>_get_wave_values</code>, <code>_get_wave_statistics</code>, <code>_do_wave_compare</code></p></div>
+        <div class="card"><h3>Debug intelligence</h3><p><code>_di_get_drivers_receivers</code>, <code>_di_get_trace_x_signal_list</code></p></div>
+        <div class="card"><h3>Window state</h3><p><code>_get_state</code>, <code>_raise_window</code>, <code>_dock</code>, <code>_undock</code></p></div>
+        <div class="card"><h3>Window lifecycle</h3><p><code>_minimize</code>, <code>_restore</code>, <code>_maximize</code>, <code>_close_window</code></p></div>
+      </div>
+      <p class="source">Representative, not a guarantee of the complete deployed server catalog. Source: chatbot MCP smoke cases and bundled skills.</p>
+    </section>
+
+    <section>
+      <h2>Failure boundaries</h2>
+      <div class="table-wrap"><table><thead><tr><th>Failure</th><th>Observable effect</th><th>Boundary preserved</th></tr></thead><tbody>
+        <tr><td>hdlserver gRPC unavailable</td><td>Design/wave/DI tools fail while chat and potentially client-window tools remain reachable</td><td>Server data plane</td></tr>
+        <tr><td>hdlclient gRPC unavailable</td><td>Window tools fail; design queries may still work against server endpoint</td><td>GUI control plane</td></tr>
+        <tr><td>MCP unavailable</td><td>LLM can converse but Visualizer tools cannot be discovered/called</td><td>Tool bridge</td></tr>
+        <tr><td>Chat daemon unavailable</td><td>Embedded page cannot load; native Visualizer and HDL client/server continue</td><td>Conversation/presentation plane</td></tr>
+        <tr><td>LLM/provider unavailable</td><td>UI and MCP may be healthy, but no model response is produced</td><td>Model plane</td></tr>
+      </tbody></table></div>
+    </section>
+  </main>
+  <footer><div class="footer-inner">Visualizer Chatbot Architecture Pack · HDL client, hdlserver and MCP</div></footer>
+  <script src="assets/architecture.js"></script>
+</body></html>

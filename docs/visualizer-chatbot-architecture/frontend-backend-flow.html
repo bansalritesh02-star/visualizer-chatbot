@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en"><head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Frontend and Backend Flow · Visualizer Chatbot</title>
+  <link rel="stylesheet" href="assets/architecture.css">
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+</head>
+<body data-page="frontend">
+  <header class="hero"><div class="hero-inner"><p class="eyebrow">Presentation and transport</p><h1>Frontend and backend flow</h1><p class="lede">Qt WebEngine hosting, the two React frontends, FastAPI route contracts, streaming event normalization, permission continuation, interruption, and session identity.</p></div></header>
+  <nav class="topnav"><div class="nav-inner">
+    <a data-page="index" href="index.html">Overview</a><a data-page="startup" href="startup-and-deployment.html">Startup</a><a data-page="native" href="hdlclient-hdlserver-mcp.html">HDL + MCP</a><a data-page="frontend" href="frontend-backend-flow.html">Frontend + Backend</a><a data-page="agents" href="agents-and-llms.html">Agents + LLMs</a><a data-page="sequences" href="end-to-end-sequences.html">Sequences</a><a data-page="operations" href="configuration-and-operations.html">Operations</a><a data-page="review" href="source-map-and-review.html">Source + Review</a>
+  </div></nav>
+  <main>
+    <section>
+      <h2>Layered request path</h2>
+      <div class="diagram"><pre class="mermaid">
+flowchart TB
+  subgraph Host [Visualizer host integration]
+    Qt[QWebEngineView]
+    Events[Theme and send-message events]
+  end
+  subgraph SPA [Selected React SPA]
+    UI[Chat and tool UI]
+    State[Session message permission state]
+    Transport[SSE transport]
+  end
+  subgraph FastAPI [python-chat-demon on port 8765]
+    Static[frontend.py static dist]
+    Routes[backend.py routes]
+    DSP[Data stream protocol mapper]
+    Cache[Agent cache and lifecycle]
+  end
+  subgraph Providers [Provider adapters]
+    Stream[Normalized provider events]
+  end
+  Qt --> Static
+  Events --> UI
+  UI --> State --> Transport
+  Transport --> Routes
+  Routes --> Cache --> Providers
+  Providers --> Stream --> DSP --> Transport
+      </pre></div>
+    </section>
+
+    <section>
+      <h2>Two frontends, one backend</h2>
+      <div class="table-wrap"><table><thead><tr><th>Concern</th><th><code>vite-app</code></th><th><code>assistant-ui-app</code></th></tr></thead><tbody>
+        <tr><td>Status</td><td>Default production UI</td><td>Evaluation/alternate UI</td></tr>
+        <tr><td>Primary chat route</td><td><code>POST /chat/{session_id}</code></td><td><code>POST /api/chat</code></td></tr>
+        <tr><td>Runtime model</td><td>Custom hooks and message model</td><td><code>useExternalStoreRuntime</code></td></tr>
+        <tr><td>Dev port</td><td>5173</td><td>5174</td></tr>
+        <tr><td>Production selection</td><td><code>CHAT_FRONTEND=vite-app</code> or unset</td><td><code>CHAT_FRONTEND=assistant-ui-app</code></td></tr>
+        <tr><td>Shared features</td><td colspan="2">SSE text/reasoning/tools, permission queue, resume, interrupt, agent selection, host theme/events, Chrome 87 compatibility</td></tr>
+      </tbody></table></div>
+      <p><code>frontend.py</code> mounts the selected <code>dist/</code> folder and provides a catch-all route without shadowing API paths. <code>bundle.py</code> creates one FastAPI application containing both static content and backend routes.</p>
+    </section>
+
+    <section>
+      <h2>Qt WebEngine contract</h2>
+      <div class="grid two">
+        <div class="card"><h3>Host → SPA</h3><p>The host sets <code>?visualizerTheme=...</code>, dispatches <code>visualizer-theme-change</code>, and injects contextual questions through <code>visualizer-send-message</code>. The SPA also supports the legacy/global <code>Write_Query</code> integration.</p></div>
+        <div class="card"><h3>SPA compatibility</h3><p>Both builds target Chromium 87. Polyfills cover newer JavaScript APIs; copy handling uses <code>document.execCommand("copy")</code> to accommodate Qt WebEngine clipboard behavior.</p></div>
+      </div>
+      <div class="diagram"><pre class="mermaid">
+sequenceDiagram
+  participant Native as Visualizer C++
+  participant Web as QWebEngineView
+  participant App as React App
+  Native->>Web: setUrl with visualizerTheme
+  Web->>App: load bundled index and assets
+  Native->>App: visualizer-theme-change event
+  Native->>App: visualizer-send-message event
+  App->>App: update theme or submit injected text
+      </pre></div>
+    </section>
+
+    <section>
+      <h2>FastAPI route contract</h2>
+      <div class="table-wrap"><table><thead><tr><th>Method and route</th><th>Caller</th><th>Purpose</th></tr></thead><tbody>
+        <tr><td><code>POST /chat/{session_id}</code></td><td><code>vite-app</code></td><td>Start a chat SSE stream from <code>{message, lm_type}</code></td></tr>
+        <tr><td><code>POST /api/chat</code></td><td><code>assistant-ui-app</code></td><td>Start stream using latest user message plus <code>threadId</code>/<code>session_id</code></td></tr>
+        <tr><td><code>POST /permission/{session_id}</code></td><td>Either SPA</td><td>Approve once, allow all, or deny a pending request</td></tr>
+        <tr><td><code>POST /resume/{session_id}</code></td><td>Either SPA</td><td>Open continuation SSE after a suspended permission decision</td></tr>
+        <tr><td><code>POST /interrupt/{session_id}</code></td><td>Either SPA</td><td>Cancel provider work for the selected <code>lm_type</code></td></tr>
+        <tr><td><code>GET /health</code></td><td>Health indicator</td><td>Daemon liveness</td></tr>
+      </tbody></table></div>
+      <p class="source">Source: <code>python-chat-demon/backend.py:411–581</code>; frontend clients in <code>vite-app/src/hooks/useChatStream.ts</code> and <code>assistant-ui-app/src/runtime/VisualizerChatProvider.tsx</code>.</p>
+    </section>
+
+    <section>
+      <h2>Streaming normalization</h2>
+      <p>Provider modules yield a small internal event vocabulary. <code>_data_stream_protocol</code> converts that vocabulary to Vercel AI UI Message Stream v1 and frames each object as SSE <code>data:</code>, ending with <code>[DONE]</code>.</p>
+      <div class="table-wrap"><table><thead><tr><th>Provider event</th><th>UI stream event</th><th>Rendered meaning</th></tr></thead><tbody>
+        <tr><td><code>text</code></td><td><code>text-start/delta/end</code></td><td>Assistant answer</td></tr>
+        <tr><td><code>reasoning</code></td><td><code>reasoning-start/delta/end</code></td><td>Reasoning panel</td></tr>
+        <tr><td><code>tool_call</code></td><td><code>tool-input-available</code></td><td>Tool card with arguments/status</td></tr>
+        <tr><td><code>tool_result</code></td><td><code>tool-output-available</code></td><td>Tool output or error</td></tr>
+        <tr><td><code>tool_progress</code></td><td><code>data-tool_progress</code></td><td>Incremental tool status</td></tr>
+        <tr><td><code>permission_request</code></td><td><code>data-permission_request</code></td><td>Approval UI</td></tr>
+        <tr><td><code>interrupted</code></td><td><code>data-interrupted</code></td><td>Stopped turn</td></tr>
+      </tbody></table></div>
+    </section>
+
+    <section>
+      <h2>Permission is a split-stream transaction</h2>
+      <div class="diagram"><pre class="mermaid">
+sequenceDiagram
+  participant UI as React SPA
+  participant API as FastAPI
+  participant PB as permission_bridge
+  participant Provider as Provider task
+  Provider->>PB: request_permission
+  PB-->>API: permission_request plus stream-end marker
+  API-->>UI: data-permission_request then finish and DONE
+  UI->>API: POST permission with decision
+  API->>PB: resolve pending future
+  UI->>API: POST resume
+  PB-->>Provider: approval or denial
+  Provider-->>API: continued events on stored queue
+  API-->>UI: second SSE continuation
+      </pre></div>
+      <p>This is why assistant-ui uses an external store: one logical assistant turn can span two HTTP streams. Visualizer MCP operations are normally exempt from approval when the configured server name matches <code>questa-visualizer-service</code>; shell/file operations remain gated.</p>
+      <div class="callout warn"><strong>Name-sensitive exemption</strong>Workspace MCP configurations can rename the server. A name such as <code>visualizer</code> may not match the exemption set, causing approval behavior to differ even when the endpoint is the same.</div>
+    </section>
+
+    <section>
+      <h2>Session and cancellation model</h2>
+      <dl class="kvs">
+        <dt>UI session</dt><dd>A generated <code>session_id</code>; clearing chat creates a new identity.</dd>
+        <dt>Backend cache key</dt><dd><code>(normalized lm_type, session_id)</code></dd>
+        <dt>Provider switch</dt><dd>Other provider objects for the same UI session are closed before the new one is created.</dd>
+        <dt>Disconnect</dt><dd>The SSE loop polls for client disconnect. Explicit <code>/interrupt</code> is the reliable intent to abort provider work.</dd>
+        <dt>Persistence</dt><dd>Primarily process/session memory; no general daemon-side transcript database was found.</dd>
+        <dt>Shutdown</dt><dd>Persistent providers are closed during FastAPI shutdown; child/session-specific close semantics are adapter-owned.</dd>
+      </dl>
+    </section>
+
+    <section>
+      <h2>Legacy path</h2>
+      <div class="callout danger"><strong>WebSocket entrypoint is not the production path.</strong><code>main.py</code> still exposes <code>WS /chat/{session_id}</code>, but current UIs use SSE and the module imports a missing/stale <code>ask_githubcopilot</code> name. Production should use <code>bundle.py</code> / <code>start-bundle</code>.</div>
+    </section>
+  </main>
+  <footer><div class="footer-inner">Visualizer Chatbot Architecture Pack · Frontend and backend flow</div></footer>
+  <script src="assets/architecture.js"></script>
+</body></html>

@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en"><head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Configuration and Operations · Visualizer Chatbot</title>
+  <link rel="stylesheet" href="assets/architecture.css">
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+</head>
+<body data-page="operations">
+  <header class="hero"><div class="hero-inner"><p class="eyebrow">Deployment reference</p><h1>Configuration and operations</h1><p class="lede">Launch prerequisites, environment and model selection, resource resolution, logs, deployment modes, health checks, and failure-oriented troubleshooting.</p></div></header>
+  <nav class="topnav"><div class="nav-inner">
+    <a data-page="index" href="index.html">Overview</a><a data-page="startup" href="startup-and-deployment.html">Startup</a><a data-page="native" href="hdlclient-hdlserver-mcp.html">HDL + MCP</a><a data-page="frontend" href="frontend-backend-flow.html">Frontend + Backend</a><a data-page="agents" href="agents-and-llms.html">Agents + LLMs</a><a data-page="sequences" href="end-to-end-sequences.html">Sequences</a><a data-page="operations" href="configuration-and-operations.html">Operations</a><a data-page="review" href="source-map-and-review.html">Source + Review</a>
+  </div></nav>
+  <main>
+    <section>
+      <h2>Minimum integrated launch</h2>
+      <pre><code>+native_ai_support
++external_client+/path/to/vxcWebEngineChatBot.so
+VIS_GRPC_PORT=50051
+VIS_START_MCP_SERVER=1
+VISUALIZER_CHATBOT_BACKEND=/path/to/visualizer-chatbot/python-chat-demon
+QUESTASIM_DIR=/path/containing/grpc_client/mcp_server.py
+# optional: VIS_AGENT_PYTHON=/path/to/python
+# optional: CHAT_FRONTEND=vite-app|assistant-ui-app</code></pre>
+      <div class="callout warn"><strong>All items are functional, not decorative.</strong>The external client registers the window; Native AI starts native gRPC; the MCP flag gates both Python children; the backend path selects the chat working directory; <code>QUESTASIM_DIR</code> locates the MCP server.</div>
+    </section>
+
+    <section>
+      <h2>Native flags and environment</h2>
+      <div class="table-wrap"><table><thead><tr><th>Name</th><th>Effect</th><th>Required?</th></tr></thead><tbody>
+        <tr><td><code>+external_client</code> / <code>VIS_EXTERNAL_CLIENT_LIB</code></td><td>Load the WebEngine chatbot VXC shared object</td><td>Yes for integrated window</td></tr>
+        <tr><td><code>+native_ai_support</code></td><td>Enable Ask Agent/native gRPC lifecycle</td><td>Yes for full stack</td></tr>
+        <tr><td><code>VIS_GRPC_PORT</code></td><td>hdlclient gRPC base; hdlserver receives base + 1</td><td>Yes for native tools</td></tr>
+        <tr><td><code>VIS_START_MCP_SERVER</code></td><td>Enter MCP startup block; chat startup is nested inside</td><td>Yes for auto-start</td></tr>
+        <tr><td><code>VISUALIZER_CHATBOT_BACKEND</code></td><td>Working directory containing <code>bundle.py</code></td><td>Yes for auto chat</td></tr>
+        <tr><td><code>QUESTASIM_DIR</code></td><td>Locates <code>grpc_client/mcp_server.py</code></td><td>Yes for auto MCP</td></tr>
+        <tr><td><code>VIS_AGENT_PYTHON</code></td><td>Override Python interpreter</td><td>No</td></tr>
+        <tr><td><code>VIS_SKIP_SERVER_MCP_TOOLS</code></td><td>Pass <code>--skip_server_mcp_tools</code> to MCP</td><td>No</td></tr>
+        <tr><td><code>CHAT_FRONTEND</code></td><td>Select <code>vite-app</code> or <code>assistant-ui-app</code></td><td>No; defaults to vite-app</td></tr>
+      </tbody></table></div>
+    </section>
+
+    <section>
+      <h2>Daemon and workspace configuration</h2>
+      <div class="table-wrap"><table><thead><tr><th>Name/option</th><th>Purpose</th></tr></thead><tbody>
+        <tr><td><code>--sessions_work_dir</code></td><td>Sets the design workspace used for agents and workspace-local resources</td></tr>
+        <tr><td><code>AGENT_WORKSPACE_CWD</code></td><td>Environment fallback for workspace cwd</td></tr>
+        <tr><td><code>AGENT_MERGE_WORKSPACE_RESOURCES=1</code></td><td>Combine workspace MCP/skills with bundled resources</td></tr>
+        <tr><td><code>CHAT_STREAM_DEBUG</code></td><td>Log stream protocol frames and transport diagnostics</td></tr>
+        <tr><td><code>CHAT_MAX_SESSIONS</code></td><td>Bound in-process histories used by selected providers</td></tr>
+        <tr><td><code>COPILOT_CUSTOM_AGENT</code></td><td>Select workspace <code>.github/agents/*.agent.md</code> profile</td></tr>
+        <tr><td><code>CLAUDE_CUSTOM_AGENT</code></td><td>Select/disable workspace <code>.claude/agents/*.md</code> profile</td></tr>
+      </tbody></table></div>
+    </section>
+
+    <section>
+      <h2>Provider and model selection</h2>
+      <div class="grid two">
+        <div class="card"><h3>Copilot</h3><p><code>COPILOT_SDK_MODEL</code> overrides <code>COPILOT_CLI_MODEL</code>, then the default model. Profiles can carry a model override. <code>COPILOT_CLI_PATH</code> selects the binary.</p></div>
+        <div class="card"><h3>Claude</h3><p><code>CLAUDE_SDK_MODEL</code>/<code>CLAUDE_MODEL</code> and profile model fields control effective model. <code>CLAUDE_CLI_PATH</code> selects the binary.</p></div>
+        <div class="card"><h3>DVT</h3><p><code>OPENAI_API_KEY</code> and <code>ENDPOINT_URL</code> configure its OpenAI-compatible path.</p></div>
+        <div class="card"><h3>Fuse</h3><p><code>FUSE_API_URL</code>, <code>FUSE_APP_KEY</code>, <code>FUSE_MODEL</code> and related variables configure endpoint and authentication.</p></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Deployment modes</h2>
+      <div class="diagram"><pre class="mermaid">
+flowchart LR
+  subgraph Integrated [Integrated Visualizer]
+    V[Visualizer plugin]
+    B["bundle.py :8765"]
+    U[Bundled SPA]
+  end
+  subgraph Dev [Frontend development]
+    S["main_sse :8765"]
+    Vite["Vite :5173 or :5174"]
+  end
+  subgraph Legacy [Legacy]
+    WS["main.py WebSocket"]
+  end
+  V --> B --> U
+  Vite -->|proxy API| S
+  Legacy -. stale path .-> WS
+      </pre></div>
+      <div class="table-wrap"><table><thead><tr><th>Mode</th><th>Command/entrypoint</th><th>Use</th></tr></thead><tbody>
+        <tr><td>Integrated bundle</td><td><code>bundle.py</code> / <code>uv run start-bundle</code></td><td>Production-like: one origin serves SPA and API</td></tr>
+        <tr><td>SSE backend only</td><td><code>main_sse.py</code> / <code>uv run start-sse</code></td><td>Frontend development with Vite proxy</td></tr>
+        <tr><td>Legacy WebSocket</td><td><code>main.py</code> / <code>uv run start</code></td><td>Not recommended; stale import/limited provider path</td></tr>
+        <tr><td>CLI harness</td><td><code>cli_chat.py</code></td><td>Exercise backend agent orchestration without the browser</td></tr>
+      </tbody></table></div>
+      <div class="callout warn"><strong>Dev proxy gap</strong>The <code>vite-app</code> development proxy includes chat/interrupt/permission/health but omits <code>/resume</code>. Permission continuation can fail in Vite development while working in the bundled same-origin deployment.</div>
+    </section>
+
+    <section>
+      <h2>Ports, health and logs</h2>
+      <dl class="kvs">
+        <dt>Native client</dt><dd><code>VIS_GRPC_PORT</code>; no HTTP health endpoint</dd>
+        <dt>Native server</dt><dd><code>VIS_GRPC_PORT+1</code>; availability observed through tool calls</dd>
+        <dt>MCP</dt><dd><code>http://localhost:8080/sse/</code>; validate with MCP initialize/tools-list</dd>
+        <dt>Chat</dt><dd><code>http://localhost:8765/health</code> returns daemon status</dd>
+        <dt>MCP log</dt><dd><code>/tmp/visualizer_mcp.log</code> through Qt temporary-directory resolution</dd>
+        <dt>Chat log</dt><dd><code>/tmp/visualizer_chatbot.log</code> through Qt temporary-directory resolution</dd>
+      </dl>
+    </section>
+
+    <section>
+      <h2>Operational troubleshooting</h2>
+      <div class="table-wrap"><table><thead><tr><th>Symptom</th><th>Check in order</th></tr></thead><tbody>
+        <tr><td>Chat window type unknown</td><td>External-client path, shared-object load, <code>vxcInit</code>, component library registration</td></tr>
+        <tr><td>Window opens but page is blank/refused</td><td>Port 8765, chatbot log, backend path, built frontend <code>dist/</code>, <code>/health</code></td></tr>
+        <tr><td>Chat works but no tools</td><td>Port 8080, MCP log, resolved MCP config, server name, MCP tool list</td></tr>
+        <tr><td>Window tools fail only</td><td>Client gRPC on base port, <code>+native_ai_support</code>, <code>VIS_GRPC_PORT</code></td></tr>
+        <tr><td>Design/wave tools fail only</td><td>hdlserver launched with <code>+grpc_port=base+1</code>, loaded data, server gRPC status</td></tr>
+        <tr><td>Wrong persona/skills</td><td>Workspace cwd, custom-agent discovery count, selected profile env, merge mode, skills directories</td></tr>
+        <tr><td>Permission card never continues</td><td><code>/permission</code> result, then <code>/resume</code> request/proxy, pending queue state</td></tr>
+        <tr><td>Changing providers leaves processes</td><td>Backend retirement logs and provider-specific <code>close()</code>/<code>disconnect()</code></td></tr>
+      </tbody></table></div>
+    </section>
+
+    <section>
+      <h2>Platform constraints</h2>
+      <div class="callout danger"><strong>Automatic Python startup is compiled only for Linux x86_64.</strong>Other platforms may still load/register the VXC window and native interfaces, but the reviewed plugin does not auto-spawn MCP/chat there.</div>
+      <p>Ports 8080 and 8765 are fixed in the native spawn checks. The chat daemon itself supports a configurable <code>--port</code>, but the plugin does not pass it and the WebEngine URL is fixed to 8765.</p>
+    </section>
+  </main>
+  <footer><div class="footer-inner">Visualizer Chatbot Architecture Pack · Configuration and operations</div></footer>
+  <script src="assets/architecture.js"></script>
+</body></html>

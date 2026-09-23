@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en"><head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Source Map and Implementation Review · Visualizer Chatbot</title>
+  <link rel="stylesheet" href="assets/architecture.css">
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+</head>
+<body data-page="review">
+  <header class="hero"><div class="hero-inner"><p class="eyebrow">Evidence and findings</p><h1>Source map and implementation review</h1><p class="lede">Where each architectural responsibility is implemented, what the code establishes, where documentation diverges, and which integration assumptions remain external.</p></div></header>
+  <nav class="topnav"><div class="nav-inner">
+    <a data-page="index" href="index.html">Overview</a><a data-page="startup" href="startup-and-deployment.html">Startup</a><a data-page="native" href="hdlclient-hdlserver-mcp.html">HDL + MCP</a><a data-page="frontend" href="frontend-backend-flow.html">Frontend + Backend</a><a data-page="agents" href="agents-and-llms.html">Agents + LLMs</a><a data-page="sequences" href="end-to-end-sequences.html">Sequences</a><a data-page="operations" href="configuration-and-operations.html">Operations</a><a data-page="review" href="source-map-and-review.html">Source + Review</a>
+  </div></nav>
+  <main>
+    <section>
+      <h2>Repository and runtime ownership</h2>
+      <div class="diagram"><pre class="mermaid">
+flowchart TB
+  subgraph Mainline [mainline_visualizer_agentic_07_16_2026]
+    Core[hdlclient core and VXC manager]
+    Plugin[WebEngineChatBot VXC]
+    NativeGrpc[Client and server gRPC]
+    ExternalMcp["QUESTASIM_DIR grpc_client mcp_server.py"]
+  end
+  subgraph ChatRepo [VISUALIZER_CHATBOT_MAIN_9_21_2026]
+    Frontends[vite-app and assistant-ui-app]
+    Daemon[python-chat-demon]
+    Providers[ask provider modules]
+    Skills[skills and MCP client config]
+    Tests[MCP and smoke tests]
+  end
+  Core --> Plugin
+  Plugin --> ExternalMcp
+  Plugin --> Daemon
+  Frontends --> Daemon --> Providers
+  Skills --> Providers
+  Providers --> ExternalMcp
+  Tests --> ExternalMcp
+      </pre></div>
+      <p>The MCP server belongs to the installed Questa/Visualizer tree, not the chatbot repo. The chatbot repo owns clients/config/tests for it. This distinction is important when assigning bugs and validating releases.</p>
+    </section>
+
+    <section>
+      <h2>Native source map</h2>
+      <div class="table-wrap"><table><thead><tr><th>Source</th><th>Responsibility</th><th>Key evidence</th></tr></thead><tbody>
+        <tr><td><code>src/hdlclient/core/hdlstudio_main.cxx</code></td><td>Qt/WebEngine process setup and final gRPC wait</td><td>356–395; 864–922</td></tr>
+        <tr><td><code>src/hdlclient/core/vxcMgr.cxx</code></td><td>External-client discovery/load and lifecycle signals</td><td>145–169; 259–264; 858–862; 1047–1079</td></tr>
+        <tr><td><code>vxcSamples/WebEngineChatBot/vxcWebEngineChatbot.cxx</code></td><td>Plugin entry, native gRPC/MCP/chat process lifecycle</td><td>114–275</td></tr>
+        <tr><td><code>vxcSamples/WebEngineChatBot/webEngineInterface.cxx</code></td><td>Register <code>visualizer_chat_window</code></td><td>9–13</td></tr>
+        <tr><td><code>vxcSamples/WebEngineChatBot/webEngineWindow.cxx</code></td><td>WebEngine URL, theme and prompt injection</td><td>74–185</td></tr>
+        <tr><td><code>src/hdlclient/core/basicWindow.cxx</code></td><td>Ask Agent contextual handoff</td><td>4430–4587</td></tr>
+        <tr><td><code>src/hdlclient/.../tclRPCCommCls.cxx</code></td><td>Add hdlserver <code>+grpc_port</code></td><td>197–214</td></tr>
+        <tr><td><code>.../grpc/src/questaGrpcClientServer.cxx</code></td><td>Register client window service</td><td>8–12</td></tr>
+        <tr><td><code>.../hdloffice_main.cxx</code></td><td>Parse server gRPC port and start services</td><td>1058–1061; 1186–1192</td></tr>
+        <tr><td><code>.../questaGrpcServer.cxx</code></td><td>Register design, wave, DI and QDC services</td><td>21–24</td></tr>
+      </tbody></table></div>
+    </section>
+
+    <section>
+      <h2>Chatbot source map</h2>
+      <div class="table-wrap"><table><thead><tr><th>Source</th><th>Responsibility</th></tr></thead><tbody>
+        <tr><td><code>python-chat-demon/bundle.py</code></td><td>Combined FastAPI API/static server, workspace and merge-mode initialization</td></tr>
+        <tr><td><code>python-chat-demon/frontend.py</code></td><td>Select and mount built SPA, API-safe catch-all</td></tr>
+        <tr><td><code>python-chat-demon/backend.py</code></td><td>Routes, provider cache/factory, streaming normalization, interrupt/permission/resume</td></tr>
+        <tr><td><code>python-chat-demon/config.py</code></td><td>Workspace, MCP/skills resolution and model defaults</td></tr>
+        <tr><td><code>python-chat-demon/custom_agents.py</code></td><td>Parse/select profiles, merge MCP, build prompt/system context</td></tr>
+        <tr><td><code>python-chat-demon/permission_bridge.py</code></td><td>Approval futures, SSE/WS delivery, bypass and MCP exemption</td></tr>
+        <tr><td><code>python-chat-demon/tool_events.py</code></td><td>Provider-neutral tool call/result events</td></tr>
+        <tr><td><code>python-chat-demon/ask_githubcopilot_*.py</code></td><td>Copilot SDK, one-shot CLI and persistent ACP adapters</td></tr>
+        <tr><td><code>python-chat-demon/ask_claude_*.py</code></td><td>Claude SDK, CLI and Messages API adapters</td></tr>
+        <tr><td><code>python-chat-demon/ask_fuse_agent.py</code></td><td>Fuse/OpenAI-compatible agent adapter</td></tr>
+        <tr><td><code>python-chat-demon/ask_agent.py</code></td><td>DVT/LangGraph agent adapter</td></tr>
+        <tr><td><code>vite-app/src/App.tsx</code></td><td>Production chat UI, host events, permissions and theme</td></tr>
+        <tr><td><code>vite-app/src/hooks/useChatStream.ts</code></td><td>SSE request, resume and interrupt transport</td></tr>
+        <tr><td><code>assistant-ui-app/src/runtime/VisualizerChatProvider.tsx</code></td><td>External-store runtime and alternate API integration</td></tr>
+        <tr><td><code>mcp_tools_tests/tests/smoke/cases.py</code></td><td>Observed MCP tool catalog and representative argument contracts</td></tr>
+      </tbody></table></div>
+    </section>
+
+    <section>
+      <h2>Verified architectural invariants</h2>
+      <div class="grid two">
+        <div class="card"><h3><span class="status verified">Verified</span> Plugin ownership</h3><p>The WebEngineChatBot plugin, not process main, starts MCP and chat child processes.</p></div>
+        <div class="card"><h3><span class="status verified">Verified</span> Dual gRPC routing</h3><p>MCP targets hdlclient at the base port for windows and hdlserver at base+1 for design/wave/DI.</p></div>
+        <div class="card"><h3><span class="status verified">Verified</span> Shared backend</h3><p>Both frontends use one route/cache/provider implementation and differ primarily in UI/runtime adapters.</p></div>
+        <div class="card"><h3><span class="status verified">Verified</span> Provider isolation</h3><p>Provider-specific protocols terminate at adapters that yield one normalized event vocabulary.</p></div>
+        <div class="card"><h3><span class="status verified">Verified</span> Split permission stream</h3><p>A permission request ends one SSE; a decision and explicit resume attach to the suspended operation.</p></div>
+        <div class="card"><h3><span class="status verified">Verified</span> In-memory conversations</h3><p>Session/provider state is process-local; no universal transcript persistence layer was found.</p></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Implementation review findings</h2>
+      <div class="table-wrap"><table><thead><tr><th>Finding</th><th>Impact</th><th>Evidence/status</th></tr></thead><tbody>
+        <tr><td>Existing architecture narrative attributes Python startup to <code>hdlstudio_main</code></td><td>Misleads ownership/debug triage</td><td><span class="status issue">Mismatch</span> Actual code is in <code>vxcWebEngineChatbot.cxx</code></td></tr>
+        <tr><td>Chat startup is nested under MCP startup</td><td>MCP failure or occupied 8080 prevents chat even if 8765 is free</td><td><span class="status verified">Verified</span> Plugin lines 163–214</td></tr>
+        <tr><td>Plugin passes no explicit MCP base-port argument</td><td>Nondefault <code>VIS_GRPC_PORT</code> may mismatch MCP defaults</td><td><span class="status external">Validate runtime</span></td></tr>
+        <tr><td>Python auto-start is Linux x86_64 only</td><td>Other platforms require another deployment mechanism</td><td><span class="status verified">Verified</span> Compile guard</td></tr>
+        <tr><td>Legacy <code>main.py</code> imports missing/stale module</td><td><code>start</code> WebSocket entrypoint may fail</td><td><span class="status issue">Code issue</span></td></tr>
+        <tr><td><code>vite-app</code> dev proxy omits <code>/resume</code></td><td>Permission continuation can fail only in dev mode</td><td><span class="status issue">Config gap</span></td></tr>
+        <tr><td>MCP permission exemption is server-name based</td><td>Renamed workspace server can unexpectedly prompt</td><td><span class="status issue">Behavior gap</span></td></tr>
+        <tr><td>Provider permission/skill parity is incomplete</td><td>Dropdown choices have materially different safety and resource behavior</td><td><span class="status verified">Documented</span></td></tr>
+        <tr><td>Bundled qrc sample HTML is not the active production page</td><td>Editing sample HTML does not change the live UI</td><td><span class="status verified">Verified</span> WebEngine loads HTTP 8765</td></tr>
+        <tr><td>QDC sample MCP config contains machine-specific paths</td><td>Not portable without local edits</td><td><span class="status issue">Config debt</span></td></tr>
+      </tbody></table></div>
+    </section>
+
+    <section>
+      <h2>External or unresolved assumptions</h2>
+      <div class="callout warn"><strong>MCP internals</strong>Complete JSON schemas, native stub construction and every tool handler should be validated against the exact installed <code>$QUESTASIM_DIR/grpc_client/mcp_server.py</code> used by the target release.</div>
+      <div class="callout warn"><strong>Readiness</strong>The plugin checks whether ports are occupied before spawning, but the reviewed startup path does not show an explicit readiness handshake before WebEngine can request port 8765.</div>
+      <div class="callout warn"><strong>Graceful child shutdown</strong>The plugin terminates child processes; details of timeout/escalation should be checked in <code>sStopServerProcess</code> for the exact branch/build.</div>
+      <div class="callout warn"><strong>Tool catalog</strong>The smoke-test list demonstrates known tools but should not be treated as the authoritative complete catalog for all server versions.</div>
+    </section>
+
+    <section>
+      <h2>Recommended ownership for future changes</h2>
+      <div class="table-wrap"><table><thead><tr><th>Change</th><th>Primary owner/location</th></tr></thead><tbody>
+        <tr><td>When/how Python services start</td><td>WebEngineChatBot VXC plugin</td></tr>
+        <tr><td>Embedded window URL, theme or host events</td><td><code>webEngineWindow.cxx</code> plus SPA listeners</td></tr>
+        <tr><td>HTTP/SSE contract</td><td><code>backend.py</code> and both frontend transports</td></tr>
+        <tr><td>Provider lifecycle or model behavior</td><td>Specific <code>ask_*.py</code> adapter plus backend dispatch</td></tr>
+        <tr><td>Workspace skills/custom agents</td><td><code>config.py</code>, <code>custom_agents.py</code>, provider setup</td></tr>
+        <tr><td>Visualizer tool schema/implementation</td><td>Installed MCP server and corresponding native gRPC service</td></tr>
+        <tr><td>Design/wave/DI semantics</td><td>hdlserver services</td></tr>
+        <tr><td>Window-control semantics</td><td>hdlclient gRPC/window layer</td></tr>
+      </tbody></table></div>
+    </section>
+
+    <section>
+      <h2>Review basis</h2>
+      <p>This pack was produced from a read-only review of the two requested trees and followed implementation references across their relevant native, Python and TypeScript files. Existing documentation was used as orientation, then reconciled against code. Claims that depend on files outside the reviewed repositories are labeled external or unresolved.</p>
+      <p class="source">Reviewed 2026-09-23. Primary roots: <code>/home/asingh/mainline_visualizer_agentic_07_16_2026</code> and <code>/home/asingh/VISUALIZER_CHATBOT_MAIN_9_21_2026/visualizer-chatbot</code>.</p>
+    </section>
+  </main>
+  <footer><div class="footer-inner">Visualizer Chatbot Architecture Pack · Source map and implementation review</div></footer>
+  <script src="assets/architecture.js"></script>
+</body></html>

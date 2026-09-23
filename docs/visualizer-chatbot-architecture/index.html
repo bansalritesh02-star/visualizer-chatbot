@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Visualizer Chatbot Architecture Pack</title>
+  <link rel="stylesheet" href="assets/architecture.css">
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+</head>
+<body data-page="index">
+  <header class="hero"><div class="hero-inner">
+    <p class="eyebrow">Source-backed architecture</p>
+    <h1>Visualizer Chatbot Architecture Pack</h1>
+    <p class="lede">How Visualizer HDL client, hdlserver, gRPC, the MCP bridge, the embedded web UI, Python orchestration, agents, skills, and LLM providers form one solution.</p>
+    <div class="badges"><span class="badge">Visualizer C++</span><span class="badge">Qt WebEngine</span><span class="badge">FastAPI + SSE</span><span class="badge">MCP + gRPC</span><span class="badge">Copilot / Claude / Fuse / DVT</span></div>
+  </div></header>
+  <nav class="topnav"><div class="nav-inner">
+    <a data-page="index" href="index.html">Overview</a>
+    <a data-page="startup" href="startup-and-deployment.html">Startup</a>
+    <a data-page="native" href="hdlclient-hdlserver-mcp.html">HDL + MCP</a>
+    <a data-page="frontend" href="frontend-backend-flow.html">Frontend + Backend</a>
+    <a data-page="agents" href="agents-and-llms.html">Agents + LLMs</a>
+    <a data-page="sequences" href="end-to-end-sequences.html">Sequences</a>
+    <a data-page="operations" href="configuration-and-operations.html">Operations</a>
+    <a data-page="review" href="source-map-and-review.html">Source + Review</a>
+  </div></nav>
+  <main>
+    <section id="truth">
+      <h2>The architectural truth in one paragraph</h2>
+      <div class="callout good">
+        <strong>The VXC plugin owns chatbot startup—not <code>hdlstudio_main.cxx</code>.</strong>
+        Visualizer loads <code>vxcWebEngineChatBot</code> as an external client. On GUI startup completion, that plugin starts the HDL-client gRPC endpoint, then the Visualizer MCP process and <code>bundle.py</code>. A docked Qt WebEngine view loads the React SPA from port 8765. The SPA streams requests to FastAPI; FastAPI selects a persistent agent; the agent calls the MCP server on port 8080; MCP translates tools into gRPC calls to either the Visualizer client or hdlserver.
+      </div>
+      <p><code>hdlstudio_main.cxx</code> still matters: it prepares Qt WebEngine, runs the application, and waits for Native-AI gRPC shutdown. It does not directly spawn MCP or the chatbot daemon.</p>
+    </section>
+
+    <section id="context">
+      <h2>System context</h2>
+      <div class="diagram">
+        <p class="diagram-title">Complete solution boundary</p>
+        <pre class="mermaid">
+flowchart LR
+  User[Verification engineer]
+  subgraph visProc [Visualizer hdlclient process]
+    Host[Qt Visualizer UI]
+    Plugin[vxcWebEngineChatBot]
+    Web[QWebEngineView]
+    ClientGrpc[Client gRPC: VIS_GRPC_PORT]
+  end
+  subgraph hdlProc [hdlserver or hdloffice process]
+    HdlCore[Design and waveform engines]
+    ServerGrpc[Design Wave DI gRPC: port plus 1]
+  end
+  subgraph py [Python service processes]
+    Chat[FastAPI chat daemon: 8765]
+    MCP[Visualizer MCP SSE: 8080]
+  end
+  subgraph agentPlane [Agent and model plane]
+    Orchestrator[Provider adapter and session cache]
+    LLM[Copilot Claude Fuse DVT]
+    Skills[Custom agents and skills]
+  end
+  User --> Host
+  Host --> Web
+  Plugin --> Web
+  Plugin --> Chat
+  Plugin --> MCP
+  Host <-->|"classic HDL client/server IPC"| HdlCore
+  Web <-->|"HTTP and SSE"| Chat
+  Chat --> Orchestrator
+  Skills --> Orchestrator
+  Orchestrator <-->|"model APIs or CLI protocols"| LLM
+  Orchestrator <-->|"MCP SSE"| MCP
+  MCP -->|"window gRPC"| ClientGrpc
+  MCP -->|"design wave DI gRPC"| ServerGrpc
+  ServerGrpc --> HdlCore
+        </pre>
+        <p class="diagram-note">Control and presentation remain in hdlclient; design/wave data services live primarily in hdlserver; the Python layers broker conversational and tool protocols.</p>
+      </div>
+      <div class="grid three">
+        <div class="card"><h3>Presentation plane</h3><p>Qt host, WebEngine, selected React SPA, theme and message-injection events.</p></div>
+        <div class="card"><h3>Conversation plane</h3><p>FastAPI routes, provider adapters, session cache, streaming protocol, permissions and cancellation.</p></div>
+        <div class="card"><h3>Tool plane</h3><p>MCP tool discovery/calls, skills, client-window gRPC, and hdlserver design/wave/DI gRPC.</p></div>
+      </div>
+    </section>
+
+    <section id="ports">
+      <h2>Runtime process and port topology</h2>
+      <div class="diagram">
+        <p class="diagram-title">Default fully enabled deployment</p>
+        <pre class="mermaid">
+flowchart TB
+  subgraph P1 [hdlclient process]
+    V[Visualizer]
+    W[WebEngine window]
+    CG[Window service gRPC]
+  end
+  subgraph P2 [hdlserver process]
+    HG[Design Wave DI services]
+  end
+  subgraph P3 [MCP Python process]
+    MS[MCP SSE server]
+  end
+  subgraph P4 [Chat Python process]
+    API[FastAPI API]
+    SPA[Static SPA]
+    AP[Agent providers]
+  end
+  W -->|"GET localhost:8765"| SPA
+  W -->|"POST plus SSE :8765"| API
+  API --> AP
+  AP -->|"SSE :8080/sse"| MS
+  MS -->|"gRPC :VIS_GRPC_PORT"| CG
+  MS -->|"gRPC :VIS_GRPC_PORT+1"| HG
+        </pre>
+      </div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Endpoint</th><th>Owner</th><th>Purpose</th><th>Default/example</th></tr></thead>
+        <tbody>
+          <tr><td><code>VIS_GRPC_PORT</code></td><td>hdlclient</td><td>Visualizer window-control gRPC service</td><td>50051 in launch scripts</td></tr>
+          <tr><td><code>VIS_GRPC_PORT + 1</code></td><td>hdlserver</td><td>Design, wave and DI gRPC services</td><td>50052 when base is 50051</td></tr>
+          <tr><td><code>:8080/sse</code></td><td>MCP Python process</td><td>MCP tools exposed to agents</td><td>8080</td></tr>
+          <tr><td><code>:8765</code></td><td>Chat Python process</td><td>Bundled SPA, FastAPI routes and SSE</td><td>8765</td></tr>
+          <tr><td><code>:5173 / :5174</code></td><td>Vite dev servers</td><td>Production-UI and assistant-ui development</td><td>Development only</td></tr>
+        </tbody>
+      </table></div>
+    </section>
+
+    <section id="journey">
+      <h2>Follow one user request</h2>
+      <ol class="steps">
+        <li>The engineer types in the embedded SPA, or a Visualizer window injects a contextual question through <code>visualizer-send-message</code>.</li>
+        <li>The SPA posts to <code>/chat/{session_id}</code> or <code>/api/chat</code> and consumes a Vercel UI Message Stream over SSE.</li>
+        <li><code>backend.py</code> reuses or creates one provider agent for the normalized <code>(lm_type, session_id)</code> key.</li>
+        <li>The provider sends context to its LLM runtime. Custom-agent instructions and skills govern behavior; MCP configuration exposes Visualizer tools.</li>
+        <li>If the model calls a tool, the provider calls the MCP SSE server. MCP routes window tools to hdlclient and design/wave/DI tools to hdlserver over separate gRPC endpoints.</li>
+        <li>Tool progress/results and assistant text are normalized into provider events, converted to SSE frames, and rendered in the SPA.</li>
+      </ol>
+    </section>
+
+    <section id="documents">
+      <h2>Documents in this pack</h2>
+      <div class="grid two">
+        <a class="card" href="startup-and-deployment.html"><h3>1. Startup and deployment</h3><p>Executable startup, VXC loading, process spawn conditions, WebEngine load, and shutdown order.</p></a>
+        <a class="card" href="hdlclient-hdlserver-mcp.html"><h3>2. HDL client, hdlserver and MCP</h3><p>Service ownership, dual gRPC endpoints, classic IPC, tool routing, and data boundaries.</p></a>
+        <a class="card" href="frontend-backend-flow.html"><h3>3. Frontend and backend</h3><p>Both SPAs, Qt integration, API contracts, event protocol, permission and interrupt flows.</p></a>
+        <a class="card" href="agents-and-llms.html"><h3>4. Agents and LLMs</h3><p>Provider matrix, cache/lifecycle, custom agents, skills, and MCP attachment.</p></a>
+        <a class="card" href="end-to-end-sequences.html"><h3>5. End-to-end sequences</h3><p>Startup, chat with tools, Visualizer injection, permission resume, switch and shutdown.</p></a>
+        <a class="card" href="configuration-and-operations.html"><h3>6. Configuration and operations</h3><p>Flags, environment, logs, deployment modes, diagnostics, and troubleshooting.</p></a>
+        <a class="card" href="source-map-and-review.html"><h3>7. Source map and review</h3><p>Implementation ownership, evidence, verified invariants, mismatches, risks, and gaps.</p></a>
+      </div>
+    </section>
+
+    <section id="scope">
+      <h2>Scope and evidence policy</h2>
+      <div class="grid two">
+        <div class="card"><h3><span class="status verified">Verified</span> In source</h3><p>Claims about the VXC lifecycle, chat daemon, provider selection, frontend routes and hdlserver gRPC startup are based on the cited implementation trees.</p></div>
+        <div class="card"><h3><span class="status external">External</span> Runtime dependency</h3><p>The deployed <code>mcp_server.py</code> comes from <code>$QUESTASIM_DIR/grpc_client</code>, outside the chatbot repository. Its high-level role is verified from launch and client code; its complete internal tool implementation is not reproduced here.</p></div>
+      </div>
+      <p class="source">Primary trees: <code>/home/asingh/mainline_visualizer_agentic_07_16_2026/src</code> and <code>/home/asingh/VISUALIZER_CHATBOT_MAIN_9_21_2026/visualizer-chatbot</code>. Reviewed 2026-09-23.</p>
+    </section>
+  </main>
+  <footer><div class="footer-inner">Visualizer Chatbot Architecture Pack · Overview · source-backed static documentation</div></footer>
+  <script src="assets/architecture.js"></script>
+</body>
+</html>

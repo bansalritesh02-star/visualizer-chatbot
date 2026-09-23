@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en"><head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agents and LLM Orchestration · Visualizer Chatbot</title>
+  <link rel="stylesheet" href="assets/architecture.css">
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+</head>
+<body data-page="agents">
+  <header class="hero"><div class="hero-inner"><p class="eyebrow">Conversation orchestration</p><h1>Agents and LLMs</h1><p class="lede">How the daemon chooses providers, preserves conversations, attaches tools and skills, resolves custom-agent personas, streams events, and isolates provider-specific protocols behind one UI contract.</p></div></header>
+  <nav class="topnav"><div class="nav-inner">
+    <a data-page="index" href="index.html">Overview</a><a data-page="startup" href="startup-and-deployment.html">Startup</a><a data-page="native" href="hdlclient-hdlserver-mcp.html">HDL + MCP</a><a data-page="frontend" href="frontend-backend-flow.html">Frontend + Backend</a><a data-page="agents" href="agents-and-llms.html">Agents + LLMs</a><a data-page="sequences" href="end-to-end-sequences.html">Sequences</a><a data-page="operations" href="configuration-and-operations.html">Operations</a><a data-page="review" href="source-map-and-review.html">Source + Review</a>
+  </div></nav>
+  <main>
+    <section>
+      <h2>Provider-neutral orchestration</h2>
+      <div class="diagram"><pre class="mermaid">
+flowchart TB
+  UI["Request: session_id, lm_type, prompt"]
+  Normalize[Normalize lm_type]
+  Cache["Agent cache keyed by provider and session"]
+  Retire[Retire other provider for same UI session]
+  Factory[Lazy provider factory]
+  Adapter[Provider adapter]
+  Runtime[SDK CLI API or LangChain runtime]
+  Model[LLM]
+  Resources[Custom agent skills MCP config]
+  Events[Normalized event generator]
+  DSP[UI stream protocol]
+  UI --> Normalize --> Cache
+  Cache -->|miss| Retire --> Factory --> Adapter
+  Cache -->|hit and alive| Adapter
+  Resources --> Adapter
+  Adapter <--> Runtime <--> Model
+  Adapter --> Events --> DSP --> UI
+      </pre></div>
+      <p><code>backend.get_agent()</code> serializes creation per session, lazily imports the requested adapter, and closes a previously selected provider for the same GUI session. Provider differences are contained below <code>_provider_event_stream</code>.</p>
+    </section>
+
+    <section>
+      <h2>Provider matrix</h2>
+      <div class="table-wrap"><table><thead><tr><th><code>lm_type</code></th><th>Adapter/runtime</th><th>Conversation state</th><th>Tool permission</th><th>Cancellation</th></tr></thead><tbody>
+        <tr><td><code>github copilot</code></td><td>Copilot Python SDK session</td><td>Persistent SDK session</td><td>Interactive bridge; Visualizer MCP exempt</td><td><code>session.abort()</code></td></tr>
+        <tr><td><code>github copilot cli persistent</code></td><td>Long-lived <code>copilot --acp --stdio</code></td><td>ACP session</td><td>ACP request mapped to bridge</td><td>ACP cancel; process retained</td></tr>
+        <tr><td><code>github copilot cli</code></td><td>One-shot CLI JSONL</td><td>CLI session-id resume</td><td>Allow-all/no-ask flags</td><td>Terminate child</td></tr>
+        <tr><td><code>claude sdk agent</code></td><td><code>ClaudeSDKClient</code></td><td>Persistent SDK client</td><td><code>can_use_tool</code> bridge</td><td>Cancel event + interrupt</td></tr>
+        <tr><td><code>claude cli persistent</code></td><td>Long-lived stream-json CLI</td><td>Child process session</td><td>stdio permission tool</td><td>Control interrupt</td></tr>
+        <tr><td><code>claude agent</code></td><td>Anthropic Messages API</td><td>In-process LRU history</td><td>Bridge around tool execution</td><td>Cancel event</td></tr>
+        <tr><td><code>fuse ai</code></td><td>OpenAI-compatible LangChain</td><td>In-process LRU history</td><td>Bridge around tool execution</td><td>Cancel event</td></tr>
+        <tr><td><code>dvt llms</code></td><td>LangGraph agent</td><td><code>InMemorySaver</code> thread</td><td>MCP approval disabled</td><td>Cancel event</td></tr>
+      </tbody></table></div>
+      <p class="source">Dispatch: <code>python-chat-demon/backend.py:245–329, 453–496</code>. Each row describes current adapter behavior, not a promise of feature parity.</p>
+    </section>
+
+    <section>
+      <h2>Copilot paths</h2>
+      <div class="grid three">
+        <div class="card"><h3>SDK</h3><p>Creates a native Copilot session with model, workspace, MCP servers, skills directories and registered custom agents. Session events are translated directly into text, reasoning and tool events.</p></div>
+        <div class="card"><h3>Persistent CLI</h3><p>Runs ACP over stdio. It passes additional MCP config and workspace directories, creates an ACP session, and handles permissions and streaming without restarting the process.</p></div>
+        <div class="card"><h3>One-shot CLI</h3><p>Starts a process per turn and uses CLI session resume. Simpler lifecycle, but no interactive permission flow and higher process churn.</p></div>
+      </div>
+      <div class="callout"><strong>Custom-agent semantic difference</strong>The SDK registers custom agents as runtime agents/sub-agents. The persistent CLI also adds a first-turn instruction prefix because ACP may ignore <code>--agent</code>. These are not identical identity/delegation semantics.</div>
+    </section>
+
+    <section>
+      <h2>Claude paths</h2>
+      <div class="grid three">
+        <div class="card"><h3>SDK</h3><p>Builds a skills plugin, applies a merged system prompt for the selected Claude profile, configures strict MCP, and exposes interactive tool approval.</p></div>
+        <div class="card"><h3>Persistent CLI</h3><p>Uses bidirectional stream-json, a stdio permission prompt tool, plugin directory, MCP config and explicit Skill tool access.</p></div>
+        <div class="card"><h3>Messages API</h3><p>Maintains local history and a process-lifetime MCP SSE session. It uses a progressive bundled skill catalog rather than the full workspace resolution used by SDK/CLI.</p></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Custom-agent resolution</h2>
+      <div class="diagram"><p class="diagram-title">Copilot profile resolution</p><pre class="mermaid">
+flowchart TD
+  Files["workspace/.github/agents/*.agent.md"]
+  Parse[YAML front matter plus markdown instructions]
+  Explicit{Explicit argument?}
+  Env{COPILOT_CUSTOM_AGENT set?}
+  Single{Exactly one eligible profile?}
+  Pick[Selected CustomAgentProfile]
+  None[No custom agent]
+  Files --> Parse --> Explicit
+  Explicit -- yes --> Pick
+  Explicit -- no --> Env
+  Env -- yes --> Pick
+  Env -- no --> Single
+  Single -- yes --> Pick
+  Single -- no --> None
+      </pre></div>
+      <p>A profile may define name, description, model, tool allowlist, invocation flags and MCP servers. For Copilot SDK the parsed profile is registered in <code>custom_agents</code> and selected by name. Claude uses <code>.claude/agents/</code> and merges instructions into its system prompt.</p>
+      <div class="callout warn"><strong>Auto-selection is deliberately conservative.</strong>Multiple discovered profiles do not cause an arbitrary pick. Profiles that are not user-invocable or disable model invocation are not automatically selected.</div>
+    </section>
+
+    <section>
+      <h2>Skills and workspace resources</h2>
+      <div class="diagram"><pre class="mermaid">
+flowchart LR
+  Workspace[Design workspace]
+  Bundled[visualizer-chatbot bundled resources]
+  Mode{AGENT_MERGE_WORKSPACE_RESOURCES}
+  Resolve[Provider-specific resolution]
+  Copilot["Copilot: .vscode/mcp.json and .github/skills"]
+  Claude["Claude: .mcp.json and .claude/skills"]
+  Agent[Provider session]
+  Workspace --> Mode
+  Bundled --> Mode
+  Mode --> Resolve
+  Resolve --> Copilot --> Agent
+  Resolve --> Claude --> Agent
+      </pre></div>
+      <div class="table-wrap"><table><thead><tr><th>Mode</th><th>Behavior</th></tr></thead><tbody>
+        <tr><td>Exclusive/default</td><td>Use workspace resources when present; otherwise fall back to bundled MCP/skills.</td></tr>
+        <tr><td>Merge</td><td>Combine workspace and bundled resources; later same-name MCP entries override earlier entries according to provider-specific ordering.</td></tr>
+      </tbody></table></div>
+      <p>Skills provide domain workflows and Tcl/window instructions to the model. MCP servers provide executable tools. A skill can explain how to use a tool, but it is not the tool implementation itself.</p>
+    </section>
+
+    <section>
+      <h2>Model-to-tool loop</h2>
+      <div class="diagram"><pre class="mermaid">
+sequenceDiagram
+  participant UI as FastAPI stream
+  participant Adapter as Provider adapter
+  participant LLM as Model runtime
+  participant MCP as MCP server
+  UI->>Adapter: user prompt
+  Adapter->>LLM: prompt plus conversation and resources
+  LLM-->>Adapter: reasoning and tool call
+  Adapter-->>UI: tool_call event
+  Adapter->>MCP: tools/call
+  MCP-->>Adapter: tool result
+  Adapter-->>UI: tool_result event
+  Adapter->>LLM: tool result
+  LLM-->>Adapter: final response tokens
+  Adapter-->>UI: text events
+      </pre></div>
+    </section>
+
+    <section>
+      <h2>Persistence boundaries</h2>
+      <div class="table-wrap"><table><thead><tr><th>Layer</th><th>What persists</th><th>Lifetime</th></tr></thead><tbody>
+        <tr><td>Frontend</td><td>Visible messages and permission UI state</td><td>Browser session/component lifetime</td></tr>
+        <tr><td>Backend cache</td><td>Provider object per provider/session</td><td>Daemon process or explicit close</td></tr>
+        <tr><td>SDK/persistent CLI</td><td>Conversation context inside runtime session</td><td>Agent object/child process</td></tr>
+        <tr><td>Claude/Fuse local history</td><td>Bounded LRU conversation messages</td><td>Daemon process</td></tr>
+        <tr><td>DVT</td><td>LangGraph checkpoint by thread id</td><td>Daemon process</td></tr>
+        <tr><td>Disk</td><td>No general transcript store found</td><td>Not applicable</td></tr>
+      </tbody></table></div>
+    </section>
+
+    <section>
+      <h2>Feature-parity cautions</h2>
+      <div class="grid two">
+        <div class="callout warn"><strong>Resume coverage</strong>The backend resume switch explicitly covers Copilot SDK, persistent Copilot CLI, Claude SDK and persistent Claude CLI. Other providers use different permission/cancel behavior.</div>
+        <div class="callout warn"><strong>Permissions differ</strong>One-shot Copilot CLI uses allow-all flags; DVT disables MCP permission checks; SDK and persistent modes can interactively suspend and resume.</div>
+        <div class="callout warn"><strong>Skills differ</strong>Claude Messages and some LangChain paths use bundled progressive skill catalogs rather than exactly the same workspace-aware directories as SDK modes.</div>
+        <div class="callout warn"><strong>Model defaults differ</strong>Provider-specific environment variables and profile model overrides can make the selected UI label insufficient to identify the effective model.</div>
+      </div>
+    </section>
+  </main>
+  <footer><div class="footer-inner">Visualizer Chatbot Architecture Pack · Agents and LLMs</div></footer>
+  <script src="assets/architecture.js"></script>
+</body></html>

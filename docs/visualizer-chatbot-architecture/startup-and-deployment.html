@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Startup and Deployment · Visualizer Chatbot</title>
+  <link rel="stylesheet" href="assets/architecture.css">
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+</head>
+<body data-page="startup">
+  <header class="hero"><div class="hero-inner"><p class="eyebrow">Lifecycle</p><h1>Startup and deployment</h1><p class="lede">From <code>hdlstudio</code> process initialization to a live WebEngine chat, including all feature gates, child processes, readiness assumptions, and teardown.</p></div></header>
+  <nav class="topnav"><div class="nav-inner">
+    <a data-page="index" href="index.html">Overview</a><a data-page="startup" href="startup-and-deployment.html">Startup</a><a data-page="native" href="hdlclient-hdlserver-mcp.html">HDL + MCP</a><a data-page="frontend" href="frontend-backend-flow.html">Frontend + Backend</a><a data-page="agents" href="agents-and-llms.html">Agents + LLMs</a><a data-page="sequences" href="end-to-end-sequences.html">Sequences</a><a data-page="operations" href="configuration-and-operations.html">Operations</a><a data-page="review" href="source-map-and-review.html">Source + Review</a>
+  </div></nav>
+  <main>
+    <section>
+      <h2>Ownership correction</h2>
+      <div class="callout warn"><strong><code>hdlstudio_main.cxx</code> does not launch MCP or <code>bundle.py</code>.</strong>The process main configures Qt/Chromium and later waits for gRPC shutdown. Python-service launch is implemented by <code>NativeAIGrpcLifecycle</code> in the WebEngineChatBot VXC plugin.</div>
+      <div class="table-wrap"><table><thead><tr><th>Owner</th><th>Responsibility</th><th>Evidence</th></tr></thead><tbody>
+        <tr><td><code>hdlstudio_main</code></td><td>Qt WebEngine environment, application initialization/loop, final Native-AI gRPC join</td><td><code>core/hdlstudio_main.cxx:356–395, 864–922</code></td></tr>
+        <tr><td><code>vxcMgr</code></td><td>Find/load external client library, call <code>vxcInit</code>, emit startup/shutdown signals</td><td><code>core/vxcMgr.cxx:145–169, 259–264, 858–862, 1047–1079</code></td></tr>
+        <tr><td><code>NativeAIGrpcLifecycle</code></td><td>Start client gRPC, MCP, chat daemon; stop child processes and request gRPC shutdown</td><td><code>vxcWebEngineChatbot.cxx:114–229</code></td></tr>
+        <tr><td><code>WebEngineWindow</code></td><td>Create docked browser and navigate to the chat URL</td><td><code>webEngineWindow.cxx:74–185</code></td></tr>
+      </tbody></table></div>
+    </section>
+
+    <section>
+      <h2>Startup sequence</h2>
+      <div class="diagram"><p class="diagram-title">Native process and plugin lifecycle</p><pre class="mermaid">
+sequenceDiagram
+  participant Main as hdlstudio_main
+  participant App as hdlstudioCls
+  participant Vxc as vxcMgr
+  participant Plug as vxcWebEngineChatBot
+  participant ClientGrpc as hdlclient gRPC
+  participant MCP as mcp_server.py
+  participant Chat as bundle.py
+  participant Browser as QWebEngineView
+  Main->>Main: Set Chromium and locale environment
+  Main->>App: mInit then mExec
+  App->>Vxc: mInit
+  Vxc->>Vxc: Read external_client or VIS_EXTERNAL_CLIENT_LIB
+  Vxc->>Plug: dlopen and vxcInit
+  Plug->>Plug: Construct NativeAIGrpcLifecycle
+  Plug->>Vxc: Register visualizer_chat_window
+  Vxc-->>Plug: mStartupComplete signal
+  Plug->>ClientGrpc: mStartNativeAIGrpcServer
+  alt VIS_START_MCP_SERVER and Linux x86_64
+    Plug->>MCP: QProcess python mcp_server.py
+    alt MCP launched and backend configured
+      Plug->>Chat: QProcess python bundle.py --sessions_work_dir cwd
+    end
+  end
+  Vxc->>Browser: Create requested dock window
+  Browser->>Chat: GET http://127.0.0.1:8765
+      </pre></div>
+      <ol class="steps">
+        <li><code>hdlstudio_main</code> sets Chromium flags and a QtWebEngine locale workaround before creating/running the application.</li>
+        <li><code>vxcMgr::mInit()</code> obtains external-client paths from <code>+external_client</code> and <code>VIS_EXTERNAL_CLIENT_LIB</code>, loads the shared object, and resolves <code>vxcInit</code>.</li>
+        <li>The plugin constructs a lifecycle object and registers the <code>visualizer_chat_window</code> factory. Dynamic builds may first load <code>webEngineChatBotComponents</code>.</li>
+        <li>On <code>mStartupComplete</code>, the plugin starts hdlclient gRPC and calls the Linux/x86_64 Python startup path.</li>
+        <li>MCP must start successfully before the code attempts the chatbot process. The chatbot is therefore nested under the MCP startup gate.</li>
+        <li>When the window is opened, <code>QWebEngineView</code> navigates to port 8765 with the current Visualizer theme in the query string.</li>
+      </ol>
+    </section>
+
+    <section>
+      <h2>Feature gates and failure branches</h2>
+      <div class="diagram"><p class="diagram-title">Python child-process decision tree</p><pre class="mermaid">
+flowchart TD
+  Start[mStartPythonServers]
+  Platform{Linux x86_64 build?}
+  Flag{VIS_START_MCP_SERVER set?}
+  Py{Python executable found?}
+  File{mcp_server.py exists?}
+  PortM{Port 8080 free?}
+  MCP[Start MCP process]
+  Backend{VISUALIZER_CHATBOT_BACKEND set?}
+  PortC{Port 8765 free?}
+  Chat[Start bundle.py]
+  Skip[Do not auto-start Python services]
+  Warn[Write warning and stop branch]
+  Start --> Platform
+  Platform -- no --> Skip
+  Platform -- yes --> Flag
+  Flag -- no --> Skip
+  Flag -- yes --> Py
+  Py -- no --> Warn
+  Py -- yes --> File
+  File -- no --> Warn
+  File -- yes --> PortM
+  PortM -- no --> Warn
+  PortM -- yes --> MCP
+  MCP --> Backend
+  Backend -- no --> Warn
+  Backend -- yes --> PortC
+  PortC -- no --> Warn
+  PortC -- yes --> Chat
+      </pre></div>
+      <div class="grid two">
+        <div class="card"><h3>MCP arguments</h3><p>The plugin launches <code>mcp_server.py</code> from <code>$QUESTASIM_DIR/grpc_client</code>. It adds <code>--skip_server_mcp_tools</code> when <code>VIS_SKIP_SERVER_MCP_TOOLS</code> is set.</p></div>
+        <div class="card"><h3>Chat arguments</h3><p>The daemon working directory is <code>VISUALIZER_CHATBOT_BACKEND</code>. Arguments are <code>bundle.py --sessions_work_dir &lt;Visualizer cwd&gt;</code>; <code>CHAT_FRONTEND</code> is normalized to one of two supported SPAs.</p></div>
+      </div>
+      <div class="callout danger"><strong>Important coupling</strong>If port 8080 is busy, the MCP file is missing, or MCP process creation fails, execution returns before starting the chat daemon. There is no independent “start chat only” path in this plugin.</div>
+    </section>
+
+    <section>
+      <h2>WebEngine window registration and host integration</h2>
+      <dl class="kvs">
+        <dt>Window type</dt><dd><code>visualizer_chat_window</code></dd>
+        <dt>Factory</dt><dd><code>WebEngineWindow::mCreateWindow</code></dd>
+        <dt>Dock behavior</dt><dd>Multi-instance; default left dock area</dd>
+        <dt>Load URL</dt><dd><code>http://127.0.0.1:8765/?visualizerTheme=&lt;theme&gt;</code></dd>
+        <dt>Open command</dt><dd><code>view visualizer_chat_window</code></dd>
+        <dt>Host-to-web message</dt><dd><code>CustomEvent("visualizer-send-message", {detail:{text}})</code></dd>
+        <dt>Theme update</dt><dd><code>CustomEvent("visualizer-theme-change")</code></dd>
+      </dl>
+      <p class="source">Sources: <code>webEngineInterface.cxx:9–13</code>, <code>webEngineWindow.cxx:74–185</code>, and <code>basicWindow.cxx:4430–4587</code>.</p>
+    </section>
+
+    <section>
+      <h2>hdlserver startup relationship</h2>
+      <p>The normal Visualizer client/server startup remains separate from the WebEngine plugin. When Native AI is enabled and <code>VIS_GRPC_PORT</code> is valid, <code>tclRPCCommCls</code> appends <code>+grpc_port=VIS_GRPC_PORT+1</code> to the hdlserver command. hdlserver parses that plusarg, enables Native-AI support, and starts design/wave/DI gRPC services on the derived port.</p>
+      <div class="diagram"><pre class="mermaid">
+flowchart LR
+  Flags["+native_ai_support and VIS_GRPC_PORT=N"]
+  Client[hdlclient startup]
+  Cmd["hdlserver command line"]
+  Server[hdloffice_main]
+  Services["gRPC services on N+1"]
+  Flags --> Client
+  Client -->|append +grpc_port=N+1| Cmd
+  Cmd --> Server
+  Server --> Services
+      </pre></div>
+      <p class="source">Sources: <code>hdlclientInterface.cxx:40–42</code>, <code>tclRPCCommCls.cxx:197–214</code>, <code>hdloffice_main.cxx:1058–1061, 1186–1192</code>.</p>
+    </section>
+
+    <section>
+      <h2>Shutdown and process ownership</h2>
+      <div class="diagram"><pre class="mermaid">
+sequenceDiagram
+  participant App as Visualizer
+  participant Vxc as vxcMgr
+  participant Plug as NativeAIGrpcLifecycle
+  participant MCP as MCP child
+  participant Chat as Chat child
+  participant Grpc as Client gRPC thread
+  App->>Vxc: begin shutdown
+  Vxc-->>Plug: mShuttingDown
+  Plug->>Grpc: request shutdown
+  Plug->>MCP: terminate then cleanup
+  Plug->>Chat: terminate then cleanup
+  App->>Grpc: mWaitForGrpcShutdown
+      </pre></div>
+      <p>The plugin owns its two <code>QProcess</code> instances and stops both. The main executable performs the final gRPC wait so the client service thread cannot outlive process teardown.</p>
+    </section>
+  </main>
+  <footer><div class="footer-inner">Visualizer Chatbot Architecture Pack · Startup and deployment</div></footer>
+  <script src="assets/architecture.js"></script>
+</body></html>

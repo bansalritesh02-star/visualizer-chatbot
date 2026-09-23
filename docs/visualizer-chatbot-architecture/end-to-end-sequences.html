@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en"><head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>End-to-End Sequences · Visualizer Chatbot</title>
+  <link rel="stylesheet" href="assets/architecture.css">
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+</head>
+<body data-page="sequences">
+  <header class="hero"><div class="hero-inner"><p class="eyebrow">Behavioral views</p><h1>End-to-end sequences</h1><p class="lede">The complete runtime flows across native processes, web transport, provider sessions, model runtimes, MCP and hdlserver.</p></div></header>
+  <nav class="topnav"><div class="nav-inner">
+    <a data-page="index" href="index.html">Overview</a><a data-page="startup" href="startup-and-deployment.html">Startup</a><a data-page="native" href="hdlclient-hdlserver-mcp.html">HDL + MCP</a><a data-page="frontend" href="frontend-backend-flow.html">Frontend + Backend</a><a data-page="agents" href="agents-and-llms.html">Agents + LLMs</a><a data-page="sequences" href="end-to-end-sequences.html">Sequences</a><a data-page="operations" href="configuration-and-operations.html">Operations</a><a data-page="review" href="source-map-and-review.html">Source + Review</a>
+  </div></nav>
+  <main>
+    <section>
+      <h2>1. Full platform startup</h2>
+      <div class="diagram"><pre class="mermaid">
+sequenceDiagram
+  participant Main as hdlstudio
+  participant VXC as VXC manager and plugin
+  participant HS as hdlserver
+  participant MCP as MCP process
+  participant Chat as Chat daemon
+  participant Web as WebEngine SPA
+  Main->>VXC: load external client and vxcInit
+  Main->>HS: start with +grpc_port=base+1
+  HS->>HS: register design wave DI services
+  Main-->>VXC: GUI startup complete
+  VXC->>VXC: start client window gRPC on base
+  VXC->>MCP: start mcp_server.py on 8080
+  VXC->>Chat: start bundle.py on 8765
+  VXC->>Web: create visualizer_chat_window
+  Web->>Chat: GET SPA
+  Chat-->>Web: index and assets
+      </pre></div>
+    </section>
+
+    <section>
+      <h2>2. User chat with a design tool call</h2>
+      <div class="diagram"><pre class="mermaid">
+sequenceDiagram
+  actor User
+  participant SPA as React SPA
+  participant API as FastAPI
+  participant Provider as Provider session
+  participant Model as LLM
+  participant MCP as Visualizer MCP
+  participant HS as hdlserver gRPC
+  User->>SPA: Ask about a signal or failure
+  SPA->>API: POST chat with session and provider
+  API->>Provider: create or reuse cached agent
+  Provider->>Model: prompt plus history skills and tools
+  Model-->>Provider: tool call find signal
+  Provider-->>API: tool_call event
+  API-->>SPA: SSE tool-input-available
+  Provider->>MCP: tools/call
+  MCP->>HS: typed design RPC
+  HS-->>MCP: matching hierarchy and source data
+  MCP-->>Provider: MCP tool content
+  Provider-->>API: tool_result event
+  Provider->>Model: tool result
+  Model-->>Provider: final explanation tokens
+  API-->>SPA: tool output and text deltas then DONE
+      </pre></div>
+    </section>
+
+    <section>
+      <h2>3. Ask Agent from a Visualizer window</h2>
+      <div class="diagram"><pre class="mermaid">
+sequenceDiagram
+  actor User
+  participant Win as Source Wave or Schematic window
+  participant Base as basicWindow
+  participant ChatWin as visualizer_chat_window
+  participant JS as React event listener
+  participant API as FastAPI
+  User->>Win: Click Ask Agent
+  Win->>Base: mAskAgent with contextual prompt
+  Base->>ChatWin: mViewWindow
+  Base->>ChatWin: mSendAgentMessage
+  ChatWin->>JS: visualizer-send-message event
+  JS->>JS: populate or submit text
+  JS->>API: normal chat POST and SSE flow
+      </pre></div>
+      <p>The host handoff changes only how the prompt enters the SPA. Once injected, it follows the same session/provider/tool pipeline as manually typed input.</p>
+    </section>
+
+    <section>
+      <h2>4. Permission suspension and continuation</h2>
+      <div class="diagram"><pre class="mermaid">
+sequenceDiagram
+  participant Model
+  participant Provider
+  participant Bridge as permission_bridge
+  participant API
+  participant UI
+  Model-->>Provider: request shell or file tool
+  Provider->>Bridge: await permission
+  Bridge-->>API: permission event and stream-end marker
+  API-->>UI: permission card and DONE
+  UI->>API: POST permission approve once
+  API->>Bridge: resolve request future
+  UI->>API: POST resume
+  Bridge-->>Provider: approved
+  Provider->>Provider: execute tool
+  Provider-->>API: resume stored event queue
+  API-->>UI: continuation SSE and final answer
+      </pre></div>
+      <p>Approval does not itself return the remaining model output. The UI must call <code>/resume</code> to attach to the suspended queue.</p>
+    </section>
+
+    <section>
+      <h2>5. Provider switch in one UI session</h2>
+      <div class="diagram"><pre class="mermaid">
+sequenceDiagram
+  participant UI
+  participant Backend
+  participant Old as Existing provider
+  participant New as Selected provider
+  UI->>Backend: next prompt with new lm_type
+  Backend->>Backend: acquire session creation lock
+  Backend->>Old: close or disconnect old provider
+  Backend->>Backend: remove stale cache entry
+  Backend->>New: lazy import and create
+  Backend->>New: stream prompt
+  New-->>UI: normalized SSE events
+      </pre></div>
+      <div class="callout"><strong>Why retire the old provider?</strong>It avoids hidden CLI/SDK child processes and conflicting pending permissions for the same visible conversation. It also means model-provider context does not migrate automatically across a switch.</div>
+    </section>
+
+    <section>
+      <h2>6. Interrupt</h2>
+      <div class="diagram"><pre class="mermaid">
+sequenceDiagram
+  actor User
+  participant UI
+  participant API
+  participant Adapter
+  participant Runtime
+  User->>UI: Stop
+  UI->>API: POST interrupt with lm_type
+  API->>Adapter: provider-specific cancel
+  alt SDK
+    Adapter->>Runtime: abort or interrupt
+  else Persistent CLI
+    Adapter->>Runtime: protocol cancel
+  else One-shot CLI
+    Adapter->>Runtime: terminate process
+  else In-process agent
+    Adapter->>Adapter: set cancellation event
+  end
+  Adapter-->>UI: interrupted event or closed stream
+      </pre></div>
+    </section>
+
+    <section>
+      <h2>7. Coordinated shutdown</h2>
+      <div class="diagram"><pre class="mermaid">
+sequenceDiagram
+  participant Vis as Visualizer
+  participant Plugin as VXC plugin
+  participant Chat as FastAPI process
+  participant Agent as Persistent agents
+  participant MCP as MCP process
+  participant Grpc as Client gRPC
+  Vis-->>Plugin: mShuttingDown
+  Plugin->>Grpc: request shutdown
+  Plugin->>MCP: terminate child
+  Plugin->>Chat: terminate child
+  Chat->>Agent: shutdown handlers close cached agents
+  Agent->>Agent: disconnect sessions and stop children
+  Vis->>Grpc: wait for shutdown completion
+      </pre></div>
+      <p>FastAPI graceful handlers are useful when the daemon exits normally. If the parent force-terminates it, provider cleanup depends on process termination; native plugin ownership still prevents orphaning its direct MCP/chat children.</p>
+    </section>
+  </main>
+  <footer><div class="footer-inner">Visualizer Chatbot Architecture Pack · End-to-end sequences</div></footer>
+  <script src="assets/architecture.js"></script>
+</body></html>
