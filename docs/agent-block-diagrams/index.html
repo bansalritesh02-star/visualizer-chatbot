@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent Backend Block Diagrams</title>
+  <style>
+    :root { color-scheme: dark; --bg:#0b1020; --panel:#121a2d; --line:#263653; --text:#e8eef9; --muted:#a8b6cc; --accent:#7dd3fc; --green:#86efac; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:radial-gradient(ellipse at top left,#172849 0, var(--bg) 48rem); color:var(--text); font:16px/1.6 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; }
+    main { width:min(1050px, calc(100% - 36px)); margin:58px auto; }
+    .eyebrow { color:var(--accent); letter-spacing:.12em; text-transform:uppercase; font-size:.76rem; font-weight:700; }
+    h1 { font-size:clamp(2rem,5vw,3.2rem); line-height:1.08; margin:.5rem 0 1rem; }
+    .lead { max-width:760px; color:var(--muted); font-size:1.08rem; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:16px; margin:34px 0; }
+    a.card { display:block; color:inherit; text-decoration:none; background:linear-gradient(145deg,#17243d,#11192b); border:1px solid var(--line); border-radius:16px; padding:22px; transition:transform .18s,border-color .18s; }
+    a.card:hover { transform:translateY(-3px); border-color:var(--accent); }
+    .card h2 { margin:0 0 8px; font-size:1.12rem; }
+    .card p { color:var(--muted); margin:0; font-size:.94rem; }
+    .tag { display:inline-block; color:var(--green); border:1px solid #285c49; border-radius:99px; padding:2px 9px; font-size:.72rem; margin-bottom:12px; }
+    section { background:#10182a; border:1px solid var(--line); border-radius:16px; padding:22px 24px; color:var(--muted); }
+    section strong { color:var(--text); }
+    code { color:#bae6fd; }
+    footer { color:#8292aa; font-size:.85rem; margin-top:24px; }
+  </style>
+</head>
+<body>
+<main>
+  <div class="eyebrow">Visualizer chatbot · architecture notes</div>
+  <h1>Agent backend block diagrams</h1>
+  <p class="lead">Four diagrams trace how the Claude and GitHub Copilot integrations initialize, process a prompt, stream events, handle tool permissions, and shut down.</p>
+  <div class="grid">
+    <a class="card" href="ask_claude_cli_persistent.html"><span class="tag">Claude · subprocess</span><h2>Claude CLI persistent</h2><p>One long-lived Claude Code process speaking stream-json over stdin/stdout.</p></a>
+    <a class="card" href="ask_claude_sdk_agent.html"><span class="tag">Claude · SDK</span><h2>Claude Agent SDK</h2><p>ClaudeSDKClient session setup, response-event mapping, and permission lifecycle.</p></a>
+    <a class="card" href="ask_githubcopilot_cli_persistent.html"><span class="tag">Copilot · subprocess / ACP</span><h2>GitHub Copilot CLI persistent</h2><p>Persistent Copilot CLI process using ACP JSON-RPC and session notifications.</p></a>
+    <a class="card" href="ask_githubcopilot_sdk_agent.html"><span class="tag">Copilot · SDK</span><h2>GitHub Copilot SDK</h2><p>CopilotClient session creation, typed event handling, and stream lifecycle.</p></a>
+  </div>
+  <section>
+    <strong>How to read these:</strong> Solid arrows show the main request/event path. Permission and lifecycle paths are shown separately. The diagrams are based on the Python source files; their Mermaid renderer loads from a CDN, so an internet connection may be needed to display diagrams.
+  </section>
+  <footer>Source folder: <code>visualizer-chatbot/python-chat-demon/</code></footer>
+</main>
+</body>
+</html>

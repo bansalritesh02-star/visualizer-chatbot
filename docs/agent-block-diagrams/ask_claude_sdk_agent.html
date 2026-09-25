@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Claude Agent SDK — Block Diagram</title>
+  <style>
+    :root { color-scheme:dark; --bg:#0b1020; --panel:#121a2d; --line:#2a3a57; --text:#e8eef9; --muted:#a8b6cc; --accent:#7dd3fc; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:radial-gradient(ellipse at 10% 0,#172849 0,var(--bg) 48rem); color:var(--text); font:16px/1.6 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; }
+    main { width:min(1320px,calc(100% - 36px)); margin:36px auto 60px; }
+    nav a { color:var(--accent); text-decoration:none; } nav a:hover { text-decoration:underline; }
+    .eyebrow { color:var(--accent); text-transform:uppercase; letter-spacing:.12em; font-size:.75rem; font-weight:700; margin-top:26px; }
+    h1 { font-size:clamp(2rem,4vw,3rem); line-height:1.1; margin:.45rem 0 .8rem; }
+    .lead { max-width:900px; color:var(--muted); }
+    .diagram { margin:25px 0; padding:20px; background:rgba(16,24,42,.85); border:1px solid var(--line); border-radius:18px; overflow:auto; }
+    .mermaid { min-width:920px; text-align:center; }
+    .facts { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:14px; margin:20px 0; }
+    .fact { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:16px 18px; }
+    .fact h2 { font-size:1rem; margin:0 0 6px; } .fact p { color:var(--muted); margin:0; font-size:.92rem; }
+    .sources { color:var(--muted); font-size:.9rem; } .sources a { color:var(--accent); }
+    code { color:#bae6fd; }
+  </style>
+</head>
+<body><main>
+  <nav><a href="index.html">← All agent diagrams</a></nav>
+  <div class="eyebrow">Claude · Agent SDK</div>
+  <h1>Claude SDK agent</h1>
+  <p class="lead">This implementation creates a <code>ClaudeSDKClient</code> session and consumes typed SDK messages. The SDK owns its transport; this module configures the session, translates events, and connects tool permissions to the UI.</p>
+  <div class="diagram"><pre class="mermaid">
+flowchart TB
+  subgraph INIT["SDK client and session setup"]
+    A["Backend calls create_claude_sdk_agent"] --> B["Resolve custom agent, workspace, model and skills"]
+    B --> C["Build skills plugin and merge Claude MCP servers"]
+    C --> D["Build ClaudeAgentOptions: tools, permissions, env and streaming"]
+    D --> E["Create ClaudeSDKClient"]
+    E --> F["Connect client and return session client"]
+  end
+  subgraph STREAM["Prompt to provider events"]
+    G["Backend calls invoke_claude_sdk_model_stream"] --> H["_invoke_model_stream"]
+    H --> I["client.query(prompt, session_id)"]
+    I --> J["Consume client.receive_response() messages"]
+    J --> K{"SDK message/event"}
+    K -->|"StreamEvent"| L["Map text and thinking deltas"]
+    K -->|"AssistantMessage"| M["Map text, reasoning and tool-use blocks"]
+    K -->|"UserMessage"| N["Map tool results"]
+    K -->|"ResultMessage"| O["Capture turn completion or error"]
+    L --> P["Queue normalized provider events"]
+    M --> P
+    N --> P
+    O --> Q["Drain queue and yield to backend"]
+    P --> Q
+    Q --> R["Backend converts events to frontend SSE"]
+  end
+  subgraph PERM["Permission path"]
+    S["SDK can_use_tool callback"] --> T{"Exempt Visualizer MCP tool?"}
+    T -->|"Yes"| U["Return SDK allow-once"]
+    T -->|"No"| V["Request user decision via permission_bridge"]
+    V --> W{"Approved?"}
+    W -->|"Yes"| U
+    W -->|"No"| X["Return SDK deny with feedback"]
+    V -. "Permission event may suspend stream" .-> Y["Save pending stream state"]
+    Y --> Z["Resume endpoint drains existing queue"]
+    Z --> Q
+  end
+  subgraph LIFE["Cancel and cleanup"]
+    AA["Interrupt endpoint calls cancel_claude_sdk_stream"] --> AB["Set cancel signal; invoke client.interrupt"]
+    AC["Stream completes or errors"] --> AD["Unsubscribe handlers and unregister queue"]
+    AE["Interactive CLI exit"] --> AF["client.disconnect()"]
+  end
+  classDef entry fill:#15304a,stroke:#38bdf8,color:#effaff
+  classDef sdk fill:#18243a,stroke:#60a5fa,color:#eff6ff
+  classDef route fill:#332716,stroke:#fbbf24,color:#fff7e6
+  classDef cleanup fill:#153326,stroke:#4ade80,color:#effff4
+  class A,G entry
+  class E,F,I,J,K,L,M,N,O,P,Q,R sdk
+  class S,T,U,V,W,X,Y,Z,AA,AB route
+  class AC,AD,AE,AF cleanup
+  </pre></div>
+  <div class="facts">
+    <section class="fact"><h2>Session configuration</h2><p>Workspace, model, custom agent, MCP servers, skills plugin, and permission callback are assembled before connecting.</p></section>
+    <section class="fact"><h2>Event normalization</h2><p>SDK message types are converted to provider events that the shared backend can stream consistently.</p></section>
+    <section class="fact"><h2>Cancellation</h2><p>The backend cancellation path signals the active stream and asks the SDK client to interrupt the current turn.</p></section>
+  </div>
+  <p class="sources">Source references: <a href="../../python-chat-demon/ask_claude_sdk_agent.py#L59">permission and SDK options</a> · <a href="../../python-chat-demon/ask_claude_sdk_agent.py#L175">agent creation</a> · <a href="../../python-chat-demon/ask_claude_sdk_agent.py#L245">stream event mapping</a> · <a href="../../python-chat-demon/ask_claude_sdk_agent.py#L412">resume and cancellation</a></p>
+</main><script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
+  mermaid.initialize({ startOnLoad:true, theme:'dark', securityLevel:'loose', flowchart:{ curve:'basis', htmlLabels:true } });
+</script></body></html>

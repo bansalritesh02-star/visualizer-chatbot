@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Claude CLI Persistent — Block Diagram</title>
+  <style>
+    :root { color-scheme:dark; --bg:#0b1020; --panel:#121a2d; --line:#2a3a57; --text:#e8eef9; --muted:#a8b6cc; --accent:#7dd3fc; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:radial-gradient(ellipse at 10% 0,#172849 0,var(--bg) 48rem); color:var(--text); font:16px/1.6 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; }
+    main { width:min(1320px,calc(100% - 36px)); margin:36px auto 60px; }
+    nav a { color:var(--accent); text-decoration:none; } nav a:hover { text-decoration:underline; }
+    .eyebrow { color:var(--accent); text-transform:uppercase; letter-spacing:.12em; font-size:.75rem; font-weight:700; margin-top:26px; }
+    h1 { font-size:clamp(2rem,4vw,3rem); line-height:1.1; margin:.45rem 0 .8rem; }
+    .lead { max-width:900px; color:var(--muted); }
+    .diagram { margin:25px 0; padding:20px; background:rgba(16,24,42,.85); border:1px solid var(--line); border-radius:18px; overflow:auto; }
+    .mermaid { min-width:920px; text-align:center; }
+    .facts { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:14px; margin:20px 0; }
+    .fact { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:16px 18px; }
+    .fact h2 { font-size:1rem; margin:0 0 6px; } .fact p { color:var(--muted); margin:0; font-size:.92rem; }
+    .sources { color:var(--muted); font-size:.9rem; } .sources a { color:var(--accent); }
+    code { color:#bae6fd; }
+  </style>
+</head>
+<body><main>
+  <nav><a href="index.html">← All agent diagrams</a></nav>
+  <div class="eyebrow">Claude · persistent subprocess</div>
+  <h1>Claude CLI persistent agent</h1>
+  <p class="lead">This implementation owns a long-running <code>claude</code> child process and speaks Claude Code’s stream-json protocol directly. Prompts and control messages go through stdin; JSONL events return on stdout.</p>
+  <div class="diagram"><pre class="mermaid">
+flowchart TB
+  subgraph INIT["Agent creation and process startup"]
+    A["Backend calls create_claude_cli_persistent_agent"] --> B["Resolve custom agent and model"]
+    B --> C["Construct PersistentClaudeCliAgent"]
+    C --> D["start: resolve workspace, skills and MCP"]
+    D --> E["Build plugin, environment and CLI argv"]
+    E --> F["Launch claude subprocess with stdin/stdout/stderr"]
+    F --> G["Start JSONL stdout reader and stderr reader"]
+    G --> H["Send initialize control request"]
+  end
+  subgraph TURN["Prompt and response stream"]
+    I["Backend calls invoke_claude_cli_persistent_model_stream"] --> J["agent.stream_prompt(prompt)"]
+    J --> K["Lock turn; create event queue and completion future"]
+    K --> L["Write user JSON message to subprocess stdin"]
+    L --> M["Read and parse JSONL from stdout"]
+    M --> N{"Incoming message type"}
+    N -->|"stream_event / assistant"| O["Map text, reasoning and tool-use blocks"]
+    N -->|"user"| P["Extract tool results"]
+    N -->|"system"| Q["Track init, retries and delegated task state"]
+    N -->|"result"| R["Complete turn when delegated tasks are done"]
+    O --> S["Queue normalized provider events"]
+    P --> S
+    Q --> S
+    R --> T["Drain queue and yield events to backend"]
+    S --> T
+    T --> U["Backend converts events to frontend SSE"]
+  end
+  subgraph PERM["Tool permission control path"]
+    V["CLI control_request: can_use_tool"] --> W["Start permission task"]
+    W --> X{"Visualizer tool exempt?"}
+    X -->|"Yes"| AA["Send allow / deny control_response"]
+    X -->|"No"| Y["Ask permission_bridge and wait for UI decision"]
+    Y --> AA
+    AA --> M
+    Z["control_cancel_request"] --> Z1["Cancel pending permission task"]
+  end
+  subgraph LIFECYCLE["Resume, interrupt and shutdown"]
+    T -->|"permission stream-end sentinel"| AB["Save suspended queue and turn state"]
+    AB --> AC["Resume endpoint drains saved turn after decision"]
+    AC --> T
+    AD["Interrupt endpoint"] --> AE["cancel: send interrupt control request"]
+    AE --> AF["Emit interrupted event; keep process alive"]
+    AG["Agent close or backend shutdown"] --> AH["Close stdin; wait, then terminate/kill if necessary"]
+    AH --> AI["Cancel reader tasks and clear process/session state"]
+  end
+  classDef entry fill:#15304a,stroke:#38bdf8,color:#effaff
+  classDef process fill:#18243a,stroke:#60a5fa,color:#eff6ff
+  classDef route fill:#332716,stroke:#fbbf24,color:#fff7e6
+  classDef cleanup fill:#153326,stroke:#4ade80,color:#effff4
+  class A,I entry
+  class F,G,H,M,N,O,P,Q,R,S,T,U process
+  class V,W,X,Y,Z,Z1,AA,AB,AC,AD,AE route
+  class AF,AG,AH,AI cleanup
+  </pre></div>
+  <div class="facts">
+    <section class="fact"><h2>Protocol</h2><p>Claude Code stream-json over process pipes; this module manages the subprocess itself rather than using ClaudeSDKClient.</p></section>
+    <section class="fact"><h2>Events</h2><p>Text, thinking, tool calls/results, and errors are queued as provider events for the shared backend stream converter.</p></section>
+    <section class="fact"><h2>Lifetime</h2><p><code>cancel()</code> interrupts only the current turn. <code>close()</code> shuts down the process and its reader tasks.</p></section>
+  </div>
+  <p class="sources">Source references: <a href="../../python-chat-demon/ask_claude_cli_persistent.py#L51">configuration helpers</a> · <a href="../../python-chat-demon/ask_claude_cli_persistent.py#L260">process startup and protocol reader</a> · <a href="../../python-chat-demon/ask_claude_cli_persistent.py#L799">prompt stream</a> · <a href="../../python-chat-demon/ask_claude_cli_persistent.py#L930">factory and stream wrappers</a></p>
+</main><script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
+  mermaid.initialize({ startOnLoad:true, theme:'dark', securityLevel:'loose', flowchart:{ curve:'basis', htmlLabels:true } });
+</script></body></html>
