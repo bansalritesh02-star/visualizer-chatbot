@@ -30,15 +30,6 @@ def valid_port(value):
     return port
 
 
-def _resolve_sessions_work_dir(cli_value: Path | None) -> Path | str | None:
-    if cli_value is not None:
-        return cli_value
-    env_workspace = os.environ.get("AGENT_WORKSPACE_CWD", "").strip()
-    if env_workspace:
-        return env_workspace
-    return None
-
-
 def main(
     sessions_work_dir=None,
     port=8765,
@@ -46,9 +37,11 @@ def main(
     merge_workspace_resources=False,
 ):
     """Start the SSE server with bundled frontend (FrontEnd + Backend)."""
+    if sessions_work_dir is None:
+        raise ValueError("sessions_work_dir is required (pass --sessions_work_dir)")
     if merge_workspace_resources:
         os.environ[config.MERGE_WORKSPACE_RESOURCES_ENV] = "1"
-    workspace = config.apply_workspace_cwd(_resolve_sessions_work_dir(sessions_work_dir))
+    workspace = config.apply_workspace_cwd(sessions_work_dir)
     print(f"Agent workspace cwd: {workspace}", flush=True)
     if config.merge_workspace_resources():
         print(
@@ -79,7 +72,7 @@ def main(
 
 def start_sse_bundle():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--sessions_work_dir", type=existing_directory)
+    parser.add_argument("--sessions_work_dir", type=existing_directory, required=True)
     parser.add_argument("--port", type=valid_port, default=8765)
     parser.add_argument(
         "--log-level",
@@ -99,7 +92,7 @@ def start_sse_bundle():
     )
     args = parser.parse_args()
     return main(
-        _resolve_sessions_work_dir(args.sessions_work_dir),
+        args.sessions_work_dir,
         args.port,
         args.log_level,
         merge_workspace_resources=args.merge_workspace_resources,
