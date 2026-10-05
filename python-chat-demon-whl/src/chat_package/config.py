@@ -1,0 +1,360 @@
+# Shared configuration for the python-chat-demon server.
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+# Default model IDs per provider.
+DEFAULT_CLAUDE_MODEL: str = "claude-opus-4-8"
+DEFAULT_GH_MODEL: str = "gpt-5.6-sol"
+
+MCP_CONFIG_FILE: Path = Path(__file__).with_name("mcp.json")
+
+# Fallback skill tree bundled with the package (src/chat_package/skills).
+# Design workspaces prefer <cwd>/.github/skills when that directory exists.
+SKILLS_DIR: Path = Path(__file__).with_name("skills")
+
+# When set (1/true/yes/on), load workspace *and* bundled MCP/skills together.
+# Default is exclusive: workspace path if present, else the chatbot fallback.
+MERGE_WORKSPACE_RESOURCES_ENV = "AGENT_MERGE_WORKSPACE_RESOURCES"
+
+# Design/project directory for agent Read/Bash. Visualizer starts bundle.py
+# with cwd=python-chat-demon; the design path is --sessions_work_dir.
+WORKSPACE_CONFIG: dict[str, Path] = {}
+
+__all__ = [
+    "DEFAULT_CLAUDE_MODEL",
+    "DEFAULT_GH_MODEL",
+    "MCP_CONFIG_FILE",
+    "MERGE_WORKSPACE_RESOURCES_ENV",
+    "SKILLS_DIR",
+    "apply_copilot_skills_env",
+    "apply_workspace_cwd",
+    "count_skill_packages",
+    "get_claude_agent_file",
+    "get_claude_mcp_config_files",
+    "get_claude_skills_dirs",
+    "get_agents_dir",
+    "get_mcp_config_file",
+    "get_mcp_config_files",
+    "get_skills_dir",
+    "get_skills_dirs",
+    "get_workspace_cwd",
+    "get_workspace_root",
+    "load_mcp_servers",
+    "load_mcp_servers_from_files",
+    "load_claude_mcp_servers",
+    "load_mcp_url",
+    "merge_workspace_resources",
+    "resolve_mcp_config_file",
+    "resolve_mcp_config_files",
+    "resolve_skills_dir",
+    "resolve_skills_dirs",
+    "workspace_agents_dir",
+    "workspace_root",
+]
+
+
+def get_workspace_cwd() -> str:
+    """Directory agents should treat as the project (Read/Bash default).
+
+    Return the workspace already published by ``apply_workspace_cwd``. When
+    used standalone, fall back to the process cwd.
+    """
+    return str(WORKSPACE_CONFIG.get("cwd", Path.cwd()))
+
+
+def apply_workspace_cwd(path: Path | str | None = None) -> Path:
+    """Publish the design cwd so every agent backend sees the same workspace."""
+    if path is not None:
+        workspace = Path(path).expanduser().resolve()
+        if not workspace.is_dir():
+            raise FileNotFoundError(
+                f"sessions work directory does not exist or is not a directory: {path}"
+            )
+    else:
+        workspace = Path(get_workspace_cwd())
+    WORKSPACE_CONFIG["cwd"] = workspace
+    return workspace
+
+
+def workspace_root() -> Path:
+    return Path(get_workspace_cwd()).expanduser().resolve()
+
+
+def workspace_agents_dir() -> Path:
+    return workspace_root() / ".github" / "agents"
+
+
+def get_claude_agent_file(agent_name: str = "q1-debug-agent") -> Path:
+    """Return one workspace-local Claude custom-agent profile path."""
+    return workspace_root() / ".claude" / "agents" / f"{agent_name}.md"
+
+
+def merge_workspace_resources() -> bool:
+    """Whether to bundle workspace and chatbot MCP/skills together."""
+    raw = os.environ.get(MERGE_WORKSPACE_RESOURCES_ENV, "").strip().lower()
+    return raw in {"1", "true", "yes", "on"}
+
+
+def _dedupe_paths(paths: list[Path]) -> list[Path]:
+    seen: set[Path] = set()
+    unique: list[Path] = []
+    for path in paths:
+        resolved = path.resolve()
+        if resolved in seen:
+            continue
+        seen.add(resolved)
+        unique.append(path)
+    return unique
+
+
+def resolve_skills_dirs() -> list[Path]:
+    """Skill trees to load.
+
+    Default: ``<workspace>/.github/skills`` if it exists, else ``SKILLS_DIR``.
+    Merge mode: both directories that exist, workspace first.
+    """
+    design_skills = workspace_root() / ".github" / "skills"
+    if merge_workspace_resources():
+        return _dedupe_paths(
+            [path for path in (design_skills, SKILLS_DIR) if path.is_dir()]
+        ) or [design_skills if design_skills.is_dir() else SKILLS_DIR]
+    if design_skills.is_dir():
+        return [design_skills]
+    return [SKILLS_DIR]
+
+
+def get_claude_skills_dirs() -> list[Path]:
+    """Resolve Claude skill trees using Claude's workspace conventions.
+
+    Default behavior mirrors Copilot: prefer ``<workspace>/.claude/skills``
+    when present, otherwise use the bundled Visualizer skill tree. In merge
+    mode both are returned, bundled first and workspace second.
+    """
+    workspace_skills = workspace_root() / ".claude" / "skills"
+    if merge_workspace_resources():
+        return _dedupe_paths(
+            [path for path in (SKILLS_DIR, workspace_skills) if path.is_dir()]
+        ) or [workspace_skills if workspace_skills.is_dir() else SKILLS_DIR]
+    if workspace_skills.is_dir():
+        return [workspace_skills]
+    return [SKILLS_DIR]
+
+
+def resolve_skills_dir() -> Path:
+    """Prefer ``<workspace>/.github/skills``, else the chatbot repo skill tree."""
+    return resolve_skills_dirs()[0]
+
+
+def resolve_mcp_config_files() -> list[Path]:
+    """MCP config files to load.
+
+    Default: ``<workspace>/.vscode/mcp.json`` if it exists, else bundled
+    ``python-chat-demon/mcp.json``. Merge mode: bundled file first as the
+    base set, then the workspace file (same server name is overridden).
+    """
+    design_mcp = workspace_root() / ".vscode" / "mcp.json"
+    if merge_workspace_resources():
+        files = [path for path in (MCP_CONFIG_FILE, design_mcp) if path.is_file()]
+        return _dedupe_paths(files) or [design_mcp if design_mcp.is_file() else MCP_CONFIG_FILE]
+    if design_mcp.is_file():
+        return [design_mcp]
+    return [MCP_CONFIG_FILE]
+
+
+def get_claude_mcp_config_files() -> list[Path]:
+    """Resolve MCP configs using Claude's ``<workspace>/.mcp.json`` path.
+
+    In merge mode the bundled config is loaded first and the workspace config
+    second, so a workspace server replaces a bundled server with the same
+    name. Default behavior remains workspace-preferred with bundled fallback.
+    """
+    workspace_mcp = workspace_root() / ".mcp.json"
+    if merge_workspace_resources():
+        files = [path for path in (MCP_CONFIG_FILE, workspace_mcp) if path.is_file()]
+        return _dedupe_paths(files) or [
+            workspace_mcp if workspace_mcp.is_file() else MCP_CONFIG_FILE
+        ]
+    if workspace_mcp.is_file():
+        return [workspace_mcp]
+    return [MCP_CONFIG_FILE]
+
+
+def resolve_mcp_config_file() -> Path:
+    """Prefer ``<workspace>/.vscode/mcp.json``, else python-chat-demon/mcp.json."""
+    files = resolve_mcp_config_files()
+    design_mcp = workspace_root() / ".vscode" / "mcp.json"
+    if merge_workspace_resources() and design_mcp.is_file():
+        return design_mcp
+    return files[0]
+
+
+def get_workspace_root() -> Path:
+    return workspace_root()
+
+
+def get_skills_dir() -> Path:
+    return resolve_skills_dir()
+
+
+def get_skills_dirs() -> list[Path]:
+    return resolve_skills_dirs()
+
+
+def get_mcp_config_file() -> Path:
+    return resolve_mcp_config_file()
+
+
+def get_mcp_config_files() -> list[Path]:
+    return resolve_mcp_config_files()
+
+
+def get_agents_dir() -> Path:
+    return workspace_agents_dir()
+
+
+def _normalize_mcp_servers_payload(data: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    for key in ("mcpServers", "servers"):
+        nested = data.get(key)
+        if isinstance(nested, dict):
+            return {
+                name: dict(value)
+                for name, value in nested.items()
+                if isinstance(name, str) and isinstance(value, dict)
+            }
+
+    servers: dict[str, dict[str, Any]] = {}
+    for name, value in data.items():
+        if not isinstance(name, str) or not isinstance(value, dict):
+            continue
+        if any(field in value for field in ("type", "transport", "url", "command")):
+            servers[name] = dict(value)
+    if servers:
+        return servers
+    raise ValueError("mcp.json must define MCP servers")
+
+
+def apply_copilot_skills_env(
+    env: dict[str, str],
+    skills_dir: Path | None = None,
+    skills_dirs: list[Path] | None = None,
+) -> dict[str, str]:
+    """Make Copilot CLI load Visualizer SKILL.md packages.
+
+    The SDK takes ``skill_directories=[skills_dir]``. Copilot CLI does not.
+    Extra skill trees are discovered only through ``COPILOT_SKILLS_DIRS``
+    (comma-separated dirs that *contain* skill folders). ``--add-dir`` only
+    loads ``.github/skills`` under that path, so it is not equivalent.
+    """
+    if skills_dirs is not None:
+        targets = skills_dirs
+    elif skills_dir is not None:
+        targets = [skills_dir]
+    else:
+        targets = get_skills_dirs()
+
+    existing = [part.strip() for part in env.get("COPILOT_SKILLS_DIRS", "").split(",") if part.strip()]
+    for target in targets:
+        if not target.is_dir():
+            continue
+        extra = str(target)
+        if extra not in existing:
+            existing.append(extra)
+    if existing:
+        env["COPILOT_SKILLS_DIRS"] = ",".join(existing)
+    return env
+
+
+def count_skill_packages(skills_dir: Path | None = None) -> int:
+    targets = [skills_dir] if skills_dir is not None else get_skills_dirs()
+    total = 0
+    for target in _dedupe_paths([path for path in targets if path is not None]):
+        if not target.is_dir():
+            continue
+        total += sum(
+            1 for child in target.iterdir() if child.is_dir() and (child / "SKILL.md").is_file()
+        )
+    return total
+
+# lm_type values accepted by /chat/{session_id}:
+#   "github copilot", "github copilot cli persistent", "github copilot cli",
+#   "claude cli persistent", "claude sdk agent", "claude agent", "fuse ai",
+#   "dvt llms"
+
+
+def _load_mcp_servers_file(config_file: Path) -> dict[str, dict[str, Any]]:
+    if not config_file.exists():
+        raise FileNotFoundError(f"Missing MCP config file: {config_file}")
+
+    data = json.loads(config_file.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"{config_file} must contain a top-level object")
+    return _normalize_mcp_servers_payload(data)
+
+
+def load_mcp_servers_from_files(
+    config_files: list[Path], *, include_tools: bool = False
+) -> dict[str, dict[str, Any]]:
+    """Merge MCP files in order; later files override duplicate server names."""
+    if not config_files:
+        raise FileNotFoundError("Missing MCP config file")
+
+    servers: dict[str, dict[str, Any]] = {}
+    loaded = False
+    last_missing: Path | None = None
+    for config_file in config_files:
+        if not config_file.exists():
+            last_missing = config_file
+            continue
+        servers.update(_load_mcp_servers_file(config_file))
+        loaded = True
+    if not loaded:
+        missing = last_missing or config_files[0]
+        raise FileNotFoundError(f"Missing MCP config file: {missing}")
+    if include_tools:
+        return {
+            name: (
+                {**server_config, "tools": server_config.get("tools", ["*"])}
+                if "tools" not in server_config
+                else server_config
+            )
+            for name, server_config in servers.items()
+        }
+    return servers
+
+
+def load_mcp_servers(include_tools: bool = False) -> dict[str, dict[str, Any]]:
+    """Load Copilot MCP config from the workspace and/or bundled mcp.json."""
+    return load_mcp_servers_from_files(
+        get_mcp_config_files(), include_tools=include_tools
+    )
+
+
+def load_claude_mcp_servers(
+    include_tools: bool = False,
+) -> dict[str, dict[str, Any]]:
+    """Load Claude MCP config from the workspace and/or bundled mcp.json."""
+    return load_mcp_servers_from_files(
+        get_claude_mcp_config_files(), include_tools=include_tools
+    )
+
+
+def load_mcp_url(server_name: str = "questa-visualizer-service") -> str:
+    """Load the MCP URL for a configured server from mcp.json."""
+    servers = load_mcp_servers()
+    config_file = get_mcp_config_file()
+    try:
+        server = servers[server_name]
+    except KeyError as exc:
+        raise KeyError(
+            f"Missing MCP server '{server_name}' in {config_file}"
+        ) from exc
+
+    url = server.get("url")
+    if not isinstance(url, str) or not url:
+        raise ValueError(f"MCP server '{server_name}' must define a non-empty url")
+    return url

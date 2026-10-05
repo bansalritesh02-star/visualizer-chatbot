@@ -1,0 +1,6 @@
+{
+    "questa-visualizer-service": {
+        "url": "http://localhost:8080/sse/",
+        "type": "sse"
+    }
+}

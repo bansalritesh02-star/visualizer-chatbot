@@ -1,0 +1,3 @@
+recursive-include src/chat_package/static *
+include src/chat_package/mcp.json
+recursive-include src/chat_package/skills *
