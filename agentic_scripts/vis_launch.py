@@ -151,7 +151,7 @@ def cmd_start(args):
     env["AGENT_MERGE_WORKSPACE_RESOURCES"] = q1atk_flag
 
     plugin = os.path.join(visualizer_path, "devapps", "visualizer", "linux_x86_64", "vxcWebEngineChatBot.so")
-    cmd = [simulator, design_bin, qwave_db, f"+external_client+{plugin}", "-do", "view visualizer_chat_window"]
+    cmd = [simulator, design_bin, qwave_db,"+native_ai_support",f"+external_client+{plugin}", "-do", "view visualizer_chat_window"]
 
     print("Running Visualizer")
     print("Launching:", " ".join(cmd))
