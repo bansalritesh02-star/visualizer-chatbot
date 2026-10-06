@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python3.11
 """Convenience wrapper: prepares bundled assets, then builds the wheel.
 
 Runs, in order:

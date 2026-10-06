@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python3.11
 """Copy the shared monorepo ``skills/`` tree into
 ``src/chat_package/skills`` so it gets packaged inside the chat_package
 wheel.

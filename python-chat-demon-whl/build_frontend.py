@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python3.11
 """Build the bundled SPA frontends (vite-app, assistant-ui-app) from the
 monorepo and copy their production ``dist/`` output into
 ``src/chat_package/static/<name>/dist`` so it gets packaged inside the
