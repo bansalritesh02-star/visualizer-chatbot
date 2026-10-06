@@ -1,0 +1,226 @@
+#!/usr/bin/env python3.11
+"""Startup script for initializing the Visualizer chatbot session."""
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+WHEEL_PATH = "/home/rbansal/visualizer-chatbot-dist/chat_package-0.1.0-py3-none-any.whl"
+PACKAGE_NAME = "chat_package"
+
+CONFIG_DIR_NAME = ".chatbot"
+CONFIG_FILE_NAME = "config.json"
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Initialize and launch the Visualizer chatbot session."
+    )
+    subparsers = parser.add_subparsers(dest="command", required=False)
+
+    init_parser = subparsers.add_parser("init", help="Prompt for paths and install the chatbot package.")
+    init_parser.add_argument(
+        "design_path",
+        nargs="?",
+        default=None,
+        help="Path to the design testcase directory. Defaults to pwd if omitted.",
+    )
+    init_parser.add_argument(
+        "visualizer_chat_app_path",
+        nargs="?",
+        default=None,
+        help="Path to the visualizer chat app. Prompted for if omitted.",
+    )
+
+    clean_parser = subparsers.add_parser("clean", help="Remove chatbot package and cleanup installed stuff.")
+    clean_parser.add_argument(
+        "design_path",
+        nargs="?",
+        default=None,
+        help="Path to the design testcase directory. Defaults to pwd if omitted.",
+    )
+
+    verify_parser = subparsers.add_parser("verify", help="Check whether the chatbot package is installed.")
+    verify_parser.add_argument(
+        "design_path",
+        nargs="?",
+        default=None,
+        help="Path to the design testcase directory. Defaults to pwd if omitted.",
+    )
+
+    subparsers.add_parser("help", help="Show this help message and exit.")
+
+    args = parser.parse_args(argv)
+    if args.command is None or args.command == "help":
+        parser.print_help()
+        sys.exit(0)
+    return args
+
+
+def prompt_path(question, default=None, must_exist=True):
+    """Ask the user for a filesystem path, re-prompting until it exists."""
+    prompt = f"{question} [{default}]: " if default else f"{question}: "
+    while True:
+        answer = input(prompt).strip() or default
+        answer = os.path.expanduser(answer) if answer else answer
+        if not answer:
+            print("Path cannot be empty. Please try again.")
+        elif must_exist and not os.path.exists(answer):
+            print(f"Path does not exist: {answer!r}. Please try again.")
+        else:
+            return answer
+
+
+# def is_package_installed(pip_path, package_name):
+#     """Return True if `package_name` is already installed in pip_path's venv."""
+#     result = subprocess.run(
+#         [pip_path, "show", package_name],
+#         stdout=subprocess.DEVNULL,
+#         stderr=subprocess.DEVNULL,
+#     )
+#     return result.returncode == 0
+
+
+def is_uv_package_installed(design_path, package_name):
+    """Return True if `package_name` is already installed in design_path's uv venv."""
+    venv_python = os.path.join(design_path, ".venv", "bin", "python")
+    if not os.path.exists(venv_python):
+        return False
+    result = subprocess.run(
+        ["uv", "pip", "show", "--python", venv_python, package_name],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    return result.returncode == 0
+
+
+def run_cmd(cmd, cwd=None, check=True):
+    """Print then run a subprocess command."""
+    location = f" (in {cwd})" if cwd else ""
+    print(f"Running: {' '.join(cmd)}{location}")
+    return subprocess.run(cmd, cwd=cwd, check=check)
+
+
+def config_path():
+    return os.path.join(os.getcwd(), CONFIG_DIR_NAME, CONFIG_FILE_NAME)
+
+
+def load_config():
+    """Return the .chatbot/config.json contents from pwd, or {} if absent."""
+    path = config_path()
+    if not os.path.exists(path):
+        return {}
+    with open(path) as f:
+        return json.load(f)
+
+
+def save_config(wheel_path, package_name, venv_path, design_path):
+    """Write wheel/package/venv/design settings to .chatbot/config.json in pwd."""
+    path = config_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        json.dump(
+            {
+                # "toolkit_path": toolkit_path,  # no longer required
+                "wheel_path": wheel_path,
+                "package_name": package_name,
+                "venv_path": venv_path,
+                "design_path": design_path,
+            },
+            f,
+            indent=2,
+        )
+    print(f"Saved config to {path}")
+
+def cmd_init(args):
+    config = load_config()
+
+    if args.design_path is None:
+        args.design_path = prompt_path("Path to the design testcase directory", default=os.getcwd())
+    args.design_path = os.path.abspath(args.design_path)
+
+    #if args.visualizer_chat_app_path is None:
+    #    args.visualizer_chat_app_path = prompt_path("Path to the visualizer chat app")
+
+    wheel_path = prompt_path(
+        "Path to the chat_package wheel",
+        default=config.get("wheel_path", WHEEL_PATH),
+    )
+
+    print(f"Design path: {args.design_path}")
+    #print(f"Visualizer chat app path: {args.visualizer_chat_app_path}")
+
+    if is_uv_package_installed(args.design_path, PACKAGE_NAME):
+        print(f"{PACKAGE_NAME} already installed in {args.design_path}; skipping uv setup.")
+    else:
+        pyproject_path = os.path.join(args.design_path, "pyproject.toml")
+        if not os.path.exists(pyproject_path):
+            run_cmd(["uv", "init"], cwd=args.design_path)
+
+        venv_dir = os.path.join(args.design_path, ".venv")
+        if os.path.exists(venv_dir):
+            print(f"Existing venv found at {venv_dir}; overwriting it.")
+        run_cmd(["uv", "venv", "--clear"], cwd=args.design_path)
+
+        run_cmd(["uv", "pip", "install", wheel_path], cwd=args.design_path)
+
+    save_config(wheel_path, PACKAGE_NAME, os.path.join(args.design_path, ".venv"), args.design_path)
+
+    return 0
+
+
+def cmd_clean(args):
+    if args.design_path is None:
+        args.design_path = prompt_path("Path to the design testcase directory", default=os.getcwd())
+    args.design_path = os.path.abspath(args.design_path)
+
+    # toolkit_path = prompt_path(
+    #     "Path to the QuestaOneAgenticToolkit installation",
+    #     default=config.get("toolkit_path", DEFAULT_TOOLKIT_PATH),
+    # )
+    # pip_path = os.path.join(toolkit_path, "bin", ".venv", "bin", "pip")
+
+    venv_dir = os.path.join(args.design_path, ".venv")
+    print(f"Cleaning uv venv (removing {venv_dir})...")
+    shutil.rmtree(venv_dir, ignore_errors=True)
+
+    chatbot_dir = os.path.dirname(config_path())
+    print(f"Removing {chatbot_dir}...")
+    shutil.rmtree(chatbot_dir, ignore_errors=True)
+
+    return 0
+
+def cmd_verify(args):
+    if args.design_path is None:
+        args.design_path = prompt_path("Path to the design testcase directory", default=os.getcwd())
+    args.design_path = os.path.abspath(args.design_path)
+
+    venv_python = os.path.join(args.design_path, ".venv", "bin", "python")
+    if is_uv_package_installed(args.design_path, PACKAGE_NAME):
+        print(f"{PACKAGE_NAME} is installed:")
+        subprocess.run(["uv", "pip", "show", "--python", venv_python, PACKAGE_NAME])
+        return 0
+
+    print(f"{PACKAGE_NAME} is NOT installed in {args.design_path}.")
+    return 1
+
+
+def main(argv=None):
+    args = parse_args(argv)
+
+    if args.command == "init":
+        return cmd_init(args)
+    if args.command == "clean":
+        return cmd_clean(args)
+    if args.command == "verify":
+        return cmd_verify(args)
+
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+
