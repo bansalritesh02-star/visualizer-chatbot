@@ -191,6 +191,33 @@ body,
   margin-bottom: 16px;
 }
 
+.aui-tool-tree-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  justify-content: flex-start;
+  gap: 6px;
+  margin: 0;
+  padding: 4px 0 8px;
+  background: var(--bg-app);
+}
+
+.aui-tool-tree-toolbar-btn {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-input);
+  color: var(--color-text);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.aui-tool-tree-toolbar-btn:hover {
+  background: var(--bg-code-inline);
+}
+
 .aui-message-list:empty {
   display: none;
 }

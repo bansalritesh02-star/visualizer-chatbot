@@ -515,7 +515,7 @@ function App() {
       createUserMessage(text),
       createAssistantMessage({
         isStreaming: true,
-        segments: [createStatusSegment(`Starting ${selectedAgent}…`)],
+        segments: [createStatusSegment(`Running ${selectedAgent}…`)],
       }),
     ])
     if (streamMode) {

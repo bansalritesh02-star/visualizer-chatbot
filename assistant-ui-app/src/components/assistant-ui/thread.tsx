@@ -18,6 +18,7 @@ import { useEffect, useRef, useState, type FC } from 'react'
 import { useVisualizerChatStore } from '@/runtime/VisualizerChatProvider'
 import { MarkdownText } from './markdown-text'
 import { ToolFallback } from './tool-fallback'
+import { ToolTreeControlProvider, useToolTreeControl } from './tool-tree-control'
 
 type BrowserSpeechRecognition = {
   continuous: boolean
@@ -45,6 +46,40 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | undefined {
 }
 
 const isEmptyThread = (s: AssistantState) => s.thread.messages.length === 0
+
+function threadHasToolCalls(messages: AssistantState['thread']['messages']): boolean {
+  return messages.some((message) => {
+    if (message.role !== 'assistant' || !Array.isArray(message.content)) return false
+    return message.content.some((part) => part.type === 'tool-call')
+  })
+}
+
+function ToolTreeToolbar() {
+  const control = useToolTreeControl()
+  const hasToolCalls = useAuiState((s) => threadHasToolCalls(s.thread.messages))
+  if (!control || !hasToolCalls) return null
+
+  return (
+    <div className="aui-tool-tree-toolbar">
+      <button
+        type="button"
+        className="aui-tool-tree-toolbar-btn"
+        onClick={() => control.setAll('collapsed')}
+        title="Collapse all tool arguments and results"
+      >
+        Collapse all
+      </button>
+      <button
+        type="button"
+        className="aui-tool-tree-toolbar-btn"
+        onClick={() => control.setAll('expanded')}
+        title="Expand all tool arguments and results"
+      >
+        Expand all
+      </button>
+    </div>
+  )
+}
 
 function ActivitySpinner() {
   // Pure CSS spinner — more reliable in Qt WebEngine than Lucide SVG animation.
@@ -131,6 +166,14 @@ function WorkingStatus() {
 }
 
 export const Thread: FC = () => {
+  return (
+    <ToolTreeControlProvider>
+      <ThreadView />
+    </ToolTreeControlProvider>
+  )
+}
+
+const ThreadView: FC = () => {
   const isEmpty = useAuiState(isEmptyThread)
 
   return (
@@ -142,6 +185,7 @@ export const Thread: FC = () => {
           </AuiIf>
 
           <div className="aui-message-list">
+            <ToolTreeToolbar />
             <ThreadPrimitive.Messages>{() => <ThreadMessage />}</ThreadPrimitive.Messages>
             {/* In-flow indicator (vite-app style) so Qt sticky footers cannot clip it. */}
             <WorkingStatus />

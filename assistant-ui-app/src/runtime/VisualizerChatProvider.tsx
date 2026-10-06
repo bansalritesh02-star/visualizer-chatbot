@@ -179,7 +179,7 @@ export function VisualizerChatProvider({ children }: VisualizerChatProviderProps
         { role: 'user', content: [{ type: 'text', text: trimmed }] },
         {
           role: 'assistant',
-          content: [{ type: 'text', text: `Starting ${selectedAgentRef.current}…` }],
+          content: [{ type: 'text', text: `Running ${selectedAgentRef.current}…` }],
           status: { type: 'running' },
         },
       ])

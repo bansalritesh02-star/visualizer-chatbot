@@ -1,6 +1,7 @@
 import type { ToolCallMessagePartComponent } from '@assistant-ui/react'
 import { CheckIcon, ChevronDownIcon, LoaderIcon, XCircleIcon } from 'lucide-react'
-import { memo, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
+import { useToolTreeControl } from './tool-tree-control'
 
 function formatValue(value: unknown): string {
   if (typeof value === 'string') return value
@@ -40,7 +41,17 @@ const ToolFallbackImpl: ToolCallMessagePartComponent = ({
   const isRunning = statusType === 'running' || progressStatus === 'running'
   const isFailed =
     statusType === 'incomplete' || isError || progressStatus === 'error' || progressStatus === 'failed'
-  const [open, setOpen] = useState(isRunning || isFailed)
+  const treeControl = useToolTreeControl()
+  const treeMode = treeControl?.mode ?? 'auto'
+  const treeModeNonce = treeControl?.nonce ?? 0
+  const [open, setOpen] = useState(() =>
+    treeMode === 'collapsed' ? false : treeMode === 'expanded' ? true : isRunning || isFailed,
+  )
+
+  useEffect(() => {
+    if (treeMode === 'collapsed') setOpen(false)
+    else if (treeMode === 'expanded') setOpen(true)
+  }, [treeMode, treeModeNonce])
 
   const Icon = isRunning ? LoaderIcon : isFailed ? XCircleIcon : CheckIcon
 
