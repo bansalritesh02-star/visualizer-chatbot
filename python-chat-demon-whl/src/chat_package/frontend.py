@@ -3,11 +3,14 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-# Two SPA frontends are bundled and served at the same time:
-#   /     -> vite-app          (default)
-#   /v2   -> assistant-ui-app
-DEFAULT_FRONTEND = "vite-app"
-V2_FRONTEND = "assistant-ui-app"
+# Two SPA frontends are bundled and served at the same time, at / (first) and
+# /v2 (second). CHAT_FRONTEND picks which one is served first:
+#   CHAT_FRONTEND=vite-app         -> vite-app at /, assistant-ui-app at /v2 (default)
+#   CHAT_FRONTEND=assistant-ui-app -> assistant-ui-app at /, vite-app at /v2
+CHAT_FRONTEND_ENV = "CHAT_FRONTEND"
+VITE_FRONTEND = "vite-app"
+ASSISTANT_UI_FRONTEND = "assistant-ui-app"
+ALLOWED_FRONTENDS = (VITE_FRONTEND, ASSISTANT_UI_FRONTEND)
 V2_PREFIX = "/v2"
 
 RESERVED_PREFIXES = (
@@ -19,6 +22,20 @@ RESERVED_PREFIXES = (
     "health",
     "assets",
 )
+
+
+def _resolve_frontend_order():
+    """Return (first, second) frontend names, first served at /, second at /v2."""
+    name = os.environ.get(CHAT_FRONTEND_ENV, VITE_FRONTEND).strip() or VITE_FRONTEND
+    if name not in ALLOWED_FRONTENDS:
+        print(
+            f"Warning: {CHAT_FRONTEND_ENV}={name!r} is not supported "
+            f"(expected one of {ALLOWED_FRONTENDS}); falling back to {VITE_FRONTEND}",
+            flush=True,
+        )
+        name = VITE_FRONTEND
+    second = ASSISTANT_UI_FRONTEND if name == VITE_FRONTEND else VITE_FRONTEND
+    return name, second
 
 
 def _dist_path(frontend_name: str) -> str:
@@ -59,10 +76,11 @@ def _serve_spa(dist_path: str, rel_path: str, asset_prefix: str = None):
 
 def setup_frontend(app: FastAPI):
     """Configure FastAPI app to serve both bundled SPA dists and their static assets."""
-    default_dist = _dist_path(DEFAULT_FRONTEND)
-    v2_dist = _dist_path(V2_FRONTEND)
+    first_frontend, second_frontend = _resolve_frontend_order()
+    default_dist = _dist_path(first_frontend)
+    v2_dist = _dist_path(second_frontend)
 
-    for name, dist_path in ((DEFAULT_FRONTEND, default_dist), (V2_FRONTEND, v2_dist)):
+    for name, dist_path in ((first_frontend, default_dist), (second_frontend, v2_dist)):
         if not os.path.exists(dist_path):
             print(f"Warning: dist path not found at {dist_path}", flush=True)
             print(
@@ -72,8 +90,8 @@ def setup_frontend(app: FastAPI):
                 flush=True,
             )
 
-    print(f"Serving bundled frontend from {DEFAULT_FRONTEND}/dist at /", flush=True)
-    print(f"Serving bundled frontend from {V2_FRONTEND}/dist at {V2_PREFIX}", flush=True)
+    print(f"Serving bundled frontend from {first_frontend}/dist at /", flush=True)
+    print(f"Serving bundled frontend from {second_frontend}/dist at {V2_PREFIX}", flush=True)
 
     default_assets_path = os.path.join(default_dist, "assets")
     if os.path.exists(default_assets_path):
