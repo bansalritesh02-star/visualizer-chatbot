@@ -92,8 +92,8 @@ TEST="cd $DESIGN_TESTCASE_PATH ; rm -rf .qsim/ ~/.qsim/ ; qsim design.bin gold.q
 
 
 # CONFIGURATION SECTION - Customize these variables
-CHAT_DAEMON_PATH=$VISUALIZER_CHAT_APP_PATH/python-chat-demon  # Directory for Chat Daemon
-export VISUALIZER_PATH CHAT_DAEMON_PATH
+CHAT_DAEMON_PACKAGE_PATH=$VISUALIZER_CHAT_APP_PATH  # Directory/file for Chat Daemon
+#export PYTHONPATH="$CHAT_DAEMON_PACKAGE_PATH/.venv/lib64/python3.11/site-packages/"
 
 # ============================================================================
 # SCRIPT LOGIC - run Visualizer/QSIM directly in this shell (no extra csh/tab)
@@ -102,10 +102,19 @@ export VISUALIZER_PATH CHAT_DAEMON_PATH
 echo "Running Visualizer"
 
 export PATH="$VISUALIZER_PATH/modeltech/linux_x86_64:$PATH"
-export VIS_AGENT_PYTHON="/home/$USER/python_custom_venvs/python_agentic_package_09_09_2026_v1/venv/bin/python3"
 export VIS_GRPC_PORT=50051
+
+export VISUALIZER_CHATBOT_BACKEND="$CHAT_DAEMON_PACKAGE_PATH"
 export VIS_START_MCP_SERVER=1
-export VISUALIZER_CHATBOT_BACKEND="$CHAT_DAEMON_PATH"
+#if .q1atk then 1 else 0
+#export VIS_SKIP_SERVER_MCP_TOOLS 1
+export CHAT_FRONTEND="assistant-ui-app"
+#export CHAT_FRONTEND="vite-app"
+#export VIS_AGENT_PYTHON="/home/$USER/python_custom_venvs/python_agentic_package_09_09_2026_v1/venv/bin/python3"
+export VIS_AGENT_PYTHON="$CHAT_DAEMON_PACKAGE_PATH/.venv/bin/python3"
+
+#export AGENT_WORKSPACE_CWD="$DESIGN_TESTCASE_PATH" 
+#if .q1atk then 1 else 0
 export AGENT_MERGE_WORKSPACE_RESOURCES=1
 
 eval "$TEST +external_client+$VISUALIZER_PATH/devapps/visualizer/linux_x86_64/vxcWebEngineChatBot.so"
