@@ -120,6 +120,8 @@ def cmd_start(args):
     if not mti_home:
         print("MTI_HOME is not set. Please export MTI_HOME before running this script.", file=sys.stderr)
         return 1
+    # trim the trailing slashes.
+    mti_home = mti_home.rstrip("/")
     visualizer_path = os.path.dirname(mti_home)
 
     # q1atk init creates a .q1atk dir in the project root; its presence selects q1atk mode.
