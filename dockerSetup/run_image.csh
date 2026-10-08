@@ -22,10 +22,10 @@ docker run -it \
     -v /tmp/.X11-unix:/tmp/.X11-unix \
     -v ${DOCKER_XAUTH}:/tmp/.docker.xauth:ro \
     -v /u/release/q1sfv/V2026.2.linux_x86_64:/mnt/q1sfv:ro \
-    -v /u/prod_dev/qdc/0.0.3/visualizer:/mnt/qdc:ro \
+    -v /u/prod_dev/qdc:/u/prod_dev/qdc:ro \
     -v /u/release/q1atk/models:/mnt/q1atk_models:ro \
-    -v /bata/rbansal:/bata/rbansal \
-    -v /bata/asingh:/bata/asingh \
+    -v /bata/${USER}:/bata/${USER} \
+    -v /home/${USER}:/home/${USER} \
     -v /u/release/q1atk:/u/release/q1atk:ro \
     --net=host \
     dvt-dockers.wv.mentorg.com:5000/va/base-images/rockylinux-chatbot:1
