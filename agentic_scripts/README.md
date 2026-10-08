@@ -30,7 +30,7 @@ Installs the `chat_package` wheel into a `uv`-managed virtual environment for a 
 
 What it does:
 1. Resolves `design_path` to an absolute path (prompts if not given, default = `pwd`).
-2. Prompts for the path to the `chat_package` wheel file, defaulting to the previously saved value in `.chatbot/config.json`, or `/home/rbansal/visualizer-chatbot-dist/chat_package-0.1.0-py3-none-any.whl` if none saved yet.
+2. Prompts for the folder containing the `chat_package` wheel, defaulting to the previously saved value in `.chatbot/config.json`, or `/home/rbansal/visualizer-chatbot-dist` if none saved yet. The `.whl` file is auto-detected inside that folder (prompts you to pick one if the folder has more than one `.whl`).
 3. Checks whether `chat_package` is already installed in `design_path/.venv` via `uv pip show`; if so, skips setup.
 4. Otherwise:
    - Runs `uv init` in `design_path` if no `pyproject.toml` exists there yet.

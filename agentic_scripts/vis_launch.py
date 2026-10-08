@@ -4,6 +4,7 @@ import argparse
 import glob
 import json
 import os
+import readline  # noqa: F401  # enables backspace/arrow-key line editing for input()
 import subprocess
 import sys
 
@@ -17,6 +18,17 @@ CONFIG_PATH = os.path.join(os.getcwd(), ".chatbot", "config.json")
 CYAN = "\033[96m"
 YELLOW = "\033[93m"
 RESET = "\033[0m"
+
+# readline needs \001/\002 (RL_PROMPT_START/END_IGNORE) around non-printing escape codes
+# in input() prompts, otherwise it miscounts the visible prompt width and corrupts
+# cursor-position tracking, which breaks backspace/arrow-key editing.
+_RL_IGNORE_START = "\001"
+_RL_IGNORE_END = "\002"
+
+
+def _rl_safe(code):
+    """Wrap an ANSI escape code so readline ignores it when sizing the input() prompt."""
+    return f"{_RL_IGNORE_START}{code}{_RL_IGNORE_END}"
 
 
 def parse_args(argv=None):
@@ -35,7 +47,8 @@ def parse_args(argv=None):
 def prompt_with_default(question, default):
     """Ask the user a question, returning their answer or the given default."""
     suffix = f" [{default}]" if default else ""
-    answer = input(f"{CYAN}{question}{suffix}: {RESET}").strip()
+    prompt = f"{_rl_safe(CYAN)}{question}{suffix}: {_rl_safe(RESET)}"
+    answer = input(prompt).strip()
     return answer or default
 
 

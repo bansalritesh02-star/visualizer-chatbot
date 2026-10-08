@@ -2,13 +2,15 @@
 """Startup script for initializing the Visualizer chatbot session."""
 
 import argparse
+import glob
 import json
 import os
+import readline  # noqa: F401  # enables backspace/arrow-key line editing for input()
 import shutil
 import subprocess
 import sys
 
-WHEEL_PATH = "/home/rbansal/visualizer-chatbot-dist/chat_package-0.1.0-py3-none-any.whl"
+WHEEL_DIR = "/home/rbansal/visualizer-chatbot-dist"
 PACKAGE_NAME = "chat_package"
 
 CONFIG_DIR_NAME = ".chatbot"
@@ -71,7 +73,30 @@ def prompt_path(question, default=None, must_exist=True):
         elif must_exist and not os.path.exists(answer):
             print(f"Path does not exist: {answer!r}. Please try again.")
         else:
-            return answer
+            # Resolve relative to the cwd at prompt-time, since callers may later
+            # run commands with a different `cwd` (e.g. the design directory).
+            return os.path.abspath(answer)
+
+
+def prompt_wheel_path(default_dir):
+    """Ask for a folder containing the chat_package wheel and resolve the .whl file inside it."""
+    while True:
+        wheel_dir = prompt_path("Path to the folder containing the chat_package wheel", default=default_dir)
+        candidates = sorted(glob.glob(os.path.join(wheel_dir, "*.whl")))
+        if len(candidates) == 1:
+            return candidates[0]
+        if not candidates:
+            print(f"No .whl file found in {wheel_dir!r}. Please try again.")
+            default_dir = wheel_dir
+            continue
+        print(f"Multiple .whl files found in {wheel_dir!r}:")
+        for i, candidate in enumerate(candidates, start=1):
+            print(f"  {i}. {os.path.basename(candidate)}")
+        choice = input("Choose a wheel [1]: ").strip() or "1"
+        if choice.isdigit() and 1 <= int(choice) <= len(candidates):
+            return candidates[int(choice) - 1]
+        print("Invalid choice. Please try again.")
+        default_dir = wheel_dir
 
 
 # def is_package_installed(pip_path, package_name):
@@ -126,6 +151,7 @@ def save_config(wheel_path, package_name, venv_path, design_path):
             {
                 # "toolkit_path": toolkit_path,  # no longer required
                 "wheel_path": wheel_path,
+                "wheel_dir": os.path.dirname(wheel_path),
                 "package_name": package_name,
                 "venv_path": venv_path,
                 "design_path": design_path,
@@ -145,10 +171,8 @@ def cmd_init(args):
     #if args.visualizer_chat_app_path is None:
     #    args.visualizer_chat_app_path = prompt_path("Path to the visualizer chat app")
 
-    wheel_path = prompt_path(
-        "Path to the chat_package wheel",
-        default=config.get("wheel_path", WHEEL_PATH),
-    )
+    default_wheel_dir = config.get("wheel_dir") or os.path.dirname(config.get("wheel_path", "")) or WHEEL_DIR
+    wheel_path = prompt_wheel_path(default_wheel_dir)
 
     print(f"Design path: {args.design_path}")
     #print(f"Visualizer chat app path: {args.visualizer_chat_app_path}")
