@@ -28,6 +28,4 @@ docker run -it \
     -v /bata/asingh:/bata/asingh \
     -v /u/release/q1atk:/u/release/q1atk:ro \
     --net=host \
-    rockylinux-chatbot
-
     dvt-dockers.wv.mentorg.com:5000/va/base-images/rockylinux-chatbot:1
