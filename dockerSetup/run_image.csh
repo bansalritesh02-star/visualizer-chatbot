@@ -16,6 +16,9 @@ chmod 644 $DOCKER_XAUTH
 docker run -it \
     -e DISPLAY=$DISP \
     -e XAUTHORITY=/tmp/.docker.xauth \
+    -e QTWEBENGINE_CHROMIUM_FLAGS="--no-sandbox --disable-gpu" \
+    -e QTWEBENGINE_DISABLE_SANDBOX=1 \
+    --security-opt seccomp=unconfined \
     -v /tmp/.X11-unix:/tmp/.X11-unix \
     -v ${DOCKER_XAUTH}:/tmp/.docker.xauth:ro \
     -v /u/release/q1sfv/V2026.2.linux_x86_64:/mnt/q1sfv:ro \
@@ -25,4 +28,6 @@ docker run -it \
     -v /bata/asingh:/bata/asingh \
     -v /u/release/q1atk:/u/release/q1atk:ro \
     --net=host \
+    rockylinux-chatbot
+
     dvt-dockers.wv.mentorg.com:5000/va/base-images/rockylinux-chatbot:1

@@ -77,7 +77,7 @@ RUN curl -L -o /tmp/node.tar.gz https://nodejs.org/dist/v20.18.0/node-v20.18.0-l
 ENV PATH="/usr/local/bin:${PATH}"
 
 # Additional packages (append here to avoid rebuilding earlier layers)
-RUN dnf install -y mesa-libGL mesa-dri-drivers libxkbcommon libxkbcommon-x11 xcb-util xcb-util-image xcb-util-keysyms xcb-util-renderutil xcb-util-wm libXcomposite libXcursor libXdamage libXrandr libXtst libXinerama && dnf clean all && rm -rf /var/cache/dnf
+RUN dnf install -y mesa-libGL mesa-dri-drivers libxkbcommon libxkbcommon-x11 xcb-util xcb-util-image xcb-util-keysyms xcb-util-renderutil xcb-util-wm libXcomposite libXcursor libXdamage libXrandr libXtst libXinerama nss at-spi2-atk alsa-lib libdrm libgbm && dnf clean all && rm -rf /var/cache/dnf
 
 # Install Google Chrome
 RUN dnf install -y \
