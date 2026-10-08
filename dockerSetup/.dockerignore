@@ -1,0 +1,7 @@
+a1tk_installation/
+visualizer_chatbot/
+.ssh/
+*.md
+run_image.csh
+build_image.csh
+.dockerignore
