@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=69", "wheel", "grpcio-tools==1.71.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "visualizer_mcp"
+version = "0.1.0"
+description = "MCP server for Questa Visualizer gRPC services"
+authors = [
+    { name="ritesh bansal", email="ritesh.bansal@siemens.com" },
+    { name="amarpal singh", email="amarpal.singh@siemens.com" }
+]
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "grpcio>=1.71.0,<2",
+    "protobuf>=5.29.0,<6",
+    "mcp>=1.9.0,<2",
+]
+
+[project.scripts]
+visualizer-mcp = "visualizer_mcp.mcp_server:main"
+
+[tool.setuptools]
+packages = ["visualizer_mcp"]
+package-dir = {visualizer_mcp = "src"}
+
+[tool.setuptools.package-data]
+visualizer_mcp = ["*.pyi"]

@@ -1,0 +1,81 @@
+syntax = "proto3";
+package questa.design.v1;
+
+import "design_service_messages.proto";
+import "version_common.proto";
+
+
+// Questa Design Service — provides read-only access to the elaborated
+// design hierarchy (modules, instances, signals) loaded from a design
+// database.  All RPCs are unary request/response.
+
+service questaDesignService {
+    // Return the API version of this service (can also be used to quickly test connectivity).
+    rpc GetVersion(questa.common.v1.GetVersionRequest) returns (questa.common.v1.GetVersionReply) {
+        option(questa.common.v1.privilege) = 1;
+    }
+
+    // ------------------------------------------------------------
+    //  Module queries
+    // ------------------------------------------------------------
+
+    // Return the top-level modules in the loaded design matching an optional filter.
+    rpc GetTopModules(GetTopModulesReq) returns (GetTopModulesResp) {
+        option(questa.common.v1.privilege) = 1;
+    }
+
+    // Return summary information for a single module definition.
+    rpc GetModuleInfo(GetModuleInfoReq) returns (GetModuleInfoResp) {
+        option(questa.common.v1.privilege) = 1;
+    }
+
+    // Return all modules present in the loaded design
+    rpc GetModules(GetModulesRequest) returns (GetModulesResponse) {
+        option(questa.common.v1.privilege) = 1;
+    }
+
+    // ------------------------------------------------------------
+    //  Instance / hierarchy queries
+    // ------------------------------------------------------------
+
+    // Return the immediate child instances of a given module scope.
+    rpc GetChildInst(GetChildInstReq) returns (GetChildInstResp) {
+        option(questa.common.v1.privilege) = 1;
+    }
+
+    // Return all instances of a given design unit (module definition).
+    rpc GetDUInstances(GetDUInstancesReq) returns (GetDUInstancesResp) {
+        option(questa.common.v1.privilege) = 2;
+    }
+
+    // Return source-file location information for an instance.
+    rpc GetInstanceSrcInfo(GetInstanceSrcInfoRequest) returns (GetInstanceSrcInfoResponse) {
+        option(questa.common.v1.privilege) = 1;
+    }
+
+    // ------------------------------------------------------------
+    //  Signal / variable queries
+    // ------------------------------------------------------------
+
+    // Return signals and variables within a given scope (paginated).
+    rpc GetVariables(GetVariablesRequest) returns (GetVariablesResponse) {
+        option(questa.common.v1.privilege) = 1;
+    }
+
+    // Look up a signal by its hierarchical name.
+    rpc FindSignalByName(FindSignalByNameRequest) returns (FindSignalByNameResponse) {
+        option(questa.common.v1.privilege) = 2;
+    }
+
+    // Return detailed properties for a specific variable/signal.
+    rpc GetVariableProperty(GetVariablePropertyRequest) returns (GetVariablePropertyResponse) {
+        option(questa.common.v1.privilege) = 1;
+    }
+
+    // Expand a signal into its child items (struct members, packed/unpacked
+    // array elements, or large-bus bit-slices).
+    rpc GetSignalExpansion(GetSignalExpansionRequest) returns (GetSignalExpansionResponse) {
+        option(questa.common.v1.privilege) = 1;
+    }
+
+}

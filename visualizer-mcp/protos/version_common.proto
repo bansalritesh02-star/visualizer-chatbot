@@ -1,0 +1,18 @@
+syntax = "proto3";
+
+package questa.common.v1;
+import "google/protobuf/descriptor.proto";
+// Shared version messages for all Questa gRPC services.
+
+message GetVersionRequest {
+}
+
+message GetVersionReply {
+    uint32          major      = 1;  // API major version (bump on breaking changes)
+    uint32          minor      = 2;  // API minor version (bump on additive changes)
+    optional string build_info = 3;  // Build metadata (CL number, date)
+}
+
+extend google.protobuf.MethodOptions {
+    uint32 privilege = 50001;
+}

@@ -1,0 +1,109 @@
+syntax = "proto3";
+import "questa_time_common.proto";
+
+package questa.wave.v1;
+
+enum StatusCode {
+    STATUS_SUCCESS                          = 0;
+    STATUS_ERROR_INVALID_TAG                = 1;
+    STATUS_ERROR_SIGNAL_NOT_FOUND           = 2;
+    STATUS_ERROR_NO_WAVEFORM_LOADED         = 3;
+    STATUS_ERROR_FILE_NOT_FOUND             = 4;
+    STATUS_ERROR_INVALID_TIMESPAN           = 5;
+    STATUS_ERROR_WAVEFORM_FILE_MODIFIED     = 6;
+    STATUS_ERROR_TAG_MISSING                = 7;
+    STATUS_ERROR_INVALID_RADIX              = 8;
+    STATUS_ERROR_SIGNAL_SIZE_MISMATCH       = 9;
+    STATUS_ERROR_SIGNAL_TYPE_MISMATCH       = 10;
+}
+
+message Status {
+    StatusCode code    = 1;
+    optional string     message = 2;
+}
+
+message WaveformInfo {
+    WaveformTag tag      = 1;
+    string      filename = 2;
+}
+
+// Radix types — values are kept in sync with wave_def.h macro constants
+// so they can be cast directly to uint and passed to mGetValueStr.
+enum RadixType {
+    RADIX_NONE                  = 0;   // NO_RADIX: let mGetValueStr use the signal default
+    RADIX_BIN                   = 1;
+    RADIX_HEX                   = 2;
+    RADIX_OCT                   = 3;
+    RADIX_DEC                   = 4;
+    RADIX_INT                   = 5;
+    RADIX_STRING                = 6;
+    // 7 (REAL_RADIX) removed — fatal for vector/bus signals
+    RADIX_MNEM                  = 8;
+    RADIX_SIGNED                = 9;
+    RADIX_SIGNED_HEX            = 10;
+    RADIX_ONES_HEX              = 11;
+    RADIX_TWOS_HEX              = 12;
+    RADIX_SIGNED_DEC            = 13;
+    RADIX_ONES_DEC              = 14;
+    RADIX_TWOS_DEC              = 15;
+    RADIX_SIGNED_BIN            = 16;
+    RADIX_ONES_BIN              = 17;
+    RADIX_TWOS_BIN              = 18;
+    RADIX_ABS_HEX               = 19;
+    RADIX_ABS_DEC               = 20;
+    RADIX_ABS_BIN               = 21;
+    RADIX_UNSIGNED_HEX          = 22;
+    RADIX_UNSIGNED_DEC          = 23;
+    RADIX_UNSIGNED_BIN          = 24;
+    RADIX_UNSIGNED_OCT          = 25;
+    RADIX_TRANSACTION           = 26;
+    RADIX_UNSIGNED_FIXED_POINT  = 27;
+    RADIX_SIGNED_FIXED_POINT    = 28;
+    RADIX_FLOATING_POINT        = 29;  // requires a custom radix configured server-side
+    RADIX_STRENGTH              = 30;  // for signal-strength signals; remapped for others
+    RADIX_SYMBOLIC              = 31;  // remapped to BIN or INT based on signal type
+}
+
+message WaveformTag {
+    string tag = 1;
+}
+
+message WaveCompareSignal {
+    optional WaveformTag tag    = 1;
+    SignalName           signal = 2;
+}
+
+message SignalName {
+    string SignalName = 1;
+}
+
+message SignalNameList {
+    repeated string names = 1;
+}
+
+message LogFile {
+    string file = 1;
+}
+
+message Change {
+    double time  = 1;
+    string value = 2;
+}
+
+message ChangeMapEntry {
+    string          signal_name = 1;
+    repeated Change changes     = 2;
+}
+
+message SignalStatistics {
+    string signal_name    = 1;
+    double first_activity = 2;
+    double last_activity  = 3;
+    uint64 toggle_count   = 4;
+}
+
+message WaveDiffEntry {
+    double time   = 1;
+    string value1 = 2;    // Value of signal1 at diff time
+    string value2 = 3;    // Value of signal2 at diff time
+}

@@ -1,0 +1,31 @@
+syntax = "proto3";
+
+package questa.di.v1;
+
+import "di_service_messages.proto";
+import "version_common.proto";
+
+// Questa DI (Design Intelligence) Service — provides driver/receiver
+// analysis for signals and nets in the loaded design.  All RPCs are unary.
+
+service questaDIService {
+    // Return the API version of this service (can also be used to quickly test connectivity).
+    rpc GetVersion(questa.common.v1.GetVersionRequest) returns (questa.common.v1.GetVersionReply) {
+        option(questa.common.v1.privilege) = 1;
+    }
+
+    // Return the drivers and receivers for the specified signals/nets.
+    rpc GetDriversReceivers(DriverReceiverRequest) returns (DriverReceiverReply) {
+        option(questa.common.v1.privilege) = 2;
+    }
+    
+    // Trace X value propagation for a signal at a specific time point.
+    rpc GetTraceXSignalList(GetTraceXSignalListRequest) returns (GetTraceXSignalListResponse) {
+        option(questa.common.v1.privilege) = 2;
+    }
+
+    // Time-cone analysis for one signal/time request.
+    rpc GetTimeCone(GetTimeConeRequest) returns (GetTimeConeResponse) {
+        option(questa.common.v1.privilege) = 2;
+    }
+}

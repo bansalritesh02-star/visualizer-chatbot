@@ -1,0 +1,72 @@
+syntax = "proto3";
+import "wave_service_messages.proto";
+import "version_common.proto";
+
+
+package questa.wave.v1;
+
+// Questa Wave Service — provides access to waveform databases for
+// value-change retrieval, time-range queries, statistics, and
+// comparison.  Supports loading/unloading multiple waveform files
+// identified by tags.  All RPCs are unary.
+
+service questaWaveService {
+
+    // Return the API version of this service (can also be used to quickly test connectivity).
+    rpc GetVersion(questa.common.v1.GetVersionRequest) returns (questa.common.v1.GetVersionReply) {
+        option(questa.common.v1.privilege) = 1;
+    }
+
+    // ------------------------------------------------------------
+    //  Waveform management
+    // ------------------------------------------------------------
+
+    // Load a waveform file and assign it a tag for subsequent queries.
+    rpc LoadWaveform(LoadWaveformRequest) returns (LoadWaveformReply) {
+        option(questa.common.v1.privilege) = 2;
+    }
+
+    // Unload a waveform by tag or filename (at least one must be specified).
+    rpc UnloadWaveform(UnloadWaveformRequest) returns (UnloadWaveformReply) {
+        option(questa.common.v1.privilege) = 2;
+    }
+
+    // Return all currently loaded waveforms and their tags.
+    rpc GetLoadedWaveforms(GetLoadedWaveformsRequest) returns (GetLoadedWaveformsReply) {
+        option(questa.common.v1.privilege) = 1;
+    }
+
+
+    // ------------------------------------------------------------
+    //  Time and value queries
+    // ------------------------------------------------------------
+
+    // Return the time bounds (first/last) of the loaded waveform.
+    rpc GetTimeRange(GetTimeRangeRequest) returns (GetTimeRangeReply) {
+        option(questa.common.v1.privilege) = 1;
+    }
+
+
+    // Return value changes for specific signals, optionally within a time range.
+    rpc GetWaveValuesRange(GetWaveValuesRangeRequest) returns (GetWaveValuesReply) {
+        option(questa.common.v1.privilege) = 1;
+    }
+
+
+    // ------------------------------------------------------------
+    //  Analysis
+    // ------------------------------------------------------------
+
+    // Return wave statistics (transition count, activity, etc.) for specific signals.
+    rpc GetWaveStatistics(GetWaveStatisticsRequest) returns (GetWaveStatisticsReply) {
+        option(questa.common.v1.privilege) = 2;
+    }
+
+
+    // Compare two signals and return the first differences found.
+    rpc DoWaveCompare(DoWaveCompareRequest) returns (DoWaveCompareReply) {
+        option(questa.common.v1.privilege) = 2;
+    }
+
+
+}

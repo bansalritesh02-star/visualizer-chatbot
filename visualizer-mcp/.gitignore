@@ -1,0 +1,5 @@
+/src/*_pb2.py
+/src/*_pb2.pyi
+/src/*_pb2_grpc.py
+/dist/
+/visualizer_mcp.egg-info/

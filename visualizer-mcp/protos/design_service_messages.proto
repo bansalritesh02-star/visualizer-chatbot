@@ -1,0 +1,232 @@
+syntax = "proto3";
+package questa.design.v1;
+
+import "design_common.proto";
+
+/* Field Inst Filter is bit select according to enum Instance Type*/
+
+
+message GetTopModulesReq {
+    optional ModuleFilter filter = 1; // Filter to exclude certain types of instances
+    optional Range data_range = 2; // Pagination parameters
+}
+
+message GetTopModulesResp {
+    optional ErrorMsg error_msg = 1; // Error details if the request fails
+    repeated ModuleInfo top_module_name = 2; // List of top module instance names
+    bool truncated = 3; // Indicates if there are more top modules to fetch (for pagination)
+   
+}
+
+message GetChildInstReq {
+    ModuleId module_id = 1; // Unique identifier of the module
+    optional string full_scope_name = 2; // Full hierarchical path of the module (used if hasScopeDependentChildMod is true in ModuleInfo);
+    optional Range data_range = 3; // Pagination parameters
+}
+
+message GetChildInstResp {
+    optional ErrorMsg error_msg = 1; // Error details if the request fails
+    repeated childInstInfo child_instances = 2; // List of child instance names
+    bool truncated = 3; // Indicates if there are more child instances to fetch (for pagination)
+}
+
+message GetDUInstancesReq {
+    ModuleId module_id = 1; // Unique identifier of the module
+    optional Range data_range = 2; // Pagination parameters
+}
+
+message GetDUInstancesResp {
+    optional ErrorMsg error_msg = 1; // Error details if the request fails
+    repeated string scope_name = 2; // List of full hierarchical names of instance (e.g top.m1.b1,top.m1.b2 where b1 and b2 are instances of bot)
+    bool truncated = 3; // Indicates if there are more instances to fetch (for pagination)
+}
+
+message GetModuleInfoReq {
+    ModuleId module_id = 1; // Unique identifier of the module
+    bool module_load = 2; // This is expensive and it will load module.
+}
+
+message GetModuleInfoResp {
+    optional ErrorMsg error_msg = 1; // Error details if the request fails
+    ModuleInfo module_info = 2; // Information about the module
+}
+
+message GetModulesRequest {
+    optional Range data_range = 1; // Pagination parameters
+}
+
+message GetModulesResponse {
+    optional ErrorMsg error_msg = 1; // Error details if the request fails
+    repeated ModuleId module_ids = 2; // List of module information matching the regex pattern
+    bool truncated = 3; // Indicates if there are more modules to fetch (for pagination)
+}
+
+// =====================================================================
+// Variable inspection messages
+// =====================================================================
+
+enum VariableDirection {
+    VARIABLE_DIRECTION_UNSPECIFIED = 0;
+    VARIABLE_DIRECTION_INPUT      = 1;
+    VARIABLE_DIRECTION_OUTPUT     = 2;
+    VARIABLE_DIRECTION_INOUT      = 3;
+    VARIABLE_DIRECTION_INTERNAL   = 4;
+}
+
+enum VariableType {
+    VARIABLE_TYPE_UNKNOWN     = 0;
+    VARIABLE_TYPE_NET         = 1;  // NET_VAR: wire/net
+    VARIABLE_TYPE_REGISTER    = 2;  // REG_VAR
+    VARIABLE_TYPE_REAL        = 3;  // REAL_VAR, SHORTREAL_VAR
+    VARIABLE_TYPE_ENUM        = 4;  // ENUM TYPE_VAR
+    VARIABLE_TYPE_STRUCT      = 5;  // STRUCT_VAR
+    VARIABLE_TYPE_INTERFACE   = 6;  // SV_INTERFACE_VAR
+    
+    VARIABLE_TYPE_INTEGER     = 7;  // INTEGER_VAR: Verilog integer
+    VARIABLE_TYPE_TIME        = 8;  // TIME_VAR, REALTIME_VAR
+    VARIABLE_TYPE_EVENT       = 9;  // EVENT_VAR
+    VARIABLE_TYPE_STRING      = 10; // SV_STRING_VAR
+    VARIABLE_TYPE_UNION       = 11; // UNION_VAR
+    VARIABLE_TYPE_CLASS       = 12; // CLASS INST
+    VARIABLE_TYPE_LOGIC       = 13; // SV_LOGIC_VAR
+    VARIABLE_TYPE_BIT         = 14; // SV_BIT_VAR
+    VARIABLE_TYPE_BYTE        = 15; // SV_BYTE_VAR
+    VARIABLE_TYPE_SHORTINT    = 16; // SV_SHORTINT_VAR
+    VARIABLE_TYPE_LONGINT     = 17; // SV_LONGINT_VAR
+}
+
+enum VariableKind {
+    VARIABLE_KIND_VAR_TYPE    = 0;   // No Kind specified ( Check Type for more details)
+    VARIABLE_KIND_MEMORY      = 1;  // Memory (2-D reg array)
+    VARIABLE_KIND_ARRAY       = 2;  // Unpacked array (e.g., wire [7:0] arr[3:0])
+    VARIABLE_KIND_PARAMETER   = 3;  // Parameter (e.g., parameter, specparam)
+    VARIABLE_KIND_PORT        = 4;  // Port (module port)
+}
+
+message VariableFilter {
+    repeated VariableType       types       = 1;  // include only these types
+    repeated VariableDirection  directions  = 2;  // only applicable for port Kind
+    repeated VariableKind       kinds       = 3;  // include only these kinds
+    optional string             name_filter  = 4;  // filter by name (only wildcard (*) supported)
+    optional Range              data_range  = 5;  // Pagination: start_idx (0-based) and max_cnt.
+}
+
+// Bit-range of a single dimension index, resolved at instantiation context.
+message DimRange {
+    int64 msb = 1;
+    int64 lsb = 2;
+}
+
+// All dimension information for a variable.
+// packed:   outer-to-inner packed dimensions  (e.g., logic [3:0][7:0]  -> [{3,0},{7,0}])
+// unpacked: outer-to-inner unpacked dimensions (e.g., arr[4:0][1:0]    -> [{4,0},{1,0}])
+// Both lists are empty for a plain scalar.
+message VariableDimension {
+    repeated DimRange packed   = 1;
+    repeated DimRange unpacked = 2;
+}
+
+// Detailed properties for a single variable -- returned by GetVariableProperty.
+message VariableProperty {
+    VariableInfo      var_info     = 1;
+    string            type_name    = 2;  // type string, e.g. "logic [3:0][7:0]"
+    optional VariableDimension    dimension = 3;
+    SourceLocation src_info = 4;
+    bool              is_expandable        = 5; // True if the variable has child items that can be
+                                                // retrieved via GetSignalExpansion (maps mIsExpandVarWin):
+                                                // structs/unions, packed arrays, multi-dim arrays,
+                                                // interface instances, and memories.
+    string            scope_name = 6; //  Full hierarchical name of the scope containing this variable (e.g. "top.m1.b1")
+}
+
+// Lightweight descriptor used in list responses (GetVariables, FindSignalByName).
+message VariableInfo {
+    string            name         = 1;  // local name
+    optional string   full_name    = 2;  // full hierarchical name
+    VariableType      var_type     = 3;
+    VariableDirection direction    = 4;
+    VariableKind      kind         = 5;
+    string            display_name = 6;
+}
+
+// ---------------- GetVariables ---------------- //
+message GetVariablesRequest {
+    string            scope_path   = 1;  // full hierarchical scope path to query variables in
+    optional VariableFilter filter = 2;  // only wildcard (*) filter is supported
+    optional bool traverse_subblock = 3;
+}
+
+message GetVariablesResponse {
+    repeated VariableInfo variables = 1; // VariableInfo Full Name will contain full name with subblock name , not complete full hierarchial name as scope is input for this request.
+    bool                  truncated = 2;  // true if limit or MAX_VAR_LIMIT was hit
+    optional ErrorMsg error_msg = 3; // non-empty if the request failed
+}
+
+// ---------------- FindSignalByName ---------------- //
+message FindSignalByNameRequest {
+    optional string   scope_path    = 1;  // Scope to resolve relative names in and to search within.
+    bool              recursive     = 2;  // If true, traverse child instances under scope_path.
+    LangType          lang_type     = 3;  // Required language type of the variable (e.g. SV, VHDL, etc.).  If unspecified, all languages are searched.
+    VariableFilter filter           = 4;  // only wildcard (*) supported, same as Search Design Window in Visualizer
+    bool  case_sensitive            = 5;  // If true, regex matching is case-sensitive.  Default is false (case-insensitive).
+}
+
+message FindSignalByNameResponse {
+    repeated VariableInfo items     = 1;  // Matched variables, one entry per hit. , Here variable Info full_name will contain full hierarchial name
+    bool                  truncated = 2;  // true if filter.limit or internal cap was reached.
+    optional uint64  search_context = 3;  // field which needs to be passed again , to resume the search
+    optional ErrorMsg error_msg     = 4;  // non-empty if the request failed.
+}
+
+// ---------------- GetVariableProperty ---------------- //
+message GetVariablePropertyRequest {
+    string full_name = 1; // Full hierarchical name of the variable to inspect.
+}
+
+message GetVariablePropertyResponse {
+    optional VariableProperty property  = 1; // Detailed properties; absent if variable was not found.
+    optional ErrorMsg error_msg = 2; // non-empty if the request failed.
+}
+
+message GetInstanceSrcInfoRequest {
+    string scope_name = 1; // Full hierarchical name of the instance to query.
+}
+
+message GetInstanceSrcInfoResponse {
+    optional SourceLocation src_info = 1; // Source location of the instance; absent if instance not found.
+    optional ErrorMsg error_msg = 2; // non-empty if the request failed.
+}
+
+// =====================================================================
+// Signal expansion messages
+// =====================================================================
+
+message SignalExpansionItem {
+    string name          = 1; // Full hierarchical lookup name of this child
+    bool   is_expandable = 2; // True if this child can itself be expanded further
+}
+
+// ---------------- GetSignalExpansion ---------------- //
+
+// Request expansion of a signal into its child items (struct members, array elements,
+// packed bit-slices).  Models the server-side logic of vci_get_expanded_vars +
+// varExpandInfoCls::mSendVarWinInfo.
+message GetSignalExpansionRequest {
+    string            full_signal_name = 1; // Full hierarchical path of the signal to expand
+                                            // (e.g. "sim:/top/dut/my_struct" or "sim:/top/dut/bus[7:0]")
+    optional Range    data_range            = 3; // Pagination: start_idx (0-based) and max_cnt.
+                                            // For large vectors / memories always supply a range.
+}
+
+// Response for GetSignalExpansion.
+// is_expandable mirrors mIsExpandVarWin() for the queried signal itself.
+// items is empty when is_expandable is false (scalar, non-vector, or unsupported type).
+// total_count is the total number of children (after filter) regardless of range, so
+// the client can page through them without fetching everything at once.
+message GetSignalExpansionResponse {
+    bool                         is_expandable = 1; // Whether the signal has any expansion children
+    repeated SignalExpansionItem items         = 2; // Ordered slice of expansion children
+    uint64                       total_count   = 3; // Total children matching filter (ignoring range)
+    bool                         truncated     = 4; // True if range.max_cnt was hit
+    optional ErrorMsg            error_msg     = 5; // Non-empty if the request failed
+}

@@ -1,0 +1,92 @@
+syntax = "proto3";
+import "wave_common.proto";
+import "questa_time_common.proto";
+
+package questa.wave.v1;
+
+
+// The passed wavefilename is loaded and set as the current waveform.
+message LoadWaveformRequest {
+    string filename = 1;                 
+}
+
+message LoadWaveformReply {
+    questa.wave.v1.Status      status = 1;
+    questa.wave.v1.WaveformTag tag    = 2;    // Tag assigned to the loaded waveform
+}
+
+message GetLoadedWaveformsRequest {}
+
+message GetLoadedWaveformsReply {
+    questa.wave.v1.Status                   status    = 1;
+    repeated questa.wave.v1.WaveformInfo    waveforms = 2;    // Returns all current loaded waveforms and their corresponding tags
+}
+
+// Used to unload a waveform from memory.
+// Either tag or filename must be specified.
+// Returns an error if neither is specified or if only 1 waveform is loaded.
+message UnloadWaveformRequest {
+    oneof identifier {
+        string                                    tag      = 1;
+        string                                    filename = 2;
+    }
+}
+
+message UnloadWaveformReply {
+    questa.wave.v1.Status status = 1;
+}
+
+
+
+message GetWaveValuesRangeRequest {
+    questa.wave.v1.WaveformTag tag         = 1;       //Waveform tag corresponding to the wavefile
+    questa.wave.v1.SignalNameList       signal_list  = 2;      //List of signals
+    optional questa.wave.v1.RadixType   radix        = 3;      //Radix representation preference, if not given RADIX_BIN is used by default.
+    optional questa.time.v1.TimeSpan    timespan     = 4;      //Start and end time for value changes. If absent, the full waveform range is returned. Both from_time and to_time must be specified.
+    optional questa.time.v1.timeUnit    preferred_time_unit = 5; //Preferred time unit for the returned times. If absent, the waveform's native unit is used.
+    optional float                      dt_min               = 6; //Minimum time delta for temporal abstraction. Changes within dt_min of the previous are collapsed into a dense marker. If absent or <= 0, all changes are returned.
+}
+
+message GetWaveValuesReply {
+    questa.wave.v1.Status                    status    = 1;                   //Error code
+    questa.time.v1.timeUnit                  time_unit = 2;                   // Time unit of the returned time values.
+    repeated questa.wave.v1.ChangeMapEntry   entries   = 3;                   // Value change list for each signal.
+    questa.wave.v1.RadixType                 radix     = 4;                   // Radix used for returned signal values.
+}
+
+message GetWaveStatisticsRequest {
+    questa.wave.v1.WaveformTag  tag                       = 1;               
+    questa.wave.v1.SignalNameList        signal_list          = 2;
+    optional questa.time.v1.timeUnit    preferred_time_unit  = 3;     //Preferred time unit for activity times in the reply.
+}
+
+message GetWaveStatisticsReply {
+    questa.wave.v1.Status                        status     = 1;            // Error code
+    questa.time.v1.timeUnit                      time_unit  = 2;            // Time unit of the returned activity times.
+    repeated questa.wave.v1.SignalStatistics     statistics = 3;            // Wave Statistics (First and last activity time and toggle count for each signal)
+}
+
+message GetTimeRangeRequest {
+    questa.wave.v1.WaveformTag tag                        = 1;                //Tag of the waveform to query.
+    optional questa.time.v1.timeUnit  preferred_time_unit = 2;                //Preferred time unit for the reply. If absent, the waveform's native unit is used.
+}
+
+message GetTimeRangeReply {
+    questa.wave.v1.Status    status    = 1;
+    questa.time.v1.TimeSpan  timespan  = 2;             //Start time and end time of the waveform.
+    questa.time.v1.timeUnit  time_unit = 3;             //Time unit of the returned time values.
+}
+
+message DoWaveCompareRequest {
+    questa.wave.v1.WaveCompareSignal     signal1              = 1;      // First signal (with optional tag)
+    questa.wave.v1.WaveCompareSignal     signal2              = 2;      // Second signal (with optional tag)
+    optional questa.time.v1.TimeSpan     timespan             = 3;      //Time range for comparison. Both from_time and to_time must be specified.
+    optional questa.time.v1.timeUnit     preferred_time_unit  = 4;      //Preferred time unit for the returned diff times.
+}
+
+message DoWaveCompareReply {
+    questa.wave.v1.Status                    status    = 1;
+    questa.time.v1.timeUnit                  time_unit = 2;            // Time unit of the returned diff times.
+    repeated questa.wave.v1.WaveDiffEntry    wavediff  = 3;
+}
+

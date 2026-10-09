@@ -1,0 +1,65 @@
+syntax = "proto3";
+
+package questa.di.v1;
+
+import "drv_rcv_messages.proto";
+import "questa_time_common.proto";
+import "wave_common.proto";
+import "design_common.proto";
+
+message DriverReceiverRequest {
+    repeated string sig_names = 1; // Full Signal/Net/Port Name(s) or wildcards
+    string current_scope      = 2; // Current scope name
+    TraceType type            = 3; // Request Type
+}
+
+message DriverReceiverReply {
+    repeated SignalDriverReceiverResult items  = 1; // Results, per each request signal/net name
+    repeated string error_msgs                 = 2; // Error messages
+}
+
+// ---------------- GetTraceXSignalList ---------------- //
+message GetTraceXSignalListRequest {
+    string   scope_path             = 1;  // Module instance full path
+    string   signal_name            = 2;  // Signal to trace
+    optional string   file_path     = 3;  // Source file path (optional)
+    optional uint32   line_number   = 4;  // Source line number (optional)
+    questa.time.v1.Timepoint time   = 5;  // Time point for trace analysis
+    
+    // Trace parameters (defaults from preferences if not specified)
+    optional uint32 max_logic_levels   = 6;  // Max logic levels to trace
+    optional uint32 max_time_levels    = 7;  // Max time levels to trace
+    optional uint32 max_parallel_paths = 8;  // Max parallel paths
+    optional bool   stop_at_first_cell = 9;  // Stop at first cell boundary
+}
+
+message GetTraceXSignalListResponse {
+    repeated TraceXSignalItem items = 1;  // Traced signal path
+    optional string error_msg       = 2;  // Non-empty if the request failed
+}
+
+// ---------------- GetTimeCone ---------------- //
+message TimeConeItem {
+    questa.wave.v1.SignalName signal_name = 1;
+    string time = 2;
+    string value_change = 3;
+    optional questa.design.v1.FileName file_name = 4;
+    optional int64 line_num = 5;
+    optional questa.wave.v1.SignalNameList traced_inputs = 6;
+}
+
+message GetTimeConeRequest {
+    questa.time.v1.Timepoint time = 1;                      // required
+    questa.wave.v1.SignalName signal_name = 2;              // required
+    optional uint32 max_flop_level = 3;                     // default 5
+    optional uint32 max_comb_level = 4;                     // default 100
+    optional bool source_info_request = 5;                  // include file and line metadata
+    optional bool traced_input_request = 6;                 // populate traced_inputs in TimeConeItem
+}
+
+message GetTimeConeResponse {
+    optional questa.design.v1.ErrorMsg error_msg = 1;
+    repeated TimeConeItem items = 2;
+    repeated string possible_inputs = 3;
+    optional string end_reason = 4;
+}

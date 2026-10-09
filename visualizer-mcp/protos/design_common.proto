@@ -1,0 +1,109 @@
+syntax = "proto3";
+package questa.design.v1;
+
+// Bitmask enum describing the type of a module definition.
+// Multiple values may be OR-ed together to populate module_type in ModuleInfo; e.g. MOD_RNM_BE | MOD_SPICE_CASE_SENS
+// Can be used as Filter In TopModuleRequest ( filter is of int type and uses bitmask)
+enum ModuleType {
+    MOD_ALL              = 0;       // All Type Modules
+    MOD_MODULE           = 1;       // Module definition
+    MOD_PACKAGE          = 2;       // Package definition 
+    MOD_UDP              = 4;       // User-defined primitive
+    MOD_SV_INTERFACE     = 8;       // SystemVerilog interface
+    MOD_PROGRAM          = 16;       // SV program block
+    MOD_CELL             = 32;      // Cell
+    MOD_RNM_BE           = 64;      // RNM back-end module
+    MOD_CASE_SENSITIVE  = 128;      // Case-sensitive Module
+    MOD_VELOCE_CELL      = 256;     // Veloce internal cell
+    MOD_TOP              = 512;     // Top-level module in the design
+    MOD_PA_CELL          = 1024;     // PA cell
+    MOD_PROTECTED        = 2048;    // Protected module, Not to be Used in Any Filter
+    MOD_UPF_OBJECT        = 4096;    // UPF object
+    MOD_CU_PACKAGE         = 8192;    // CU package
+    MOD_UNKNOWN           = 16384;    // Unknown module type,Not to be Used in Any Filter
+}
+
+enum LangType {
+    LANG_VERILOG = 0;
+    LANG_VHDL = 1;
+    LANG_SYSTEMC = 2;
+    LANG_SPICE = 3;
+    LANG_VAMS = 4;
+    LANG_VHDLAMS = 5;
+    LANG_UNUSED6 = 6;
+    LANG_UNUSED7 = 7;
+    LANG_UNUSED8 = 8;
+    LANG_UNUSED9 = 9;
+    LANG_UNUSED10 = 10;
+    LANG_UNUSED11 = 11;
+    LANG_UNUSED12 = 12;
+    LANG_UNUSED13 = 13;
+    LANG_UNUSED14 = 14;
+    LANG_UNKNOWN  = 15;
+    LANG_ANY      = 16; // Used in filter to indicate any language type for FindSignalByNameRequest in case of mixed design if want search for both languages
+    MAX_LANG_TYPE = 17;
+}
+
+message ModuleFilter {
+    repeated ModuleType mod_filter = 1; // bitmask filter for module types (see ModuleType)
+}
+
+
+message Range {
+    optional uint32 start_idx = 1; // Starting index for pagination
+    optional uint32 max_cnt = 2; // Maximum number of items to return, if equal to 0 then no limit
+}
+
+enum ErrorType {
+    QUESTA_ERROR   = 0;
+    QUESTA_WARNING = 1;
+    QUESTA_PARTIAL = 2;
+    QUESTA_RESPONSE_TOO_LARGE = 3;
+}
+
+message ErrorMsg {
+    ErrorType error_type = 1;
+    string   message  = 2;
+}
+
+message FileName {
+    oneof file_selector {
+        string file_name = 1; // File name with path
+        int64 file_id = 2; // Unique identifier of the file
+    }
+}
+
+message SourceLocation {
+    FileName file_name  = 1;
+    int64  start_line = 2;
+    int64  end_line   = 3;
+    optional int64  start_col  = 4;
+    optional int64  end_col    = 5;
+}
+
+message ModuleId {
+    oneof module_selector {
+        uint32  module_id = 1; // Unique identifier of the module
+        string scope_name = 2; // Full hierarchical path
+    }
+}
+
+message ModuleInfo {
+    string name = 1;
+    string flps_partition_name = 2;
+    int64 module_type = 3; // bitmask of ModuleType
+    uint32 module_id = 4;
+    bool has_scope_dependent_child_mod = 5; // This is used to indicate if the module has scope dependent child modules. This is useful for GetChildInst RPC
+    ModuleType mod_pkg_info = 6; // To Depict One Type only
+    LangType lang_type = 7; // Language type of the module
+    bool exist_children = 8;
+    uint64 num_child_inst = 9; // Number of child instances within the module
+    // This info will be given only if module is loaded
+    optional SourceLocation src_info = 10; // Source location of the module definition (if module loaded)
+    
+}
+
+message childInstInfo {
+    string name = 1; // Instance name
+    uint32 module_id = 2; // Useful for getting child Instances
+}

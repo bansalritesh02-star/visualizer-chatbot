@@ -1,0 +1,72 @@
+syntax = "proto3";
+import "version_common.proto";
+package qwins_pb_v1;
+
+// ─── Messages ───
+
+message WindowId {
+    string window_type = 1;   // basicWindow type name (e.g., "wave", "source")
+    int32  window_id   = 2;   // basicWindow::mGetId()
+}
+
+message WindowActionRequest {
+    WindowId target = 1; 
+}
+
+enum WindowCommand {
+    WINDOW_COMMAND_UNSPECIFIED = 0;
+    WINDOW_COMMAND_MINIMIZE = 1;
+    WINDOW_COMMAND_MAXIMIZE = 2;
+    WINDOW_COMMAND_RESTORE = 3;
+    WINDOW_COMMAND_CLOSE = 4;
+    WINDOW_COMMAND_RAISE = 5;
+    WINDOW_COMMAND_DOCK = 6;
+    WINDOW_COMMAND_UNDOCK = 7;
+    WINDOW_COMMAND_TOGGLE_EXPAND = 8;
+    WINDOW_COMMAND_COLLAPSE = 9;
+}
+
+message WindowCommandRequest {
+    WindowId target = 1;
+    WindowCommand command = 2;
+}
+
+message WindowActionReply {
+    bool   success = 1;
+    string error   = 2;
+}
+
+message WindowStateReply {
+    WindowId target     = 1;
+    bool     is_open    = 2;
+    bool     is_docked  = 3;
+    bool     is_visible = 4;
+    int32    x          = 5;
+    int32    y          = 6;
+    int32    width      = 7;
+    int32    height     = 8;
+    string   title      = 9;
+}
+
+message ExecuteTclRequest {
+    string command = 1;
+}
+
+message ExecuteTclReply {
+    bool ok = 1;
+    string output = 2;
+}
+
+
+// ─── Base Window Service ───
+
+service questaBaseWindowService {
+     // Return the API version of this service (can also be used to quickly test connectivity).
+    rpc GetVersion(questa.common.v1.GetVersionRequest) returns (questa.common.v1.GetVersionReply);
+
+    // One of Minimize, Maximize, Restore, Close, Raise, Dock, Undock, ToggleExpand, or Collapse.
+    rpc ApplyWindowCommand(WindowCommandRequest) returns (WindowActionReply);
+    rpc GetState(WindowActionRequest)  returns (WindowStateReply);
+    //tcl functions
+    rpc TclCommand(ExecuteTclRequest)     returns (ExecuteTclReply);
+}

@@ -1,0 +1,67 @@
+syntax = "proto3";
+
+package questa.di.v1;
+import "questa_time_common.proto";
+
+// ---------------- Client to Server ---------------- //
+
+enum TraceType {
+    DRIVERS          = 0;  // vpiPlusFlatDriver
+    RECEIVERS        = 1;  // vpiPlusFlatLoad
+    DRIVERS_ACTIVE   = 2;  // vpiPlusFlatDriver with xActiveDrvRec = 1
+    RECEIVERS_ACTIVE = 3;  // vpiPlusFlatLoad with xActiveDrvRec = 1
+}
+
+// ---------------- Server to Client ---------------- //
+
+message DriverReceiverItemSrcInfo {
+    string file_name = 1;
+    int64 start_line = 2;
+    int64 end_line   = 3;
+    int64 start_char = 4;
+    int64 end_char   = 5;
+}
+
+message DriverReceiverItem {
+    string scope_name                    = 1;
+    string local_name                    = 2;
+    string module_name                   = 3;
+    DriverReceiverItemSrcInfo src_info   = 4;
+    int64 gen_blk_id                     = 5;
+    int64 vera_lang_scope                = 6;
+    string stmt_type                     = 7;
+    int64 type                           = 8;
+    string inst_name                     = 9;
+    int64 low_time                       = 10;
+    int64 high_time                      = 11;
+    string active                        = 12;
+    sint64 upf_obj_type                  = 13; // UPF type (upfSrcDebugType), -1 for RTL objects
+}
+
+message SimulatedNetInfo {
+    string simulated_net_name         = 1;
+    repeated DriverReceiverItem items = 2;
+}
+
+message SignalDriverReceiverResult {
+    string traced_sig_name           = 1; // Name of signal/net traced for this result set
+    repeated SimulatedNetInfo items  = 2; // Results
+}
+
+// =====================================================================
+// Trace X signal list messages
+// =====================================================================
+
+// A single traced signal in the Trace X path
+message TraceXSignalItem {
+    string    signal_name          = 1;  // Signal full name
+    string    file_name            = 2;  // Source file name
+    string    wave_tag             = 3;  // Wave file tag
+    uint32    line_number          = 4;  // Source line number
+    int32     end_line_number      = 5;  // End line number
+    int32     begin_char           = 6;  // Begin character position
+    int32     end_char             = 7;  // End character position
+    questa.time.v1.Timepoint time  = 8;  // Time of transition
+    string    remark               = 9;  // Status/description
+    string    instance_name        = 10; // Instance name
+}

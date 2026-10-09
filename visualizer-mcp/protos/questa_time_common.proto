@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+package questa.time.v1;
+
+// Time unit enum — the client can specify a preferred time unit
+// and the server will return times in that unit.
+enum timeUnit {
+    TIME_UNIT_UNSPECIFIED = 0;   // Use the waveform's native time unit
+    TIME_UNIT_S           = 1;
+    TIME_UNIT_MS          = 2;
+    TIME_UNIT_US          = 3;
+    TIME_UNIT_NS          = 4;
+    TIME_UNIT_PS          = 5;
+    TIME_UNIT_FS          = 6;
+    TIME_UNIT_AS          = 7;
+}
+
+message Timepoint {
+    uint64   time      = 2;
+    timeUnit time_unit = 3;
+}
+
+message TimeSpan {
+    double from_time = 1;
+    double to_time   = 2;
+}

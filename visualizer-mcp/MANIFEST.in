@@ -1,0 +1,3 @@
+include generate_protos.py
+include gen_proto_to_py.sh
+recursive-include protos *.proto
