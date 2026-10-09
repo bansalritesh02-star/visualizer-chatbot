@@ -7,8 +7,6 @@ build_docker:
   stage: build
 
   script:
-    - cd python-chat-demon-whl
-    - python3.11 build.py
     - cd ../dockerSetup
     - csh ./build_image.csh
     - mkdir -p ../dockerimage
