@@ -178,7 +178,7 @@ def cmd_init(args):
     #print(f"Visualizer chat app path: {args.visualizer_chat_app_path}")
 
     if is_uv_package_installed(args.design_path, PACKAGE_NAME):
-        print(f"{PACKAGE_NAME} already installed in {args.design_path}; skipping uv setup.")
+        print(f"{PACKAGE_NAME} already installed in {args.design_path}; updating from the selected wheel.")
     else:
         pyproject_path = os.path.join(args.design_path, "pyproject.toml")
         if not os.path.exists(pyproject_path):
@@ -189,7 +189,10 @@ def cmd_init(args):
             print(f"Existing venv found at {venv_dir}; overwriting it.")
         run_cmd(["uv", "venv", "--clear"], cwd=args.design_path)
 
-        run_cmd(["uv", "pip", "install", wheel_path], cwd=args.design_path)
+    run_cmd(
+        ["uv", "pip", "install", "--reinstall-package", PACKAGE_NAME, wheel_path],
+        cwd=args.design_path,
+    )
 
     save_config(wheel_path, PACKAGE_NAME, os.path.join(args.design_path, ".venv"), args.design_path)
 
