@@ -1,0 +1,12 @@
+# .gitlab-ci.yml
+
+stages:
+  - build
+
+build_job:
+  stage: build
+
+  script:
+    - echo "Hello Pipeline"
+    - pwd
+    - ls -la
