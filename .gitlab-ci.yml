@@ -21,6 +21,14 @@ build_wheel:
       - python-chat-demon-whl/dist/
     expire_in: 7 days
 
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" || ($CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH)'
+      changes:
+        - python-chat-demon-whl/**/*
+        - vite-app/**/*
+        - assistant-ui-app/**/*
+    - when: never
+
 build_docker:
   stage: build_docker
   image: docker:27.5.1-cli
@@ -56,4 +64,5 @@ build_docker:
       - dockerimage/
     expire_in: 7 days
 
-  when: manual
+  rules:
+    - when: never
