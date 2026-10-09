@@ -12,12 +12,19 @@ referenced by `mydocker.Dockerfile` must be available before building.
 
 ## GitLab CI Artifact
 
-The manual CI job first runs `python-chat-demon-whl/build.py` to generate the
-wheel, then builds the image without pushing, saves it as
-`dockerimage/rockylinux-chatbot.tar`, and uploads `dockerimage/` as an artifact
-retained for seven days.
-The runner needs Python 3.11, `uv`, Node.js/npm, Docker CLI, access to a Docker
-daemon, C shell, and the testcase archives described above.
+The `build_wheel` CI job runs `python-chat-demon-whl/build.py` and uploads
+`python-chat-demon-whl/dist/` as an artifact. It uses a Node.js 22 Debian
+Bookworm image and installs Python 3.11 and `uv` before building.
+
+The manual `build_docker` job downloads that artifact using `needs`, builds
+the image without pushing, saves it as `dockerimage/rockylinux-chatbot.tar`,
+and uploads `dockerimage/` as an artifact. Both artifacts are retained for
+seven days. Run the Docker job after the wheel job succeeds, before its
+artifact expires.
+
+The wheel job needs access to Docker Hub and the package repositories used
+by apt, pip, npm, and `uv`. The Docker job's runner image needs Docker CLI,
+C shell, access to a Docker daemon, and the tracked testcase archives.
 No registry push credentials are required.
 
 Download the artifact from the successful job and load the image locally:

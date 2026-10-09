@@ -1,10 +1,32 @@
 # .gitlab-ci.yml
 
 stages:
-  - build
+  - build_wheel
+  - build_docker
+
+build_wheel:
+  stage: build_wheel
+  image: node:22-bookworm-slim
+
+  before_script:
+    - apt-get update && apt-get install -y --no-install-recommends python3 python3-venv python3-pip
+    - python3 -m pip install --break-system-packages uv
+
+  script:
+    - cd "$CI_PROJECT_DIR/python-chat-demon-whl"
+    - python3 build.py
+
+  artifacts:
+    paths:
+      - python-chat-demon-whl/dist/
+    expire_in: 7 days
 
 build_docker:
-  stage: build
+  stage: build_docker
+
+  needs:
+    - job: build_wheel
+      artifacts: true
 
   script:
     - cd "$CI_PROJECT_DIR/dockerSetup"
