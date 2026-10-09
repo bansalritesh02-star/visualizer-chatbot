@@ -4,4 +4,5 @@ visualizer_chatbot/
 *.md
 run_image.csh
 build_image.csh
+push_image.csh
 .dockerignore

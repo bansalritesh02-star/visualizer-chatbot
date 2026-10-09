@@ -1,13 +1,19 @@
-#!/bin/csh
+#!/bin/csh -f
 
-# Copy folders into build context
+set script_dir = "$0:h"
+cd "$script_dir"
+if ($status != 0) exit 1
+
 cp -r ../python-chat-demon-whl/dist/ ./dist/
+if ($status != 0) exit 1
 cp -r ../agentic_scripts/ ./agentic_scripts/
-#cp -r /u/release/q1atk/QuestaOneAgenticToolkit-2026.2_a4_2-linux_x86_64 ./a1tk_installation/
+if ($status != 0) then
+    rm -rf ./dist/
+    exit 1
+endif
 
-# Build the Docker image
-docker build -f mydocker.Dockerfile -t rockylinux-chatbot .
+docker build -f mydocker.Dockerfile -t rockylinux-chatbot:latest .
+set build_status = $status
 
-# Clean up
 rm -rf ./dist/ ./agentic_scripts/
-#rm -rf ./a1tk_installation/
+exit $build_status
