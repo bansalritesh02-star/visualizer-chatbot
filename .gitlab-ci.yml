@@ -7,7 +7,7 @@ build_docker:
   stage: build
 
   script:
-    - cd ../dockerSetup
+    - cd "$CI_PROJECT_DIR/dockerSetup"
     - csh ./build_image.csh
     - mkdir -p ../dockerimage
     - docker save --output ../dockerimage/rockylinux-chatbot.tar rockylinux-chatbot:latest
