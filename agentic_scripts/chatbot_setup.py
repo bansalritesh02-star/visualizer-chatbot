@@ -4,6 +4,7 @@
 import argparse
 import glob
 import json
+import logging
 import os
 import readline  # noqa: F401  # enables backspace/arrow-key line editing for input()
 import shutil
@@ -15,6 +16,8 @@ PACKAGE_NAME = "chat_package"
 
 CONFIG_DIR_NAME = ".chatbot"
 CONFIG_FILE_NAME = "config.json"
+
+logger = logging.getLogger(__name__)
 
 
 def parse_args(argv=None):
@@ -125,8 +128,11 @@ def is_uv_package_installed(design_path, package_name):
 def run_cmd(cmd, cwd=None, check=True):
     """Print then run a subprocess command."""
     location = f" (in {cwd})" if cwd else ""
+    logger.info("Running: %s%s", " ".join(cmd), location)
     print(f"Running: {' '.join(cmd)}{location}")
-    return subprocess.run(cmd, cwd=cwd, check=check)
+    result = subprocess.run(cmd, cwd=cwd, check=check)
+    logger.info("Command completed with exit code %s", result.returncode)
+    return result
 
 
 def config_path():
@@ -146,46 +152,73 @@ def save_config(wheel_path, package_name, venv_path, design_path):
     """Write wheel/package/venv/design settings to .chatbot/config.json in pwd."""
     path = config_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    config = {
+        "wheel_path": wheel_path,
+        "wheel_dir": os.path.dirname(wheel_path),
+        "package_name": package_name,
+        "venv_path": venv_path,
+        "design_path": design_path,
+    }
     with open(path, "w") as f:
-        json.dump(
-            {
-                # "toolkit_path": toolkit_path,  # no longer required
-                "wheel_path": wheel_path,
-                "wheel_dir": os.path.dirname(wheel_path),
-                "package_name": package_name,
-                "venv_path": venv_path,
-                "design_path": design_path,
-            },
-            f,
-            indent=2,
-        )
+        json.dump(config, f, indent=2)
+    logger.info("Saved config to %s", path)
     print(f"Saved config to {path}")
 
 def cmd_init(args):
+    log_path = os.path.join(os.path.dirname(config_path()), "init.log")
+    os.makedirs(os.path.dirname(log_path), exist_ok=True)
+    handler = logging.FileHandler(log_path, mode="a", encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(message)s"))
+    previous_level = logger.level
+    logger.setLevel(logging.INFO)
+    logger.addHandler(handler)
+    try:
+        logger.info("Starting initialization")
+        result = _cmd_init(args)
+        logger.info("Initialization completed with exit code %s", result)
+        return result
+    except Exception:
+        logger.exception("Initialization failed")
+        raise
+    except KeyboardInterrupt:
+        logger.warning("Initialization interrupted")
+        raise
+    finally:
+        logger.removeHandler(handler)
+        handler.close()
+        logger.setLevel(previous_level)
+
+
+def _cmd_init(args):
     config = load_config()
 
     if args.design_path is None:
         args.design_path = prompt_path("Path to the design testcase directory", default=os.getcwd())
     args.design_path = os.path.abspath(args.design_path)
+    logger.info("Design path: %s", args.design_path)
 
     #if args.visualizer_chat_app_path is None:
     #    args.visualizer_chat_app_path = prompt_path("Path to the visualizer chat app")
 
     default_wheel_dir = config.get("wheel_dir") or os.path.dirname(config.get("wheel_path", "")) or WHEEL_DIR
     wheel_path = prompt_wheel_path(default_wheel_dir)
+    logger.info("Selected chatbot wheel: %s", wheel_path)
 
     print(f"Design path: {args.design_path}")
     #print(f"Visualizer chat app path: {args.visualizer_chat_app_path}")
 
     if is_uv_package_installed(args.design_path, PACKAGE_NAME):
+        logger.info("Reusing existing design venv; reinstalling %s", PACKAGE_NAME)
         print(f"{PACKAGE_NAME} already installed in {args.design_path}; updating from the selected wheel.")
     else:
+        logger.info("Preparing design project and virtual environment")
         pyproject_path = os.path.join(args.design_path, "pyproject.toml")
         if not os.path.exists(pyproject_path):
             run_cmd(["uv", "init"], cwd=args.design_path)
 
         venv_dir = os.path.join(args.design_path, ".venv")
         if os.path.exists(venv_dir):
+            logger.info("Overwriting existing venv: %s", venv_dir)
             print(f"Existing venv found at {venv_dir}; overwriting it.")
         run_cmd(["uv", "venv", "--clear"], cwd=args.design_path)
 
@@ -193,8 +226,12 @@ def cmd_init(args):
         ["uv", "pip", "install", "--reinstall-package", PACKAGE_NAME, wheel_path],
         cwd=args.design_path,
     )
+    logger.info("Installed %s", PACKAGE_NAME)
 
-    save_config(wheel_path, PACKAGE_NAME, os.path.join(args.design_path, ".venv"), args.design_path)
+    save_config(
+        wheel_path, PACKAGE_NAME, os.path.join(args.design_path, ".venv"),
+        args.design_path,
+    )
 
     return 0
 

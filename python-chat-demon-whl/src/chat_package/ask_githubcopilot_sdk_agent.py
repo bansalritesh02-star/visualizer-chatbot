@@ -1,4 +1,5 @@
 import asyncio
+import json
 from contextlib import suppress
 from fastapi import WebSocket
 
@@ -36,11 +37,13 @@ class PersistentCopilotSdkAgent:
         client: CopilotClient,
         session,
         custom_agent: custom_agents.CustomAgentProfile | None = None,
+        session_id: str = "default",
     ) -> None:
         self.client = client
         self.session = session
         self.custom_agent = custom_agent
         self._closed = False
+        self._mcp_status_unsubscribe = session.on(_make_mcp_status_handler(session_id))
 
     @property
     def running(self) -> bool:
@@ -64,6 +67,8 @@ class PersistentCopilotSdkAgent:
         if self._closed:
             return
         self._closed = True
+        with suppress(Exception):
+            self._mcp_status_unsubscribe()
         with suppress(Exception):
             await self.session.disconnect()
         with suppress(Exception):
@@ -189,6 +194,42 @@ def _log_custom_agent(custom_agent: custom_agents.CustomAgentProfile | None) -> 
         )
 
 
+def _log_mcp_status(session_id: str, name: str, status, error=None) -> None:
+    status_name = getattr(status, "value", status)
+    error_detail = f"; error={error}" if error else ""
+    print(
+        f"[copilot-sdk] session={session_id} MCP {name}: {status_name}{error_detail}",
+        flush=True,
+    )
+
+
+def _make_mcp_status_handler(session_id: str):
+    def handler(event):
+        if event.type == SessionEventType.SESSION_MCP_SERVER_STATUS_CHANGED:
+            _log_mcp_status(session_id, event.data.server_name, event.data.status, event.data.error)
+        elif event.type == SessionEventType.SESSION_MCP_SERVERS_LOADED:
+            for server in event.data.servers:
+                _log_mcp_status(session_id, server.name, server.status, server.error)
+
+    return handler
+
+
+def _session_config_for_log(value, key: str = ""):
+    if key in {"env", "headers"} and isinstance(value, dict):
+        return {name: "<redacted>" for name in value}
+    if any(part in key.lower() for part in ("token", "secret", "password", "api_key", "authorization")):
+        return "<redacted>"
+    if key == "prompt" and isinstance(value, str):
+        return f"<{len(value)} characters>"
+    if callable(value):
+        return getattr(value, "__name__", "<callback>")
+    if isinstance(value, dict):
+        return {name: _session_config_for_log(item, str(name)) for name, item in value.items()}
+    if isinstance(value, list):
+        return [_session_config_for_log(item) for item in value]
+    return json_safe(value)
+
+
 async def create_gh_agent(
     session_id: str = "default",
     custom_agent: custom_agents.CustomAgentProfile | None = None,
@@ -222,18 +263,46 @@ async def create_gh_agent(
     )
     _log_custom_agent(selected_agent)
 
+    session_options = {
+        "on_permission_request": _make_permission_handler(session_id),
+        "model": model,
+        "streaming": True,
+        "working_directory": workspace,
+        "mcp_servers": mcp_servers,
+        "skill_directories": [str(path) for path in skills_dirs] or None,
+        **_session_kwargs_for_custom_agent(selected_agent),
+    }
+    print(
+        "[copilot-sdk] session configuration: "
+        + json.dumps(
+            _session_config_for_log({
+                "session_id": session_id,
+                "mcp_config_files": [str(path) for path in config.get_mcp_config_files()],
+                **session_options,
+            }),
+            indent=2,
+        ),
+        flush=True,
+    )
+
     client = CopilotClient()
     await client.start()
-    session = await client.create_session(
-        on_permission_request=_make_permission_handler(session_id),
-        model=model,
-        streaming=True,
-        working_directory=workspace,
-        mcp_servers=mcp_servers,
-        skill_directories=[str(path) for path in skills_dirs] or None,
-        **_session_kwargs_for_custom_agent(selected_agent),
+    session = await client.create_session(**session_options)
+    agent = PersistentCopilotSdkAgent(
+        client, session, custom_agent=selected_agent, session_id=session_id,
     )
-    return PersistentCopilotSdkAgent(client, session, custom_agent=selected_agent)
+    try:
+        mcp_status = await session.rpc.mcp.list(timeout=10)
+        for server in mcp_status.servers:
+            _log_mcp_status(session_id, server.name, server.status, server.error)
+        if not mcp_status.servers:
+            print(f"[copilot-sdk] session={session_id} MCP: no servers reported yet", flush=True)
+    except Exception as error:
+        print(
+            f"[copilot-sdk] session={session_id} WARNING: MCP status unavailable: {error}",
+            flush=True,
+        )
+    return agent
 
 def _cleanup_suspended_stream(session_id: str) -> None:
     """Clean up any stale suspended stream state for a session."""

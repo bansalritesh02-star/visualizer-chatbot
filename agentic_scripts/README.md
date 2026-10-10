@@ -23,20 +23,70 @@ Initializes (or tears down) the `chat_package` installation used by the chatbot 
 
 #### `init [design_path] [visualizer_chat_app_path]`
 
-Installs the `chat_package` wheel into a `uv`-managed virtual environment for a design.
+Installs the `chat_package` and `visualizer_mcp` wheels into the same
+`uv`-managed virtual environment for a design.
 
 - `design_path` (optional, positional): Path to the design testcase directory. Defaults to the current directory (prompted if omitted).
 - `visualizer_chat_app_path` (optional, positional): currently unused/commented out in the script; reserved for future use.
 
 What it does:
 1. Resolves `design_path` to an absolute path (prompts if not given, default = `pwd`).
-2. Prompts for the folder containing the `chat_package` wheel, defaulting to the previously saved value in `.chatbot/config.json`, or `/home/rbansal/visualizer-chatbot-dist` if none saved yet. The `.whl` file is auto-detected inside that folder (prompts you to pick one if the folder has more than one `.whl`).
-3. Checks whether `chat_package` is already installed in `design_path/.venv` via `uv pip show`; if so, skips setup.
+2. Prompts for folders containing the `chat_package` and `visualizer_mcp` wheels. Each prompt only lists wheels matching that package; multiple versions prompt for a selection. Chatbot defaults to its saved folder or `/home/rbansal/visualizer-chatbot-dist`; MCP defaults to its saved folder or the selected chatbot wheel folder.
+3. Checks whether `chat_package` is already installed in `design_path/.venv` via `uv pip show`; if so, reuses the venv.
 4. Otherwise:
    - Runs `uv init` in `design_path` if no `pyproject.toml` exists there yet.
    - Runs `uv venv --clear` in `design_path` to (re)create `.venv` (overwrites any existing venv).
-   - Runs `uv pip install <wheel_path>` into that venv.
-5. Saves `wheel_path`, `package_name`, `venv_path` (`design_path/.venv`), and `design_path` to `.chatbot/config.json` in the current directory.
+5. Installs both selected wheels together into `design_path/.venv`, reinstalling both packages even when already installed.
+6. Calls `update_mcp_configs(design_path)` to merge the MCP template into existing design configs after installation succeeds.
+7. Saves the existing chatbot settings plus `visualizer_mcp_wheel_path`, `visualizer_mcp_wheel_dir`, and `visualizer_mcp_package_name` to `.chatbot/config.json` in the current directory.
+
+Each `init` run appends timestamped actions to `.chatbot/init.log` beside
+the saved config in the current working directory. The log records design
+and wheel paths, venv setup or reuse, commands and exit codes, package
+installation, MCP config updates or skips, config saving, and completion
+or failure. Terminal output remains available; subprocess output itself
+is not copied into the log.
+
+### MCP Config Helper
+
+Run the merge independently of package installation:
+
+```sh
+python3.11 agentic_scripts/patch_mcp.py /path/to/design
+python3.11 agentic_scripts/patch_mcp.py /path/to/design --template /path/to/mcp.json
+```
+
+The default template is `mcp.json` beside the script. Omitting the design
+path searches the current directory. Existing `mcp.json` files are updated;
+unrelated server entries are preserved and matching entries from the template
+replace existing ones. If any MCP JSON or `.codex/config.toml` already exists,
+the helper updates existing files only and creates no new config files. If none
+exist, it creates `.vscode/mcp.json`, `.claude/mcp.json`, and
+`.codex/config.toml` from the template. Codex entries are written under
+`[mcp_servers.<name>]` and omit the JSON-only `type` field; existing TOML
+settings and MCP servers are preserved.
+
+`update_mcp_configs(design_path)` in `patch_mcp.py` recursively finds
+`mcp.json`, `.mcp.json`, and `,mcp.json` files, including in hidden folders,
+and inserts or replaces the `questa-visualizer-service` entry. Other entries
+are preserved. It supports top-level server entries and the `mcpServers` /
+`servers` wrappers. It also updates `design_path/.codex/config.toml` if present,
+and creates all three default config files only when none are present.
+
+```python
+from agentic_scripts.patch_mcp import update_mcp_configs
+
+updated_paths = update_mcp_configs("/path/to/design")
+```
+
+The entries are loaded from `agentic_scripts/mcp.json` beside the patch script
+on each call, or from the file supplied with `--template`. Edit that JSON
+template to change what is merged into every config;
+the template itself is excluded from updates. Environment
+placeholders are stored literally, not expanded. Invalid configurations are
+reported and skipped; symlinked files are skipped. Unchanged configurations
+are not rewritten. The helper is automatically called by `init` after both
+packages are successfully installed.
 
 #### `clean [design_path]`
 

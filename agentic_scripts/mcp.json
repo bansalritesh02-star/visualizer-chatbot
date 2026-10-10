@@ -1,0 +1,9 @@
+{
+    "questa-visualizer-service": {
+        "type": "stdio",
+        "command": "/u/prod/inhouse_tools/python_custom_venvs/python_agentic_package_08_24_2026_v1/venv/bin/python3",
+        "args": [
+            "$MTI_HOME/linux_x86_64/grpc_client/mcp_server.py"
+        ]
+    }
+}
