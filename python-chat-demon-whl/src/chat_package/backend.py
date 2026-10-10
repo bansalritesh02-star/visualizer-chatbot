@@ -277,9 +277,15 @@ async def get_agent(lm_type: str, session_id: str) -> Any:
             elif lm_type == "claude sdk agent":
                 from .ask_claude_sdk_agent import create_claude_sdk_agent
                 agent = await create_claude_sdk_agent(session_id)
+            elif lm_type == "codex sdk agent":
+                from .ask_codex_sdk_agent import create_codex_sdk_agent
+                agent = await create_codex_sdk_agent(session_id)
             elif lm_type == "claude cli persistent":
                 from .ask_claude_cli_persistent import create_claude_cli_persistent_agent
                 agent = await create_claude_cli_persistent_agent(session_id)
+            elif lm_type == "codex cli persistent":
+                from .ask_codex_cli_persistent import create_codex_cli_persistent_agent
+                agent = await create_codex_cli_persistent_agent(session_id)
             elif lm_type == "fuse ai":
                 from .ask_fuse_agent import create_fuse_agent
                 agent = await create_fuse_agent()
@@ -311,9 +317,17 @@ def _provider_event_stream(agent, user_message: str, lm_type: str, session_id: s
     if lm_type == "claude sdk agent":
         from .ask_claude_sdk_agent import invoke_claude_sdk_model_stream
         return invoke_claude_sdk_model_stream(agent, user_message, session_id)
+    if lm_type == "codex sdk agent":
+        from .ask_codex_sdk_agent import invoke_codex_sdk_model_stream
+        return invoke_codex_sdk_model_stream(agent, user_message, session_id)
     if lm_type == "claude cli persistent":
         from .ask_claude_cli_persistent import invoke_claude_cli_persistent_model_stream
         return invoke_claude_cli_persistent_model_stream(
+            agent, user_message, session_id
+        )
+    if lm_type == "codex cli persistent":
+        from .ask_codex_cli_persistent import invoke_codex_cli_persistent_model_stream
+        return invoke_codex_cli_persistent_model_stream(
             agent, user_message, session_id
         )
     if lm_type == "fuse ai":
@@ -390,10 +404,15 @@ async def _stream_chat_response(
     try:
         agent = await get_agent(lm_type, session_id)
     except Exception as e:
-        print(f"\033[31mAgent creation failed for lm_type='{lm_type}' session='{session_id}': {e}\033[0m", flush=True)
+        detail = str(e).strip() or f"{type(e).__name__} (no message)"
+        print(
+            f"\033[31mAgent creation failed for lm_type='{lm_type}' "
+            f"session='{session_id}': {detail}\033[0m",
+            flush=True,
+        )
         return JSONResponse(
             status_code=503,
-            content={"error": f"Agent initialization failed: {e}"},
+            content={"error": f"Agent initialization failed: {detail}"},
         )
 
     return StreamingResponse(
@@ -422,6 +441,8 @@ def setup_backend(app: FastAPI) -> None:
                 "github copilot",
                 "github copilot cli persistent",
                 "claude cli persistent",
+                "codex cli persistent",
+                "codex sdk agent",
             }
         ]
         if persistent_agents:
@@ -470,11 +491,21 @@ def setup_backend(app: FastAPI) -> None:
                     await agent.interrupt()
                 except Exception as e:
                     print(f"[claude-sdk] interrupt() failed: {e}", flush=True)
+        elif lm_type == "codex sdk agent":
+            from .ask_codex_sdk_agent import cancel_codex_sdk_stream
+            agent = agents.get(("codex sdk agent", session_id))
+            if agent:
+                await cancel_codex_sdk_stream(agent)
         elif lm_type == "claude cli persistent":
             from .ask_claude_cli_persistent import cancel_claude_cli_persistent_stream
             agent = agents.get(("claude cli persistent", session_id))
             if agent:
                 await cancel_claude_cli_persistent_stream(agent)
+        elif lm_type == "codex cli persistent":
+            from .ask_codex_cli_persistent import cancel_codex_cli_persistent_stream
+            agent = agents.get(("codex cli persistent", session_id))
+            if agent:
+                await cancel_codex_cli_persistent_stream(agent)
         elif lm_type == "fuse ai":
             from .ask_fuse_agent import cancel_fuse_stream
             cancel_fuse_stream(session_id)
@@ -534,9 +565,15 @@ def setup_backend(app: FastAPI) -> None:
                 elif lm_type == "claude cli persistent":
                     from .ask_claude_cli_persistent import invoke_claude_cli_persistent_resume_stream
                     raw_source = invoke_claude_cli_persistent_resume_stream(session_id)
+                elif lm_type == "codex cli persistent":
+                    from .ask_codex_cli_persistent import invoke_codex_cli_persistent_resume_stream
+                    raw_source = invoke_codex_cli_persistent_resume_stream(session_id)
                 elif lm_type == "claude sdk agent":
                     from .ask_claude_sdk_agent import invoke_claude_sdk_resume_stream
                     raw_source = invoke_claude_sdk_resume_stream(session_id)
+                elif lm_type == "codex sdk agent":
+                    from .ask_codex_sdk_agent import invoke_codex_sdk_resume_stream
+                    raw_source = invoke_codex_sdk_resume_stream(session_id)
                 else:
                     from .ask_githubcopilot_sdk_agent import invoke_gh_resume_stream
                     raw_source = invoke_gh_resume_stream(session_id)

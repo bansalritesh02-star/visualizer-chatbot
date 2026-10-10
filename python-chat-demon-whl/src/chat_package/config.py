@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -11,14 +12,14 @@ from typing import Any
 DEFAULT_CLAUDE_MODEL: str = "claude-opus-4-8"
 DEFAULT_GH_MODEL: str = "gpt-5.6-sol"
 
-MCP_CONFIG_FILE: Path = Path(__file__).with_name("mcp.json")
+# MCP_CONFIG_FILE: Path = Path(__file__).with_name("mcp.json")
 
 # Fallback skill tree bundled with the package (src/chat_package/skills).
 # Design workspaces prefer <cwd>/.github/skills when that directory exists.
 SKILLS_DIR: Path = Path(__file__).with_name("skills")
 
-# When set (1/true/yes/on), load workspace *and* bundled MCP/skills together.
-# Default is exclusive: workspace path if present, else the chatbot fallback.
+# When set (1/true/yes/on), load workspace and bundled skills together.
+# MCP configs are workspace-only; the bundled MCP fallback is disabled.
 MERGE_WORKSPACE_RESOURCES_ENV = "AGENT_MERGE_WORKSPACE_RESOURCES"
 
 # Design/project directory for agent Read/Bash. Visualizer starts bundle.py
@@ -28,7 +29,7 @@ WORKSPACE_CONFIG: dict[str, Path] = {}
 __all__ = [
     "DEFAULT_CLAUDE_MODEL",
     "DEFAULT_GH_MODEL",
-    "MCP_CONFIG_FILE",
+    # "MCP_CONFIG_FILE",
     "MERGE_WORKSPACE_RESOURCES_ENV",
     "SKILLS_DIR",
     "apply_copilot_skills_env",
@@ -37,6 +38,9 @@ __all__ = [
     "get_claude_agent_file",
     "get_claude_mcp_config_files",
     "get_claude_skills_dirs",
+    "get_codex_agents_dir",
+    "get_codex_mcp_config_files",
+    "get_codex_skills_dirs",
     "get_agents_dir",
     "get_mcp_config_file",
     "get_mcp_config_files",
@@ -47,6 +51,7 @@ __all__ = [
     "load_mcp_servers",
     "load_mcp_servers_from_files",
     "load_claude_mcp_servers",
+    "load_codex_mcp_servers",
     "load_mcp_url",
     "merge_workspace_resources",
     "resolve_mcp_config_file",
@@ -151,41 +156,64 @@ def resolve_skills_dir() -> Path:
 
 
 def resolve_mcp_config_files() -> list[Path]:
-    """MCP config files to load.
-
-    Default: ``<workspace>/.vscode/mcp.json`` if it exists, else bundled
-    ``python-chat-demon/mcp.json``. Merge mode: bundled file first as the
-    base set, then the workspace file (same server name is overridden).
-    """
+    """Load only the workspace's ``.vscode/mcp.json`` configuration."""
     design_mcp = workspace_root() / ".vscode" / "mcp.json"
-    if merge_workspace_resources():
-        files = [path for path in (MCP_CONFIG_FILE, design_mcp) if path.is_file()]
-        return _dedupe_paths(files) or [design_mcp if design_mcp.is_file() else MCP_CONFIG_FILE]
-    if design_mcp.is_file():
-        return [design_mcp]
-    return [MCP_CONFIG_FILE]
+    # if merge_workspace_resources():
+    #     files = [path for path in (MCP_CONFIG_FILE, design_mcp) if path.is_file()]
+    #     return _dedupe_paths(files) or [design_mcp if design_mcp.is_file() else MCP_CONFIG_FILE]
+    # if design_mcp.is_file():
+    #     return [design_mcp]
+    # return [MCP_CONFIG_FILE]
+    return [design_mcp]
 
 
 def get_claude_mcp_config_files() -> list[Path]:
-    """Resolve MCP configs using Claude's ``<workspace>/.mcp.json`` path.
-
-    In merge mode the bundled config is loaded first and the workspace config
-    second, so a workspace server replaces a bundled server with the same
-    name. Default behavior remains workspace-preferred with bundled fallback.
-    """
+    """Load only Claude's workspace ``.mcp.json`` configuration."""
     workspace_mcp = workspace_root() / ".mcp.json"
-    if merge_workspace_resources():
-        files = [path for path in (MCP_CONFIG_FILE, workspace_mcp) if path.is_file()]
-        return _dedupe_paths(files) or [
-            workspace_mcp if workspace_mcp.is_file() else MCP_CONFIG_FILE
-        ]
-    if workspace_mcp.is_file():
-        return [workspace_mcp]
+    # if merge_workspace_resources():
+    #     files = [path for path in (MCP_CONFIG_FILE, workspace_mcp) if path.is_file()]
+    #     return _dedupe_paths(files) or [
+    #         workspace_mcp if workspace_mcp.is_file() else MCP_CONFIG_FILE
+    #     ]
+    # if workspace_mcp.is_file():
+    #     return [workspace_mcp]
+    # return [MCP_CONFIG_FILE]
+    return [workspace_mcp]
+
+
+
+def get_codex_mcp_config_files() -> list[Path]:
+    """MCP configs for Codex CLI / SDK.
+
+    ``<workspace>/.codex/config.toml`` ``[mcp_servers.*]`` when that file
+    exists, otherwise the bundled Visualizer ``mcp.json``. The two files are
+    not merged.
+    """
+    codex_toml = workspace_root() / ".codex" / "config.toml"
+    if codex_toml.is_file():
+        return [codex_toml]
     return [MCP_CONFIG_FILE]
 
 
+def get_codex_skills_dirs() -> list[Path]:
+    """Skill trees for Codex CLI / SDK (``skills/extraRoots/set``).
+
+    Workspace skills live under ``<workspace>/.codex/skills``. Merge mode
+    combines bundled Visualizer skills with that tree. Default prefers
+    ``.codex/skills`` when present, else the bundled skill tree.
+    """
+    codex_skills = workspace_root() / ".codex" / "skills"
+    if merge_workspace_resources():
+        return _dedupe_paths(
+            [path for path in (SKILLS_DIR, codex_skills) if path.is_dir()]
+        ) or [SKILLS_DIR]
+    if codex_skills.is_dir():
+        return [codex_skills]
+    return [SKILLS_DIR]
+
+
 def resolve_mcp_config_file() -> Path:
-    """Prefer ``<workspace>/.vscode/mcp.json``, else python-chat-demon/mcp.json."""
+    """Return the workspace's ``.vscode/mcp.json`` path."""
     files = resolve_mcp_config_files()
     design_mcp = workspace_root() / ".vscode" / "mcp.json"
     if merge_workspace_resources() and design_mcp.is_file():
@@ -215,6 +243,11 @@ def get_mcp_config_files() -> list[Path]:
 
 def get_agents_dir() -> Path:
     return workspace_agents_dir()
+
+
+def get_codex_agents_dir() -> Path:
+    """Codex custom-agent profiles live under ``<workspace>/.codex/agents``."""
+    return workspace_root() / ".codex" / "agents"
 
 
 def _normalize_mcp_servers_payload(data: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -282,8 +315,8 @@ def count_skill_packages(skills_dir: Path | None = None) -> int:
 
 # lm_type values accepted by /chat/{session_id}:
 #   "github copilot", "github copilot cli persistent", "github copilot cli",
-#   "claude cli persistent", "claude sdk agent", "claude agent", "fuse ai",
-#   "dvt llms"
+#   "claude cli persistent", "codex cli persistent", "claude sdk agent",
+#   "codex sdk agent", "claude agent", "fuse ai", "dvt llms"
 
 
 def _load_mcp_servers_file(config_file: Path) -> dict[str, dict[str, Any]]:
@@ -294,6 +327,40 @@ def _load_mcp_servers_file(config_file: Path) -> dict[str, dict[str, Any]]:
     if not isinstance(data, dict):
         raise ValueError(f"{config_file} must contain a top-level object")
     return _normalize_mcp_servers_payload(data)
+
+
+def _load_mcp_servers_toml(config_file: Path) -> dict[str, dict[str, Any]]:
+    """Load ``[mcp_servers.<name>]`` tables from a Codex ``config.toml``."""
+    if not config_file.exists():
+        raise FileNotFoundError(f"Missing MCP config file: {config_file}")
+
+    data = tomllib.loads(config_file.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"{config_file} must contain a top-level table")
+    mcp = data.get("mcp_servers")
+    if mcp is None:
+        return {}
+    if not isinstance(mcp, dict):
+        raise ValueError(f"{config_file}: mcp_servers must be a table")
+
+    servers: dict[str, dict[str, Any]] = {}
+    for name, value in mcp.items():
+        if not isinstance(name, str) or not isinstance(value, dict):
+            continue
+        entry = dict(value)
+        if "type" not in entry and "transport" not in entry:
+            if entry.get("command"):
+                entry["type"] = "stdio"
+            elif entry.get("url"):
+                entry["type"] = "http"
+        servers[name] = entry
+    return servers
+
+
+def _load_mcp_servers_any(config_file: Path) -> dict[str, dict[str, Any]]:
+    if config_file.suffix.lower() == ".toml":
+        return _load_mcp_servers_toml(config_file)
+    return _load_mcp_servers_file(config_file)
 
 
 def load_mcp_servers_from_files(
@@ -310,7 +377,7 @@ def load_mcp_servers_from_files(
         if not config_file.exists():
             last_missing = config_file
             continue
-        servers.update(_load_mcp_servers_file(config_file))
+        servers.update(_load_mcp_servers_any(config_file))
         loaded = True
     if not loaded:
         missing = last_missing or config_files[0]
@@ -328,7 +395,7 @@ def load_mcp_servers_from_files(
 
 
 def load_mcp_servers(include_tools: bool = False) -> dict[str, dict[str, Any]]:
-    """Load Copilot MCP config from the workspace and/or bundled mcp.json."""
+    """Load Copilot MCP config from the workspace."""
     return load_mcp_servers_from_files(
         get_mcp_config_files(), include_tools=include_tools
     )
@@ -337,9 +404,20 @@ def load_mcp_servers(include_tools: bool = False) -> dict[str, dict[str, Any]]:
 def load_claude_mcp_servers(
     include_tools: bool = False,
 ) -> dict[str, dict[str, Any]]:
-    """Load Claude MCP config from the workspace and/or bundled mcp.json."""
+    """Load Claude MCP config from the workspace."""
     return load_mcp_servers_from_files(
         get_claude_mcp_config_files(), include_tools=include_tools
+    )
+
+
+
+
+def load_codex_mcp_servers(
+    include_tools: bool = False,
+) -> dict[str, dict[str, Any]]:
+    """Load Codex MCP from ``.codex/config.toml``, or bundled mcp.json if absent."""
+    return load_mcp_servers_from_files(
+        get_codex_mcp_config_files(), include_tools=include_tools
     )
 
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
-export const agentOptions = ['github copilot', 'claude sdk agent', 'github copilot cli persistent', 'claude cli persistent', 'github copilot cli', 'fuse ai', 'DVT LLMs', 'claude agent'] as const
+export const agentOptions = ['github copilot', 'claude sdk agent', 'codex sdk agent', 'github copilot cli persistent', 'claude cli persistent', 'codex cli persistent', 'github copilot cli', 'fuse ai', 'DVT LLMs', 'claude agent'] as const
 export type AgentOption = (typeof agentOptions)[number]
 
 const agentDisplayNames: Record<AgentOption, string> = {
@@ -8,7 +8,9 @@ const agentDisplayNames: Record<AgentOption, string> = {
   'github copilot cli persistent': 'Github Copilot CLI - Persistent',
   'github copilot cli': 'Github Copilot CLI - OneShot',
   'claude cli persistent': 'Claude Code CLI - Persistent',
+  'codex cli persistent': 'Codex CLI - Persistent',
   'claude sdk agent': 'Claude Code SDK',
+  'codex sdk agent': 'Codex SDK',
   'claude agent': 'Claude LLM',
   'fuse ai': 'FUSE LLM',
   'DVT LLMs': 'DVT LLM',
@@ -20,8 +22,8 @@ type AgentGroup = {
 }
 
 const agentGroups: AgentGroup[] = [
-  { label: 'SDK based', agents: ['github copilot', 'claude sdk agent'] },
-  { label: 'CLI based', agents: ['github copilot cli persistent', 'claude cli persistent'] },
+  { label: 'SDK based', agents: ['github copilot', 'claude sdk agent', 'codex sdk agent'] },
+  { label: 'CLI based', agents: ['github copilot cli persistent', 'claude cli persistent', 'codex cli persistent'] },
 ]
 
 type AgentSelectionProps = {

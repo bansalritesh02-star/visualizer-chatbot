@@ -1,8 +1,10 @@
 export type AgentOption =
   | 'github copilot'
   | 'claude sdk agent'
+  | 'codex sdk agent'
   | 'github copilot cli persistent'
   | 'claude cli persistent'
+  | 'codex cli persistent'
   | 'github copilot cli'
   | 'fuse ai'
   | 'DVT LLMs'
@@ -11,8 +13,10 @@ export type AgentOption =
 export const agentOptions = [
   'github copilot',
   'claude sdk agent',
+  'codex sdk agent',
   'github copilot cli persistent',
   'claude cli persistent',
+  'codex cli persistent',
   'github copilot cli',
   'fuse ai',
   'DVT LLMs',

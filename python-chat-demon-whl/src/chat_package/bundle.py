@@ -45,8 +45,8 @@ def main(
     print(f"Agent workspace cwd: {workspace}", flush=True)
     if config.merge_workspace_resources():
         print(
-            "Merging workspace and bundled MCP servers and skills "
-            f"({config.MERGE_WORKSPACE_RESOURCES_ENV}=1)",
+            "Merging workspace and bundled skills "
+            f"({config.MERGE_WORKSPACE_RESOURCES_ENV}=1); MCP stays workspace-only",
             flush=True,
         )
 
@@ -83,11 +83,11 @@ def start_sse_bundle():
         "--merge-workspace-resources",
         action="store_true",
         help=(
-            "Bundle provider-specific workspace resources with python-chat-demon/mcp.json "
-            "and visualizer-chatbot/skills. Copilot uses .vscode/mcp.json and "
-            ".github/skills; Claude uses .mcp.json and .claude/skills. "
-            f"Default keeps exclusive workspace preference. Also set by "
-            f"{config.MERGE_WORKSPACE_RESOURCES_ENV}=1."
+            "Bundle provider-specific workspace skills with the chatbot skill tree. "
+            "MCP is not merged: Copilot uses .vscode/mcp.json, Claude uses .mcp.json, "
+            "and Codex uses .codex/config.toml when that file exists, otherwise the "
+            "bundled Visualizer mcp.json. "
+            f"Also set by {config.MERGE_WORKSPACE_RESOURCES_ENV}=1."
         ),
     )
     args = parser.parse_args()

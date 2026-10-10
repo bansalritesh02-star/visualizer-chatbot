@@ -19,7 +19,9 @@ KNOWN_LM_TYPES = (
     "github copilot cli persistent",
     "claude agent",
     "claude sdk agent",
+    "codex sdk agent",
     "claude cli persistent",
+    "codex cli persistent",
     "fuse ai",
     "dvt llms",
 )
