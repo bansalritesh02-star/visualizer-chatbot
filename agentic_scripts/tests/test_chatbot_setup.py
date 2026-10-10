@@ -167,7 +167,7 @@ class UpdateMcpConfigsTests(unittest.TestCase):
             self.assertEqual(config["custom-server"], entries["custom-server"])
             self.assertEqual(config["existing"], {"command": "existing-command"})
             self.assertFalse((root / ".vscode" / "mcp.json").exists())
-            self.assertFalse((root / ".claude" / "mcp.json").exists())
+            self.assertFalse((root / ".mcp.json").exists())
             self.assertFalse((root / ".codex" / "config.toml").exists())
             self.assertEqual(json.loads(template.read_text(encoding="utf-8")), entries)
 
@@ -208,7 +208,7 @@ class UpdateMcpConfigsTests(unittest.TestCase):
             self.assertEqual(config["ui"]["theme"], "dark")
             self.assertIn(str(codex_config), updated)
             self.assertFalse((design / ".vscode" / "mcp.json").exists())
-            self.assertFalse((design / ".claude" / "mcp.json").exists())
+            self.assertFalse((design / ".mcp.json").exists())
             self.assertIn("Codex config already up to date:", output.getvalue())
             self.assertIn("Not creating default MCP configs; existing config(s) found:", output.getvalue())
 
@@ -263,7 +263,7 @@ class UpdateMcpConfigsTests(unittest.TestCase):
             self.assertIn("MCP config already up to date:", output.getvalue())
             self.assertIn("Not creating default MCP configs; existing config(s) found:", output.getvalue())
             self.assertFalse((root / ".vscode" / "mcp.json").exists())
-            self.assertFalse((root / ".claude" / "mcp.json").exists())
+            self.assertFalse((root / ".mcp.json").exists())
             self.assertFalse((root / ".codex" / "config.toml").exists())
             self.assertEqual(json.loads(nested.read_text(encoding="utf-8")), template_entries)
 
@@ -295,7 +295,7 @@ class UpdateMcpConfigsTests(unittest.TestCase):
                 update_mcp_configs(design_path),
                 [
                     str(Path(design_path) / ".vscode" / "mcp.json"),
-                    str(Path(design_path) / ".claude" / "mcp.json"),
+                    str(Path(design_path) / ".mcp.json"),
                     str(codex_config),
                 ],
             )
@@ -311,6 +311,6 @@ class UpdateMcpConfigsTests(unittest.TestCase):
             (root / "mcp.json").symlink_to(target)
             self.assertEqual(update_mcp_configs(design_path), [])
             self.assertFalse((root / ".vscode" / "mcp.json").exists())
-            self.assertFalse((root / ".claude" / "mcp.json").exists())
+            self.assertFalse((root / ".mcp.json").exists())
             self.assertFalse((root / ".codex" / "config.toml").exists())
             self.assertEqual(target.read_text(), "{}")

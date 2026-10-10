@@ -191,10 +191,12 @@ def update_mcp_configs(design_path, template_path=None):
         existing_config_paths.append(codex_config_path)
     create_defaults = not found_config and not codex_config_exists
     if create_defaults:
-        for folder, wrapper in ((".vscode", "servers"), (".claude", "mcpServers")):
-            directory = os.path.join(design_path, folder)
-            path = os.path.join(directory, "mcp.json")
-            os.makedirs(directory, exist_ok=True)
+        for relative_path, wrapper in (
+            (os.path.join(".vscode", "mcp.json"), "servers"),
+            (".mcp.json", "mcpServers"),
+        ):
+            path = os.path.join(design_path, relative_path)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "x", encoding="utf-8") as config_file:
                 json.dump({wrapper: server_entries}, config_file, indent=2)
                 config_file.write("\n")

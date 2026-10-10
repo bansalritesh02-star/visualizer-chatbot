@@ -61,7 +61,7 @@ path searches the current directory. Existing `mcp.json` files are updated;
 unrelated server entries are preserved and matching entries from the template
 replace existing ones. If any MCP JSON or `.codex/config.toml` already exists,
 the helper updates existing files only and creates no new config files. If none
-exist, it creates `.vscode/mcp.json`, `.claude/mcp.json`, and
+exist, it creates `.vscode/mcp.json`, `.mcp.json`, and
 `.codex/config.toml` from the template. Codex entries are written under
 `[mcp_servers.<name>]` and omit the JSON-only `type` field; existing TOML
 settings and MCP servers are preserved.
