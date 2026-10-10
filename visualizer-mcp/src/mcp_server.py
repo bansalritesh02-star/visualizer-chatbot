@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -1204,7 +1205,10 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(description="MCP server for Questa window service")
     parser.add_argument(
-        "--port", type=int, default=50051, help="gRPC server port (default: 50051)"
+        "--port",
+        type=int,
+        default=os.getenv("VIS_GRPC_PORT", "50051"),
+        help="gRPC server port (env: VIS_GRPC_PORT; fallback: 50051)",
     )
     parser.add_argument(
         "--host", type=str, default="localhost", help="gRPC server host (default: localhost)"
@@ -1212,8 +1216,8 @@ def main() -> None:
     parser.add_argument(
         "--transport",
         choices=["sse", "stdio"],
-        default="sse",
-        help="MCP transport (default: sse)",
+        default="stdio",
+        help="MCP transport (default: stdio)",
     )
     parser.add_argument(
         "--mcp-port", type=int, default=8080, help="HTTP port for SSE transport (default: 8080)"
@@ -1228,7 +1232,8 @@ def main() -> None:
         "--skip_server_mcp_tools",
         "--skip-server-mcp-tools",
         action="store_true",
-        help="Skip registration of Design and DI MCP tools",
+        default=os.getenv("VIS_SKIP_SERVER_MCP_TOOLS", "0") == "1",
+        help="Skip Wave, Design and DI MCP tools (env: VIS_SKIP_SERVER_MCP_TOOLS=1; default: 0)",
     )
     args = parser.parse_args()
 

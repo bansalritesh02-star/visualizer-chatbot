@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=69", "wheel", "grpcio-tools==1.71.0"]
+requires = ["setuptools>=69", "wheel", "grpcio-tools==1.83.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -13,9 +13,10 @@ authors = [
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "grpcio>=1.71.0,<2",
-    "protobuf>=5.29.0,<6",
+    "grpcio>=1.83.0,<2",
+    "protobuf>=7.35.1,<8",
     "mcp>=1.9.0,<2",
+    "twine>=7.0.0",
 ]
 
 [project.scripts]
