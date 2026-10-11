@@ -4,13 +4,13 @@ export const agentOptions = ['github copilot', 'claude sdk agent', 'codex sdk ag
 export type AgentOption = (typeof agentOptions)[number]
 
 const agentDisplayNames: Record<AgentOption, string> = {
-  'github copilot': 'Github Copilot SDK',
-  'github copilot cli persistent': 'Github Copilot CLI - Persistent',
+  'github copilot': 'Github Copilot',
+  'github copilot cli persistent': 'Github Copilot',
   'github copilot cli': 'Github Copilot CLI - OneShot',
-  'claude cli persistent': 'Claude Code CLI - Persistent',
-  'codex cli persistent': 'Codex CLI - Persistent',
-  'claude sdk agent': 'Claude Code SDK',
-  'codex sdk agent': 'Codex SDK',
+  'claude cli persistent': 'Claude Code',
+  'codex cli persistent': 'Codex',
+  'claude sdk agent': 'Claude Code',
+  'codex sdk agent': 'Codex',
   'claude agent': 'Claude LLM',
   'fuse ai': 'FUSE LLM',
   'DVT LLMs': 'DVT LLM',
