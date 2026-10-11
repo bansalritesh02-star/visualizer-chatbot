@@ -20,6 +20,7 @@ import {
   generateSessionId,
 } from './messageHelpers'
 import { consumeSseResponse } from './sseProtocol'
+import { agentDisplayName } from '@/components/AgentSelection'
 import type { AgentOption, PermissionAction, PermissionRequestPayload, StreamEvent } from './types'
 
 type ChatStoreContextValue = {
@@ -179,7 +180,7 @@ export function VisualizerChatProvider({ children }: VisualizerChatProviderProps
         { role: 'user', content: [{ type: 'text', text: trimmed }] },
         {
           role: 'assistant',
-          content: [{ type: 'text', text: `Running ${selectedAgentRef.current}…` }],
+          content: [{ type: 'text', text: `Running ${agentDisplayName(selectedAgentRef.current)}…` }],
           status: { type: 'running' },
         },
       ])

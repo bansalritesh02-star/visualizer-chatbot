@@ -4,7 +4,7 @@ import { MessageComposer } from './components/MessageComposer.tsx'
 import { MessageList } from './components/MessageList.tsx'
 import { PermissionPrompt } from './components/PermissionPrompt.tsx'
 import type { AssistantMessage, Message, MessageSegment, PermissionRequestPayload, StreamEvent, ToolCallSegment } from './components/chatTypes'
-import type { AgentOption } from './components/AgentSelection'
+import { agentDisplayName, type AgentOption } from './components/AgentSelection'
 import { useChatStream } from './hooks/useChatStream'
 import { useChatSocket } from './hooks/useChatSocket'
 import { useHealthCheck } from './hooks/useHealthCheck'
@@ -515,7 +515,7 @@ function App() {
       createUserMessage(text),
       createAssistantMessage({
         isStreaming: true,
-        segments: [createStatusSegment(`Running ${selectedAgent}…`)],
+        segments: [createStatusSegment(`Running ${agentDisplayName(selectedAgent)}…`)],
       }),
     ])
     if (streamMode) {
@@ -576,7 +576,7 @@ function App() {
         isWaiting={isWaiting}
         healthStatus={healthStatus}
       />
-      <MessageList messages={messages} isWaiting={isWaiting} progressText={progressText} />
+      <MessageList messages={messages} isWaiting={isWaiting} progressText={progressText} agentLabel={agentDisplayName(selectedAgent)} />
       {permissionQueue[0] && (
         <PermissionPrompt
           request={permissionQueue[0]}

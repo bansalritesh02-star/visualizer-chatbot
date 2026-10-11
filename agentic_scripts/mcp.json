@@ -1,5 +1,5 @@
 {
-    "questa-visualizer-service": {
+    "questa_visualizer_service": {
         "type": "stdio",
         "command": "/u/prod/inhouse_tools/python_custom_venvs/python_agentic_package_08_24_2026_v1/venv/bin/python3",
         "args": [

@@ -2,16 +2,20 @@ import { useEffect, useRef, useState } from 'react'
 import type { AgentOption } from '../runtime/types'
 
 export const agentDisplayNames: Record<AgentOption, string> = {
-  'github copilot': 'Github Copilot',
-  'github copilot cli persistent': 'Github Copilot',
-  'github copilot cli': 'Github Copilot CLI - OneShot',
-  'claude cli persistent': 'Claude Code',
-  'codex cli persistent': 'Codex',
-  'claude sdk agent': 'Claude Code',
-  'codex sdk agent': 'Codex',
+  'github copilot': 'SDK: Github Copilot',
+  'github copilot cli persistent': 'CLI: Github Copilot',
+  'github copilot cli': 'Github Copilot - OneShot',
+  'claude cli persistent': 'CLI: Claude Code',
+  'codex cli persistent': 'CLI: Codex',
+  'claude sdk agent': 'SDK: Claude Code',
+  'codex sdk agent': 'SDK: Codex',
   'claude agent': 'Claude LLM',
   'fuse ai': 'FUSE LLM',
   'DVT LLMs': 'DVT LLM',
+}
+
+export function agentDisplayName(agent: string): string {
+  return agentDisplayNames[agent as AgentOption] ?? agent
 }
 
 type AgentGroup = {

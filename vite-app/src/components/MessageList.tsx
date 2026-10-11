@@ -206,11 +206,11 @@ function StreamingDots() {
 
 // Describes what the assistant is doing right now so the wait has context
 // instead of an anonymous blinking caret.
-function streamingLabel(message: AssistantMessage): string {
+function streamingLabel(message: AssistantMessage, agentLabel: string): string {
   for (let index = message.segments.length - 1; index >= 0; index -= 1) {
     const segment = message.segments[index]
     if (segment.type === 'tool_call' && (segment.status === 'running' || segment.status === 'pending')) {
-      return `Running ${segment.title || segment.toolName}…`
+      return `Running ${agentLabel || segment.title || segment.toolName}…`
     }
   }
 
@@ -237,9 +237,10 @@ type MessageListProps = {
   messages: Message[]
   isWaiting?: boolean
   progressText?: string
+  agentLabel?: string
 }
 
-export function MessageList({ messages, isWaiting = false, progressText = '' }: MessageListProps) {
+export function MessageList({ messages, isWaiting = false, progressText = '', agentLabel = '' }: MessageListProps) {
   const messageListRef = useRef<HTMLDivElement>(null)
   const followLatestRef = useRef(true)
   const scrollFrameRef = useRef<number | null>(null)
@@ -356,7 +357,7 @@ export function MessageList({ messages, isWaiting = false, progressText = '' }: 
                   })}
                   {/* A status-only message already renders its own spinner row. */}
                   {message.isStreaming && !message.segments.every((segment) => segment.type === 'status') && (
-                    <StreamingIndicator label={streamingLabel(message)} />
+                    <StreamingIndicator label={streamingLabel(message, agentLabel)} />
                   )}
                 </div>
               ) : (

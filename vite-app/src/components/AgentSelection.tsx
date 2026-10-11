@@ -3,17 +3,21 @@ import { useEffect, useRef, useState } from 'react'
 export const agentOptions = ['github copilot', 'claude sdk agent', 'codex sdk agent', 'github copilot cli persistent', 'claude cli persistent', 'codex cli persistent', 'github copilot cli', 'fuse ai', 'DVT LLMs', 'claude agent'] as const
 export type AgentOption = (typeof agentOptions)[number]
 
-const agentDisplayNames: Record<AgentOption, string> = {
-  'github copilot': 'Github Copilot',
-  'github copilot cli persistent': 'Github Copilot',
+export const agentDisplayNames: Record<AgentOption, string> = {
+  'github copilot': 'SDK:Github Copilot',
+  'github copilot cli persistent': 'CLI: Github Copilot',
   'github copilot cli': 'Github Copilot CLI - OneShot',
-  'claude cli persistent': 'Claude Code',
-  'codex cli persistent': 'Codex',
-  'claude sdk agent': 'Claude Code',
-  'codex sdk agent': 'Codex',
+  'claude cli persistent': 'CLI: Claude Code',
+  'codex cli persistent': 'CLI: Codex',
+  'claude sdk agent': 'SDK: Claude Code',
+  'codex sdk agent': 'SDK: Codex',
   'claude agent': 'Claude LLM',
   'fuse ai': 'FUSE LLM',
   'DVT LLMs': 'DVT LLM',
+}
+
+export function agentDisplayName(agent: string): string {
+  return agentDisplayNames[agent as AgentOption] ?? agent
 }
 
 type AgentGroup = {

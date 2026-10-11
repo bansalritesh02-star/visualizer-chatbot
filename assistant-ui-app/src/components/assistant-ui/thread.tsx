@@ -15,6 +15,7 @@ import {
   SquareIcon,
 } from 'lucide-react'
 import { useEffect, useRef, useState, type FC } from 'react'
+import { agentDisplayName } from '@/components/AgentSelection'
 import { useVisualizerChatStore } from '@/runtime/VisualizerChatProvider'
 import { MarkdownText } from './markdown-text'
 import { ToolFallback } from './tool-fallback'
@@ -93,7 +94,10 @@ function formatElapsed(seconds: number): string {
   return `${minutes}m ${rem.toString().padStart(2, '0')}s`
 }
 
-function activityLabelFromMessages(messages: AssistantState['thread']['messages']): string {
+function activityLabelFromMessages(
+  messages: AssistantState['thread']['messages'],
+  agentLabel: string,
+): string {
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const message = messages[i]
     if (message.role !== 'assistant') continue
@@ -111,7 +115,7 @@ function activityLabelFromMessages(messages: AssistantState['thread']['messages'
           artifact?.progressStatus === 'pending'
         if (running) {
           if (artifact?.progress) return artifact.progress
-          return `Running ${part.toolName}…`
+          return `Running ${agentLabel || part.toolName}…`
         }
       }
       if (part.type === 'reasoning') return 'Thinking…'
@@ -126,7 +130,7 @@ function activityLabelFromMessages(messages: AssistantState['thread']['messages'
 
 function WorkingStatus() {
   // Prefer our store flag — it is set for the whole SSE/resume lifetime.
-  const { isRunning: storeRunning } = useVisualizerChatStore()
+  const { isRunning: storeRunning, selectedAgent } = useVisualizerChatStore()
   const threadRunning = useAuiState((s) => s.thread.isRunning)
   const messages = useAuiState((s) => s.thread.messages)
   const isRunning = storeRunning || threadRunning
@@ -154,7 +158,7 @@ function WorkingStatus() {
 
   if (!isRunning) return null
 
-  const label = activityLabelFromMessages(messages)
+  const label = activityLabelFromMessages(messages, agentDisplayName(selectedAgent))
 
   return (
     <div className="aui-activity" role="status" aria-live="polite">
