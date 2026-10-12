@@ -160,7 +160,7 @@ def cmd_start(args):
     env["VIS_GRPC_PORT"] = "50051"
     env["VISUALIZER_CHATBOT_BACKEND"] = chatbot_backend
     env["VIS_START_MCP_SERVER"] = "1"
-    env["VIS_SKIP_SERVER_MCP_TOOLS"] = q1atk_flag
+    env["VIS_SKIP_MCP_SERVER_TOOLS"] = q1atk_flag
     env["CHAT_FRONTEND"] = frontend
     env["VIS_AGENT_PYTHON"] = agent_python
     env["AGENT_MERGE_WORKSPACE_RESOURCES"] = q1atk_flag
