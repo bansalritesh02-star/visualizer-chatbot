@@ -1,0 +1,19 @@
+model_provider = "sdc_llm_gateway"
+model = "gpt-6-astra"
+model_reasoning_effort = "medium"
+
+[model_providers.sdc_llm_gateway]
+name = "Siemens LLM Gateway"
+base_url = "https://llm.sdc.siemens.cloud/v1"
+env_key = "OPENAI_API_KEY"
+wire_api = "responses"
+query_params = {}
+
+[model_providers.sdc_llm_gateway.env_http_headers]
+x-api-key = "OPENAI_API_KEY"
+
+[tui]
+screen_reader_detection_done = true
+
+[projects."/export/workspace/fuse-clients"]
+trust_level = "trusted"
