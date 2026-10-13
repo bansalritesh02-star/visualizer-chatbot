@@ -281,9 +281,9 @@ def count_skill_packages(skills_dir: Path | None = None) -> int:
     return total
 
 # lm_type values accepted by /chat/{session_id}:
-#   "github copilot", "github copilot cli persistent", "github copilot cli",
-#   "claude cli persistent", "claude sdk agent", "claude agent", "fuse ai",
-#   "dvt llms"
+#   "github_copilot", "github_copilot_cli_persistent", "github_copilot_cli",
+#   "claude_cli_persistent", "claude_sdk_agent", "claude_agent", "fuse_ai",
+#   "dvt_llms"
 
 
 def _load_mcp_servers_file(config_file: Path) -> dict[str, dict[str, Any]]:

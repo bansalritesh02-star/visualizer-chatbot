@@ -15,13 +15,13 @@ app = FastAPI()
 async def chat(websocket: WebSocket, session_id: str):
     await websocket.accept()
     print("WebSocket connection accepted for session:", session_id)
-    lm_type = (websocket.query_params.get("lm_type") or "github copilot").strip().lower()
-    use_dvt_llm = lm_type == "dvt llms"
+    lm_type = (websocket.query_params.get("lm_type") or "github_copilot").strip().lower()
+    use_dvt_llm = lm_type == "dvt_llms"
 
     if use_dvt_llm:
         from .ask_agent import create_my_agent, invoke_model_websocket
 
-        print(f"Session {session_id} using DVT LLMs")
+        print(f"Session {session_id} using DVT_LLMs")
         agent = await create_my_agent()
     else:
         print(f"Session {session_id} using GitHub Copilot")

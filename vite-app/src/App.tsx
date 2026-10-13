@@ -394,7 +394,7 @@ function App() {
   const [messages, setMessages] = useState<Message[]>([
     createAssistantMessage({ segments: [createTextSegment('Hello! I am the Visualizer assistant. How can I help you today?')] }),
   ])
-  const [selectedAgent, setSelectedAgent] = useState<AgentOption>('github copilot')
+  const [selectedAgent, setSelectedAgent] = useState<AgentOption>('github_copilot')
   const [streamMode] = useState(true)
   const [theme, setTheme] = useState<ThemeMode>(initialVisualizerTheme.mode)
   const [themeColors, setThemeColors] = useState<Record<string, string>>(initialVisualizerTheme.colors)

@@ -52,7 +52,7 @@ type VisualizerChatProviderProps = {
 export function VisualizerChatProvider({ children }: VisualizerChatProviderProps) {
   const [messages, setMessages] = useState<readonly ThreadMessageLike[]>([createGreetingMessage()])
   const [isRunning, setIsRunning] = useState(false)
-  const [selectedAgent, setSelectedAgent] = useState<AgentOption>('github copilot')
+  const [selectedAgent, setSelectedAgent] = useState<AgentOption>('github_copilot')
   const [permissionQueue, setPermissionQueue] = useState<PermissionRequestPayload[]>([])
   const sessionIdRef = useRef(generateSessionId())
   const selectedAgentRef = useRef(selectedAgent)

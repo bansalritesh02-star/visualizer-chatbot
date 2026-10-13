@@ -37,35 +37,35 @@ def _isolate_agent_cache():
 @pytest.mark.asyncio
 async def test_switching_provider_closes_previous_persistent_child():
     previous = _FakePersistent()
-    backend.agents[("claude cli persistent", "gui-1")] = previous
+    backend.agents[("claude_cli_persistent", "gui-1")] = previous
     other_session = _FakePersistent()
-    backend.agents[("claude cli persistent", "gui-2")] = other_session
+    backend.agents[("claude_cli_persistent", "gui-2")] = other_session
 
-    await backend._retire_other_session_agents("gui-1", "github copilot")
+    await backend._retire_other_session_agents("gui-1", "github_copilot")
 
     assert previous.closed is True
-    assert ("claude cli persistent", "gui-1") not in backend.agents
+    assert ("claude_cli_persistent", "gui-1") not in backend.agents
     assert other_session.closed is False
-    assert backend.agents[("claude cli persistent", "gui-2")] is other_session
+    assert backend.agents[("claude_cli_persistent", "gui-2")] is other_session
 
 
 @pytest.mark.asyncio
 async def test_switching_provider_disconnects_sdk_client():
     previous = _FakeSdk()
-    backend.agents[("claude sdk agent", "gui-1")] = previous
+    backend.agents[("claude_sdk_agent", "gui-1")] = previous
 
-    await backend._retire_other_session_agents("gui-1", "claude cli persistent")
+    await backend._retire_other_session_agents("gui-1", "claude_cli_persistent")
 
     assert previous.disconnected is True
-    assert ("claude sdk agent", "gui-1") not in backend.agents
+    assert ("claude_sdk_agent", "gui-1") not in backend.agents
 
 
 @pytest.mark.asyncio
 async def test_same_provider_is_not_retired():
     current = _FakePersistent()
-    backend.agents[("claude cli persistent", "gui-1")] = current
+    backend.agents[("claude_cli_persistent", "gui-1")] = current
 
-    await backend._retire_other_session_agents("gui-1", "claude cli persistent")
+    await backend._retire_other_session_agents("gui-1", "claude_cli_persistent")
 
     assert current.closed is False
-    assert backend.agents[("claude cli persistent", "gui-1")] is current
+    assert backend.agents[("claude_cli_persistent", "gui-1")] is current

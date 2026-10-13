@@ -1,26 +1,26 @@
 export type AgentOption =
-  | 'github copilot'
-  | 'claude sdk agent'
-  | 'codex sdk agent'
-  | 'github copilot cli persistent'
-  | 'claude cli persistent'
-  | 'codex cli persistent'
-  | 'github copilot cli'
-  | 'fuse ai'
-  | 'DVT LLMs'
-  | 'claude agent'
+  | 'github_copilot'
+  | 'claude_sdk_agent'
+  | 'codex_sdk_agent'
+  | 'github_copilot_cli_persistent'
+  | 'claude_cli_persistent'
+  | 'codex_cli_persistent'
+  | 'github_copilot_cli'
+  | 'fuse_ai'
+  | 'DVT_LLMs'
+  | 'claude_agent'
 
 export const agentOptions = [
-  'github copilot',
-  'claude sdk agent',
-  'codex sdk agent',
-  'github copilot cli persistent',
-  'claude cli persistent',
-  'codex cli persistent',
-  'github copilot cli',
-  'fuse ai',
-  'DVT LLMs',
-  'claude agent',
+  'github_copilot',
+  'claude_sdk_agent',
+  'codex_sdk_agent',
+  'github_copilot_cli_persistent',
+  'claude_cli_persistent',
+  'codex_cli_persistent',
+  'github_copilot_cli',
+  'fuse_ai',
+  'DVT_LLMs',
+  'claude_agent',
 ] as const satisfies readonly AgentOption[]
 
 export type ToolStatus = 'pending' | 'running' | 'completed' | 'error' | 'failed'

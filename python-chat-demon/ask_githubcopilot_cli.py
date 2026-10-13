@@ -2,7 +2,7 @@
 
 This is the CLI-on-PATH alternative to ``ask_githubcopilot.py`` (SDK). It is
 here so the two approaches can be compared in the same GUI: pick
-``github copilot cli`` in the agent dropdown.
+``github_copilot_cli`` in the agent dropdown.
 
 Limitations versus the SDK path (these are the point of the comparison):
 

@@ -12,16 +12,16 @@ import uuid
 
 from backend import _close_cached_agent, _normalize_lm_type, _provider_event_stream, agents, get_agent
 
-DEFAULT_LM_TYPE = "github copilot"
+DEFAULT_LM_TYPE = "github_copilot"
 KNOWN_LM_TYPES = (
-    "github copilot",
-    "github copilot cli",
-    "github copilot cli persistent",
-    "claude agent",
-    "claude sdk agent",
-    "claude cli persistent",
-    "fuse ai",
-    "dvt llms",
+    "github_copilot",
+    "github_copilot_cli",
+    "github_copilot_cli_persistent",
+    "claude_agent",
+    "claude_sdk_agent",
+    "claude_cli_persistent",
+    "fuse_ai",
+    "dvt_llms",
 )
 
 
