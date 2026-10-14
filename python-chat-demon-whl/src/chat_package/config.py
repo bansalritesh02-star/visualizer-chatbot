@@ -421,7 +421,7 @@ def load_codex_mcp_servers(
     )
 
 
-def load_mcp_url(server_name: str = "questa-visualizer-service") -> str:
+def load_mcp_url(server_name: str = "questa_visualizer_service") -> str:
     """Load the MCP URL for a configured server from mcp.json."""
     servers = load_mcp_servers()
     config_file = get_mcp_config_file()

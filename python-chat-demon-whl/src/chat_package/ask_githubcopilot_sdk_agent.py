@@ -15,6 +15,7 @@ from copilot.session_events import (
 from . import permission_bridge as pb
 from . import config
 from . import custom_agents
+from . import user_question_prompts as uq
 from .tool_events import extract_tool_output, json_safe, tool_call_event, tool_result_event
 
 
@@ -99,9 +100,17 @@ def _describe_permission_request(request) -> dict:
     return details
 
 
-def resolve_gh_permission(session_id: str, request_id: str, action: str, feedback: str | None = None) -> bool:
+def resolve_gh_permission(
+    session_id: str,
+    request_id: str,
+    action: str,
+    feedback: str | None = None,
+    answers: dict | None = None,
+) -> bool:
     """Resolve a pending permission request (called from the /permission endpoint)."""
-    return pb.resolve_permission(session_id, request_id, action, feedback)
+    return pb.resolve_permission(
+        session_id, request_id, action, feedback, answers=answers
+    )
 
 
 def reset_gh_permission_bypass(session_id: str) -> None:
@@ -126,6 +135,79 @@ def _make_permission_handler(session_id: str):
         return PermissionDecisionReject(feedback=decision.get("feedback") or "User denied the request.")
 
     return _permission_handler
+
+
+def _make_user_input_handler(session_id: str):
+    """Surface Copilot ``ask_user`` as the shared MCQ prompt (not Deny/Allow)."""
+
+    async def _user_input_handler(request, _invocation):
+        question = str(request.get("question") or "Please choose an option")
+        choices = request.get("choices") or []
+        if not isinstance(choices, list):
+            choices = []
+        choice_labels = [str(c) for c in choices]
+        questions = uq.questions_from_choices(question, choice_labels)
+        decision = await pb.request_permission(
+            session_id,
+            {
+                "kind": "ask_user_question",
+                "tool_name": "ask_user",
+                "questions": questions,
+                "intention": "Copilot needs your input to continue",
+            },
+        )
+        if not pb.is_approved(decision):
+            return {"answer": "", "wasFreeform": False}
+        answer = uq.first_answer_text(decision.get("answers"), questions[0]["question"])
+        return {
+            "answer": answer,
+            "wasFreeform": bool(answer) and answer not in set(choice_labels),
+        }
+
+    return _user_input_handler
+
+
+def _make_elicitation_handler(session_id: str):
+    """Answer Copilot/MCP elicitation forms via the shared MCQ UI when possible."""
+
+    async def _elicitation_handler(context):
+        message = str(context.get("message") or "Additional input required")
+        schema = context.get("requestedSchema")
+        if not isinstance(schema, dict):
+            schema = {}
+        converted = uq.questions_from_elicitation_schema(message, schema)
+        if converted is None:
+            decision = await pb.request_permission(
+                session_id,
+                {
+                    "kind": "mcp_elicitation",
+                    "title": context.get("elicitationSource") or "Elicitation",
+                    "intention": message,
+                    "url": context.get("url"),
+                },
+            )
+            if pb.is_approved(decision):
+                return {"action": "accept", "content": {}}
+            return {"action": "decline"}
+
+        questions, field_by_question = converted
+        decision = await pb.request_permission(
+            session_id,
+            {
+                "kind": "ask_user_question",
+                "tool_name": "ask_user",
+                "questions": questions,
+                "intention": message,
+            },
+        )
+        if not pb.is_approved(decision):
+            return {"action": "decline"}
+        content = uq.elicitation_content_from_answers(
+            field_by_question, decision.get("answers"), schema
+        )
+        return {"action": "accept", "content": content}
+
+    return _elicitation_handler
 
 
 def register_gh_websocket(session_id: str, websocket: WebSocket) -> None:
@@ -265,6 +347,9 @@ async def create_gh_agent(
 
     session_options = {
         "on_permission_request": _make_permission_handler(session_id),
+        "on_user_input_request": _make_user_input_handler(session_id),
+        "on_elicitation_request": _make_elicitation_handler(session_id),
+        "ask_user_variant": "legacy",
         "model": model,
         "streaming": True,
         "working_directory": workspace,

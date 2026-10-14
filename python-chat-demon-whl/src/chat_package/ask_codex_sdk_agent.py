@@ -46,6 +46,7 @@ from openai_codex.models import Notification, UnknownNotification
 from . import config
 from . import custom_agents
 from . import permission_bridge as pb
+from . import user_question_prompts as uq
 from .ask_codex_cli_persistent import SYSTEM_PROMPT, _mcp_servers_for_codex
 from .tool_events import extract_tool_output, parse_json_arguments, tool_call_event, tool_result_event
 
@@ -152,7 +153,12 @@ class PersistentCodexSdkAgent:
         self._event_queue: asyncio.Queue[dict[str, Any] | None] | None = None
         self._turn_done: asyncio.Future[dict[str, Any]] | None = None
         self._tool_items: dict[str, dict[str, Any]] = {}
-        self._saw_text_delta = False
+        # Codex can emit multiple agentMessage items per turn (commentary /
+        # partial_answer / final_answer). Track which one we stream so the UI
+        # does not concatenate duplicate drafts.
+        self._active_agent_message_id: str | None = None
+        self._agent_message_delta_ids: set[str] = set()
+        self._agent_message_phases: dict[str, str | None] = {}
 
     @property
     def running(self) -> bool:
@@ -167,6 +173,45 @@ class PersistentCodexSdkAgent:
             prompt,
             turn_index=self._custom_agent_turn_count,
         )
+
+    def _reset_agent_message_stream_state(self) -> None:
+        self._active_agent_message_id = None
+        self._agent_message_delta_ids.clear()
+        self._agent_message_phases.clear()
+
+    def _normalize_message_phase(self, phase: Any) -> str | None:
+        if phase is None:
+            return None
+        value = getattr(phase, "value", None)
+        if value is not None:
+            return str(value)
+        text = str(phase).strip()
+        return text or None
+
+    def _remember_agent_message_phase(
+        self, item_id: str, phase: Any = None
+    ) -> str | None:
+        if not item_id:
+            return None
+        if phase is not None:
+            self._agent_message_phases[item_id] = self._normalize_message_phase(
+                phase
+            )
+        return self._agent_message_phases.get(item_id)
+
+    def _should_stream_agent_message(
+        self, item_id: str, phase: Any = None
+    ) -> bool:
+        """Return True for the single agentMessage we should show this turn."""
+        if not item_id:
+            return False
+        normalized = self._remember_agent_message_phase(item_id, phase)
+        if normalized in {"commentary", "partial_answer"}:
+            return False
+        if self._active_agent_message_id is None:
+            self._active_agent_message_id = item_id
+            return True
+        return self._active_agent_message_id == item_id
 
     def _queue_event(self, event: dict[str, Any]) -> None:
         queue = self._event_queue
@@ -279,9 +324,12 @@ class PersistentCodexSdkAgent:
         method = event.method
 
         if isinstance(payload, AgentMessageDeltaNotification):
+            item_id = str(getattr(payload, "item_id", "") or "")
+            if not self._should_stream_agent_message(item_id):
+                return
             delta = payload.delta
             if delta:
-                self._saw_text_delta = True
+                self._agent_message_delta_ids.add(item_id)
                 self._queue_event({"type": "text", "content": str(delta)})
             return
 
@@ -309,7 +357,12 @@ class PersistentCodexSdkAgent:
 
         if isinstance(payload, ItemStartedNotification):
             item = _unwrap_item(payload.item)
-            if isinstance(
+            if isinstance(item, AgentMessageThreadItem):
+                item_id = str(getattr(item, "id", "") or "")
+                self._remember_agent_message_phase(
+                    item_id, getattr(item, "phase", None)
+                )
+            elif isinstance(
                 item,
                 (
                     CommandExecutionThreadItem,
@@ -328,7 +381,14 @@ class PersistentCodexSdkAgent:
 
         if isinstance(payload, ItemCompletedNotification):
             item = _unwrap_item(payload.item)
-            if isinstance(item, AgentMessageThreadItem) and not self._saw_text_delta:
+            if isinstance(item, AgentMessageThreadItem):
+                item_id = str(getattr(item, "id", "") or "")
+                if not self._should_stream_agent_message(
+                    item_id, getattr(item, "phase", None)
+                ):
+                    return
+                if item_id in self._agent_message_delta_ids:
+                    return
                 text = getattr(item, "text", None)
                 if text:
                     self._queue_event({"type": "text", "content": str(text)})
@@ -418,7 +478,7 @@ class PersistentCodexSdkAgent:
         queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
         self._event_queue = queue
         self._turn_done = asyncio.get_running_loop().create_future()
-        self._saw_text_delta = False
+        self._reset_agent_message_stream_state()
         self._tool_items.clear()
         pb.register_stream_queue(self.gui_session_id, queue)
         done = self._turn_done
@@ -580,6 +640,36 @@ def _make_approval_handler(
             params.get("serverName") or params.get("server_name") or "mcp"
         )
         message = str(params.get("message") or "MCP server requests input")
+        schema = (
+            params.get("requestedSchema")
+            or params.get("requested_schema")
+            or params.get("schema")
+        )
+        if not isinstance(schema, dict):
+            schema = {}
+        converted = uq.questions_from_elicitation_schema(message, schema)
+        if converted is not None:
+            questions, field_by_question = converted
+            decision = await pb.request_permission(
+                session_id,
+                {
+                    "kind": "ask_user_question",
+                    "tool_name": "mcp_elicitation",
+                    "questions": questions,
+                    "intention": message,
+                    "serverName": server_name,
+                },
+            )
+            if str(decision.get("action") or "deny") not in {
+                "approve_once",
+                "approve_all",
+            }:
+                return {"action": "decline", "content": None}
+            content = uq.elicitation_content_from_answers(
+                field_by_question, decision.get("answers"), schema
+            )
+            return {"action": "accept", "content": content}
+
         decision = await pb.request_permission(
             session_id,
             {

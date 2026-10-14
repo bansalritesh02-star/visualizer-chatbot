@@ -46,7 +46,7 @@ _session_bypass_all: dict[str, bool] = {}
 # These are scoped/sandboxed calls into the running Visualizer application
 # itself (queries + UI commands inside the tool), not arbitrary shell/file
 # access on the user's machine, so prompting on every call is just noise.
-EXEMPT_MCP_SERVERS = frozenset({"questa-visualizer-service"})
+EXEMPT_MCP_SERVERS = frozenset({"questa_visualizer_service"})
 
 
 def is_exempt_tool(tool_name: str, server_name: str | None = None) -> bool:
@@ -94,15 +94,25 @@ def reset_bypass(session_id: str) -> None:
     _session_bypass_all.pop(session_id, None)
 
 
-def resolve_permission(session_id: str, request_id: str, action: str, feedback: str | None = None) -> bool:
+def resolve_permission(
+    session_id: str,
+    request_id: str,
+    action: str,
+    feedback: str | None = None,
+    answers: dict[str, Any] | None = None,
+) -> bool:
     """Resolve a pending permission request (called from the /permission endpoint).
 
     Returns True if a matching pending request was found and resolved.
+    ``answers`` is used for Claude ``AskUserQuestion`` MCQ responses.
     """
     future = _pending_permissions.get(session_id, {}).get(request_id)
     if future is None or future.done():
         return False
-    future.set_result({"action": action, "feedback": feedback})
+    result: dict[str, Any] = {"action": action, "feedback": feedback}
+    if answers is not None:
+        result["answers"] = answers
+    future.set_result(result)
     return True
 
 
@@ -121,7 +131,11 @@ async def request_permission(session_id: str, payload: dict[str, Any], *, timeou
     approved immediately without contacting the client. If no live transport
     is attached to the session, the request is denied (fail safe).
     """
-    if _session_bypass_all.get(session_id):
+    # "Allow all" must not swallow clarifying questions — those need real answers.
+    if (
+        _session_bypass_all.get(session_id)
+        and payload.get("kind") != "ask_user_question"
+    ):
         return {"action": "approve_once"}
 
     request_id = str(uuid.uuid4())

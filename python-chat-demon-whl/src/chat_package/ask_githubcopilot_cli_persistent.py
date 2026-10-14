@@ -22,8 +22,13 @@ from fastapi import WebSocket
 from . import config
 from . import custom_agents
 from . import permission_bridge as pb
+from . import user_question_prompts as uq
 from .jsonl_stream import STREAM_LIMIT, read_line
 from .tool_events import extract_tool_output, parse_json_arguments, tool_call_event, tool_result_event
+
+_STANDARD_PERMISSION_KINDS = frozenset(
+    {"allow_once", "allow_always", "reject_once", "reject_always"}
+)
 
 _RPC_TIMEOUT_SECONDS = 60.0
 _PROMPT_TIMEOUT_SECONDS = 1800.0
@@ -662,20 +667,78 @@ class PersistentCopilotCliAgent:
 
         # Visualizer MCP tools are already scoped to the application and are
         # exempt in the other providers too.
-        if title.startswith("questa-visualizer-service-"):
-            decision_action = "approve_once"
-        else:
-            payload = {
-                "kind": "acp",
-                "title": request.get("title") or title,
-                "description": request.get("description"),
-                "toolName": title,
-                "toolCallId": tool_call_id or None,
-                "options": options,
-                "subject": subject or None,
+        if title.startswith("questa_visualizer_service_"):
+            option = _permission_option(options, "approve_once")
+            if option is None:
+                return {"outcome": {"outcome": "cancelled"}}
+            return {
+                "outcome": {
+                    "outcome": "selected",
+                    "optionId": option["optionId"],
+                }
             }
-            decision = await pb.request_permission(self.gui_session_id, payload)
-            decision_action = str(decision.get("action") or "deny")
+
+        # Clarifying questions: option kinds are the choice labels themselves,
+        # not allow_once / reject_once. Surface those as MCQ instead of Deny/Allow.
+        is_ask_user = "ask_user" in title.lower().replace("-", "_")
+        has_standard = any(
+            option.get("kind") in _STANDARD_PERMISSION_KINDS for option in options
+        )
+        if is_ask_user or (options and not has_standard):
+            labels = [
+                str(
+                    option.get("name")
+                    or option.get("label")
+                    or option.get("kind")
+                    or option.get("optionId")
+                    or f"Option {index + 1}"
+                )
+                for index, option in enumerate(options)
+            ]
+            question = str(
+                request.get("description")
+                or request.get("title")
+                or title
+                or "Please choose an option"
+            )
+            questions = uq.questions_from_choices(question, labels)
+            decision = await pb.request_permission(
+                self.gui_session_id,
+                {
+                    "kind": "ask_user_question",
+                    "tool_name": "ask_user",
+                    "questions": questions,
+                    "intention": "Copilot needs your input to continue",
+                    "toolCallId": tool_call_id or None,
+                },
+            )
+            if not pb.is_approved(decision):
+                return {"outcome": {"outcome": "cancelled"}}
+            answer = uq.first_answer_text(
+                decision.get("answers"), questions[0]["question"]
+            )
+            for index, option in enumerate(options):
+                label = labels[index]
+                if label == answer or str(option.get("optionId")) == answer:
+                    return {
+                        "outcome": {
+                            "outcome": "selected",
+                            "optionId": option["optionId"],
+                        }
+                    }
+            return {"outcome": {"outcome": "cancelled"}}
+
+        payload = {
+            "kind": "acp",
+            "title": request.get("title") or title,
+            "description": request.get("description"),
+            "toolName": title,
+            "toolCallId": tool_call_id or None,
+            "options": options,
+            "subject": subject or None,
+        }
+        decision = await pb.request_permission(self.gui_session_id, payload)
+        decision_action = str(decision.get("action") or "deny")
 
         option = _permission_option(options, decision_action)
         if option is None:

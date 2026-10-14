@@ -556,17 +556,27 @@ def setup_backend(app: FastAPI) -> None:
     async def permission_response(session_id: str, request: Request):
         """Resolve a pending permission request raised during a /chat stream.
 
-        Body: {"request_id": str, "action": "approve_once"|"approve_all"|"deny", "feedback"?: str}
+        Body: {"request_id": str, "action": "approve_once"|"approve_all"|"deny",
+               "feedback"?: str, "answers"?: object}
+        ``answers`` is used for Claude AskUserQuestion MCQ selections.
         """
         body = await request.json()
         request_id = body.get("request_id")
         action = body.get("action")
         feedback = body.get("feedback")
+        answers = body.get("answers")
         if not request_id or action not in ("approve_once", "approve_all", "deny"):
             return JSONResponse(status_code=400, content={"error": "request_id and a valid action are required"})
+        if answers is not None and not isinstance(answers, dict):
+            return JSONResponse(
+                status_code=400,
+                content={"error": "answers must be an object when provided"},
+            )
 
         from .ask_githubcopilot_sdk_agent import resolve_gh_permission
-        resolved = resolve_gh_permission(session_id, request_id, action, feedback)
+        resolved = resolve_gh_permission(
+            session_id, request_id, action, feedback, answers=answers
+        )
         if not resolved:
             return JSONResponse(
                 status_code=404,

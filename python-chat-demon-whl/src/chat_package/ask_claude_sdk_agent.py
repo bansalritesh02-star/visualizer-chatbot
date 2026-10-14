@@ -147,7 +147,7 @@ def _make_can_use_tool(session_id: str):
     async def _can_use_tool(
         tool_name: str, tool_input: dict, context: ToolPermissionContext
     ) -> PermissionResultAllow | PermissionResultDeny:
-        # Visualizer MCP tools (mcp__questa-visualizer-service__*) are scoped
+        # Visualizer MCP tools (mcp__questa_visualizer_service__*) are scoped
         # to the running Visualizer app, not arbitrary shell/file access, so
         # they're exempt from the interactive prompt - see
         # permission_bridge.EXEMPT_MCP_SERVERS. Deliberately no server_name
@@ -155,6 +155,35 @@ def _make_can_use_tool(session_id: str):
         # convention should be exempted, not every tool.
         if pb.is_exempt_tool(tool_name):
             return PermissionResultAllow()
+
+        if tool_name == "AskUserQuestion":
+            questions = tool_input.get("questions")
+            if not isinstance(questions, list):
+                questions = []
+            decision = await pb.request_permission(
+                session_id,
+                {
+                    "kind": "ask_user_question",
+                    "tool_name": tool_name,
+                    "tool_input": tool_input,
+                    "questions": questions,
+                    "intention": "Claude needs your input to continue",
+                },
+            )
+            if not pb.is_approved(decision):
+                return PermissionResultDeny(
+                    message=decision.get("feedback")
+                    or "User dismissed the question."
+                )
+            answers = decision.get("answers")
+            if not isinstance(answers, dict):
+                answers = {}
+            return PermissionResultAllow(
+                updated_input={
+                    "questions": questions,
+                    "answers": answers,
+                }
+            )
 
         payload = {
             "kind": "tool",
@@ -166,7 +195,7 @@ def _make_can_use_tool(session_id: str):
             payload["description"] = context.description
         decision = await pb.request_permission(session_id, payload)
         if pb.is_approved(decision):
-            return PermissionResultAllow()
+            return PermissionResultAllow(updated_input=tool_input)
         return PermissionResultDeny(message=decision.get("feedback") or "User denied the request.")
 
     return _can_use_tool

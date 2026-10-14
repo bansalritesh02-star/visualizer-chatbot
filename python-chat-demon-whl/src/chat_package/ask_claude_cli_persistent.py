@@ -516,6 +516,41 @@ class PersistentClaudeCliAgent:
             }
         )
 
+    async def _handle_ask_user_question(
+        self, tool_input: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Surface AskUserQuestion as an MCQ prompt (not Deny/Allow/Approve)."""
+        questions = tool_input.get("questions")
+        if not isinstance(questions, list):
+            questions = []
+        decision = await pb.request_permission(
+            self.gui_session_id,
+            {
+                "kind": "ask_user_question",
+                "tool_name": "AskUserQuestion",
+                "tool_input": tool_input,
+                "questions": questions,
+                "intention": "Claude needs your input to continue",
+            },
+        )
+        action = str(decision.get("action") or "deny")
+        if action not in {"approve_once", "approve_all"}:
+            return {
+                "behavior": "deny",
+                "message": decision.get("feedback")
+                or "User dismissed the question.",
+            }
+        answers = decision.get("answers")
+        if not isinstance(answers, dict):
+            answers = {}
+        return {
+            "behavior": "allow",
+            "updatedInput": {
+                "questions": questions,
+                "answers": answers,
+            },
+        }
+
     async def _handle_permission(
         self, request_id: str, request: dict[str, Any]
     ) -> None:
@@ -525,9 +560,15 @@ class PersistentClaudeCliAgent:
             tool_input = {}
 
         try:
-            if pb.is_exempt_tool(tool_name):
-                action = "approve_once"
-                feedback = None
+            if tool_name == "AskUserQuestion":
+                response_data = await self._handle_ask_user_question(
+                    tool_input
+                )
+            elif pb.is_exempt_tool(tool_name):
+                response_data = {
+                    "behavior": "allow",
+                    "updatedInput": tool_input,
+                }
             else:
                 payload = {
                     "kind": "tool",
@@ -547,19 +588,19 @@ class PersistentClaudeCliAgent:
                 action = str(decision.get("action") or "deny")
                 feedback = decision.get("feedback")
 
-            if action in {"approve_once", "approve_all"}:
-                response_data: dict[str, Any] = {
-                    "behavior": "allow",
-                    "updatedInput": tool_input,
-                }
-                suggestions = request.get("permission_suggestions")
-                if action == "approve_all" and isinstance(suggestions, list):
-                    response_data["updatedPermissions"] = suggestions
-            else:
-                response_data = {
-                    "behavior": "deny",
-                    "message": feedback or "User denied the request.",
-                }
+                if action in {"approve_once", "approve_all"}:
+                    response_data = {
+                        "behavior": "allow",
+                        "updatedInput": tool_input,
+                    }
+                    suggestions = request.get("permission_suggestions")
+                    if action == "approve_all" and isinstance(suggestions, list):
+                        response_data["updatedPermissions"] = suggestions
+                else:
+                    response_data = {
+                        "behavior": "deny",
+                        "message": feedback or "User denied the request.",
+                    }
             await self._write(
                 {
                     "type": "control_response",

@@ -22,6 +22,7 @@ from fastapi import WebSocket
 from . import config
 from . import custom_agents
 from . import permission_bridge as pb
+from . import user_question_prompts as uq
 from .jsonl_stream import STREAM_LIMIT, read_line
 from .tool_events import extract_tool_output, parse_json_arguments, tool_call_event, tool_result_event
 
@@ -274,7 +275,12 @@ class PersistentCodexCliAgent:
         self._stderr_task: asyncio.Task[None] | None = None
         self._closed = False
         self._custom_agent_turn_count = 0
-        self._saw_text_delta = False
+        # Codex can emit multiple agentMessage items per turn (commentary /
+        # partial_answer / final_answer). Track which one we stream so the UI
+        # does not concatenate duplicate drafts.
+        self._active_agent_message_id: str | None = None
+        self._agent_message_delta_ids: set[str] = set()
+        self._agent_message_phases: dict[str, str | None] = {}
 
     @property
     def running(self) -> bool:
@@ -646,6 +652,45 @@ class PersistentCodexCliAgent:
         if queue is not None:
             queue.put_nowait({"type": "error", "content": str(error)})
 
+    def _reset_agent_message_stream_state(self) -> None:
+        self._active_agent_message_id = None
+        self._agent_message_delta_ids.clear()
+        self._agent_message_phases.clear()
+
+    def _normalize_message_phase(self, phase: Any) -> str | None:
+        if phase is None:
+            return None
+        value = getattr(phase, "value", None)
+        if value is not None:
+            return str(value)
+        text = str(phase).strip()
+        return text or None
+
+    def _remember_agent_message_phase(
+        self, item_id: str, phase: Any = None
+    ) -> str | None:
+        if not item_id:
+            return None
+        if phase is not None:
+            self._agent_message_phases[item_id] = self._normalize_message_phase(
+                phase
+            )
+        return self._agent_message_phases.get(item_id)
+
+    def _should_stream_agent_message(
+        self, item_id: str, phase: Any = None
+    ) -> bool:
+        """Return True for the single agentMessage we should show this turn."""
+        if not item_id:
+            return False
+        normalized = self._remember_agent_message_phase(item_id, phase)
+        if normalized in {"commentary", "partial_answer"}:
+            return False
+        if self._active_agent_message_id is None:
+            self._active_agent_message_id = item_id
+            return True
+        return self._active_agent_message_id == item_id
+
     def _queue_event(self, event_type: str, content: str) -> None:
         queue = self._event_queue
         if queue is None:
@@ -767,9 +812,12 @@ class PersistentCodexCliAgent:
             params = {}
 
         if method == "item/agentMessage/delta":
+            item_id = str(params.get("itemId") or "")
+            if not self._should_stream_agent_message(item_id):
+                return
             delta = params.get("delta")
             if delta:
-                self._saw_text_delta = True
+                self._agent_message_delta_ids.add(item_id)
                 self._queue_event("text", str(delta))
             return
 
@@ -799,7 +847,10 @@ class PersistentCodexCliAgent:
             item = params.get("item")
             if isinstance(item, dict):
                 item_type = item.get("type")
-                if item_type in {
+                if item_type == "agentMessage":
+                    item_id = str(item.get("id") or "")
+                    self._remember_agent_message_phase(item_id, item.get("phase"))
+                elif item_type in {
                     "commandExecution",
                     "fileChange",
                     "mcpToolCall",
@@ -818,7 +869,14 @@ class PersistentCodexCliAgent:
             if not isinstance(item, dict):
                 return
             item_type = item.get("type")
-            if item_type == "agentMessage" and not self._saw_text_delta:
+            if item_type == "agentMessage":
+                item_id = str(item.get("id") or "")
+                if not self._should_stream_agent_message(
+                    item_id, item.get("phase")
+                ):
+                    return
+                if item_id in self._agent_message_delta_ids:
+                    return
                 text = item.get("text")
                 if text:
                     self._queue_event("text", str(text))
@@ -1014,6 +1072,36 @@ class PersistentCodexCliAgent:
     ) -> dict[str, Any]:
         server_name = str(params.get("serverName") or "mcp")
         message = str(params.get("message") or "MCP server requests input")
+        schema = (
+            params.get("requestedSchema")
+            or params.get("requested_schema")
+            or params.get("schema")
+        )
+        if not isinstance(schema, dict):
+            schema = {}
+        converted = uq.questions_from_elicitation_schema(message, schema)
+        if converted is not None:
+            questions, field_by_question = converted
+            decision = await pb.request_permission(
+                self.gui_session_id,
+                {
+                    "kind": "ask_user_question",
+                    "tool_name": "mcp_elicitation",
+                    "questions": questions,
+                    "intention": message,
+                    "serverName": server_name,
+                },
+            )
+            if str(decision.get("action") or "deny") not in {
+                "approve_once",
+                "approve_all",
+            }:
+                return {"action": "decline", "content": None}
+            content = uq.elicitation_content_from_answers(
+                field_by_question, decision.get("answers"), schema
+            )
+            return {"action": "accept", "content": content}
+
         decision = await pb.request_permission(
             self.gui_session_id,
             {
@@ -1071,7 +1159,7 @@ class PersistentCodexCliAgent:
         queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
         self._event_queue = queue
         self._turn_done = asyncio.get_running_loop().create_future()
-        self._saw_text_delta = False
+        self._reset_agent_message_stream_state()
         self._tool_items.clear()
         pb.register_stream_queue(self.gui_session_id, queue)
         done = self._turn_done
