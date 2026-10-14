@@ -4,9 +4,11 @@ import type { AgentOption } from '../runtime/types'
 export const agentDisplayNames: Record<AgentOption, string> = {
   'github_copilot': 'SDK: Github Copilot',
   'github_copilot_cli_persistent': 'CLI: Github Copilot',
+  'github_copilot_acp_persistent': 'Copilot-CLI-II',
   'github_copilot_cli': 'Github Copilot - OneShot',
   'claude_cli_persistent': 'CLI: Claude Code',
   'codex_cli_persistent': 'CLI: Codex',
+  'codex_acp_persistent': 'Codex-CLI-II',
   'claude_sdk_agent': 'SDK: Claude Code',
   'codex_sdk_agent': 'SDK: Codex',
   'claude_agent': 'Claude LLM',
@@ -26,6 +28,7 @@ type AgentGroup = {
 const agentGroups: AgentGroup[] = [
   { label: 'SDK based', agents: ['github_copilot', 'claude_sdk_agent', 'codex_sdk_agent'] },
   { label: 'CLI based', agents: ['github_copilot_cli_persistent', 'claude_cli_persistent', 'codex_cli_persistent'] },
+  { label: 'Others', agents: ['github_copilot_acp_persistent', 'codex_acp_persistent'] },
 ]
 
 type AgentSelectionProps = {

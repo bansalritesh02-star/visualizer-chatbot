@@ -3,8 +3,10 @@ export type AgentOption =
   | 'claude_sdk_agent'
   | 'codex_sdk_agent'
   | 'github_copilot_cli_persistent'
+  | 'github_copilot_acp_persistent'
   | 'claude_cli_persistent'
   | 'codex_cli_persistent'
+  | 'codex_acp_persistent'
   | 'github_copilot_cli'
   | 'fuse_ai'
   | 'DVT_LLMs'
@@ -15,8 +17,10 @@ export const agentOptions = [
   'claude_sdk_agent',
   'codex_sdk_agent',
   'github_copilot_cli_persistent',
+  'github_copilot_acp_persistent',
   'claude_cli_persistent',
   'codex_cli_persistent',
+  'codex_acp_persistent',
   'github_copilot_cli',
   'fuse_ai',
   'DVT_LLMs',

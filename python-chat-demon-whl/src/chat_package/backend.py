@@ -286,6 +286,9 @@ async def get_agent(lm_type: str, session_id: str) -> Any:
             elif lm_type == "codex_cli_persistent":
                 from .ask_codex_cli_persistent import create_codex_cli_persistent_agent
                 agent = await create_codex_cli_persistent_agent(session_id)
+            elif lm_type == "codex_acp_persistent":
+                from .ask_codex_acp_persistent import create_codex_acp_persistent_agent
+                agent = await create_codex_acp_persistent_agent(session_id)
             elif lm_type == "fuse_ai":
                 from .ask_fuse_agent import create_fuse_agent
                 agent = await create_fuse_agent()
@@ -295,6 +298,9 @@ async def get_agent(lm_type: str, session_id: str) -> Any:
             elif lm_type == "github_copilot_cli_persistent":
                 from .ask_githubcopilot_cli_persistent import create_gh_cli_persistent_agent
                 agent = await create_gh_cli_persistent_agent(session_id)
+            elif lm_type == "github_copilot_acp_persistent":
+                from .ask_githubcopilot_acp_persistent import create_gh_acp_persistent_agent
+                agent = await create_gh_acp_persistent_agent(session_id)
             else:
                 from .ask_githubcopilot_sdk_agent import create_gh_agent
                 agent = await create_gh_agent(session_id)
@@ -330,6 +336,11 @@ def _provider_event_stream(agent, user_message: str, lm_type: str, session_id: s
         return invoke_codex_cli_persistent_model_stream(
             agent, user_message, session_id
         )
+    if lm_type == "codex_acp_persistent":
+        from .ask_codex_acp_persistent import invoke_codex_acp_persistent_model_stream
+        return invoke_codex_acp_persistent_model_stream(
+            agent, user_message, session_id
+        )
     if lm_type == "fuse_ai":
         from .ask_fuse_agent import invoke_fuse_model_stream
         return invoke_fuse_model_stream(agent, user_message, session_id)
@@ -339,6 +350,9 @@ def _provider_event_stream(agent, user_message: str, lm_type: str, session_id: s
     if lm_type == "github_copilot_cli_persistent":
         from .ask_githubcopilot_cli_persistent import invoke_gh_cli_persistent_model_stream
         return invoke_gh_cli_persistent_model_stream(agent, user_message, session_id)
+    if lm_type == "github_copilot_acp_persistent":
+        from .ask_githubcopilot_acp_persistent import invoke_gh_acp_persistent_model_stream
+        return invoke_gh_acp_persistent_model_stream(agent, user_message, session_id)
     from .ask_githubcopilot_sdk_agent import invoke_gh_model_stream
     return invoke_gh_model_stream(agent, user_message, session_id)
 
@@ -440,8 +454,10 @@ def setup_backend(app: FastAPI) -> None:
             if lm_type in {
                 "github_copilot",
                 "github_copilot_cli_persistent",
+                "github_copilot_acp_persistent",
                 "claude_cli_persistent",
                 "codex_cli_persistent",
+                "codex_acp_persistent",
                 "codex_sdk_agent",
             }
         ]
@@ -506,6 +522,11 @@ def setup_backend(app: FastAPI) -> None:
             agent = agents.get(("codex_cli_persistent", session_id))
             if agent:
                 await cancel_codex_cli_persistent_stream(agent)
+        elif lm_type == "codex_acp_persistent":
+            from .ask_codex_acp_persistent import cancel_codex_acp_persistent_stream
+            agent = agents.get(("codex_acp_persistent", session_id))
+            if agent:
+                await cancel_codex_acp_persistent_stream(agent)
         elif lm_type == "fuse_ai":
             from .ask_fuse_agent import cancel_fuse_stream
             cancel_fuse_stream(session_id)
@@ -524,6 +545,11 @@ def setup_backend(app: FastAPI) -> None:
             agent = agents.get(("github_copilot_cli_persistent", session_id))
             if agent:
                 await cancel_gh_cli_persistent_stream(agent)
+        elif lm_type == "github_copilot_acp_persistent":
+            from .ask_githubcopilot_acp_persistent import cancel_gh_acp_persistent_stream
+            agent = agents.get(("github_copilot_acp_persistent", session_id))
+            if agent:
+                await cancel_gh_acp_persistent_stream(agent)
         return {"status": "interrupted", "session_id": session_id}
 
     @app.post("/permission/{session_id}")
@@ -562,12 +588,18 @@ def setup_backend(app: FastAPI) -> None:
                 if lm_type == "github_copilot_cli_persistent":
                     from .ask_githubcopilot_cli_persistent import invoke_gh_cli_persistent_resume_stream
                     raw_source = invoke_gh_cli_persistent_resume_stream(session_id)
+                elif lm_type == "github_copilot_acp_persistent":
+                    from .ask_githubcopilot_acp_persistent import invoke_gh_acp_persistent_resume_stream
+                    raw_source = invoke_gh_acp_persistent_resume_stream(session_id)
                 elif lm_type == "claude_cli_persistent":
                     from .ask_claude_cli_persistent import invoke_claude_cli_persistent_resume_stream
                     raw_source = invoke_claude_cli_persistent_resume_stream(session_id)
                 elif lm_type == "codex_cli_persistent":
                     from .ask_codex_cli_persistent import invoke_codex_cli_persistent_resume_stream
                     raw_source = invoke_codex_cli_persistent_resume_stream(session_id)
+                elif lm_type == "codex_acp_persistent":
+                    from .ask_codex_acp_persistent import invoke_codex_acp_persistent_resume_stream
+                    raw_source = invoke_codex_acp_persistent_resume_stream(session_id)
                 elif lm_type == "claude_sdk_agent":
                     from .ask_claude_sdk_agent import invoke_claude_sdk_resume_stream
                     raw_source = invoke_claude_sdk_resume_stream(session_id)
