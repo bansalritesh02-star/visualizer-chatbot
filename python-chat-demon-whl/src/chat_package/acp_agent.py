@@ -106,6 +106,25 @@ def _permission_option(
     return None
 
 
+def _skill_add_dirs(workspace: Path, skills_dirs: list[Path]) -> list[Path]:
+    """Return skill roots outside the workspace that need explicit trust."""
+    extra: list[Path] = []
+    root = workspace.resolve()
+    seen = {root}
+    for skills_dir in skills_dirs:
+        if not skills_dir.is_dir():
+            continue
+        resolved = skills_dir.resolve()
+        if resolved in seen:
+            continue
+        try:
+            resolved.relative_to(root)
+        except ValueError:
+            seen.add(resolved)
+            extra.append(resolved)
+    return extra
+
+
 # ---------------------------------------------------------------------------
 # Stream suspension registry (shared across all ACP providers)
 # ---------------------------------------------------------------------------

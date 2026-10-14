@@ -23,7 +23,14 @@ from . import config
 from . import custom_agents
 from . import permission_bridge as pb
 from . import user_question_prompts as uq
+from .acp_agent import (
+    _headers_as_acp,
+    _mcp_servers_as_acp,
+    _permission_option,
+    _skill_add_dirs,
+)
 from .jsonl_stream import STREAM_LIMIT, read_line
+from .stream_utils import send_text_stream_over_websocket
 from .tool_events import extract_tool_output, parse_json_arguments, tool_call_event, tool_result_event
 
 _STANDARD_PERMISSION_KINDS = frozenset(
@@ -53,84 +60,6 @@ def _resolve_cli_path() -> str:
         "Copilot CLI not found on PATH. Install GitHub Copilot CLI, or set "
         "COPILOT_CLI_PATH to the executable."
     )
-
-
-def _headers_as_acp(value: Any) -> list[dict[str, str]]:
-    if isinstance(value, dict):
-        return [{"name": str(name), "value": str(header)} for name, header in value.items()]
-    if isinstance(value, list):
-        return [item for item in value if isinstance(item, dict)]
-    return []
-
-
-def _mcp_servers_as_acp(
-    custom_agent: custom_agents.CustomAgentProfile | None = None,
-) -> list[dict[str, Any]]:
-    """Convert mcp.json entries to ACP session/new server objects."""
-    servers = custom_agents.merge_agent_mcp_servers(
-        config.load_mcp_servers(), custom_agent
-    )
-    result: list[dict[str, Any]] = []
-    for name, server_config in servers.items():
-        transport = str(server_config.get("type") or "http").lower()
-        if transport == "streamable-http":
-            transport = "http"
-
-        if transport in {"http", "sse"}:
-            url = server_config.get("url")
-            if not isinstance(url, str) or not url:
-                raise ValueError(f"MCP server {name!r} requires a URL")
-            result.append(
-                {
-                    "name": name,
-                    "type": transport,
-                    "url": url,
-                    # Copilot CLI 1.0.81 requires this field even when empty.
-                    "headers": _headers_as_acp(server_config.get("headers")),
-                }
-            )
-            continue
-
-        if transport == "stdio":
-            command = server_config.get("command")
-            if not isinstance(command, str) or not command:
-                raise ValueError(f"MCP server {name!r} requires a command")
-            env = server_config.get("env") or {}
-            result.append(
-                {
-                    "name": name,
-                    "type": "stdio",
-                    "command": command,
-                    "args": [str(arg) for arg in server_config.get("args", [])],
-                    "env": [
-                        {"name": str(key), "value": str(value)}
-                        for key, value in env.items()
-                    ],
-                }
-            )
-            continue
-
-        raise ValueError(f"Unsupported MCP transport {transport!r} for server {name!r}")
-    return result
-
-
-def _skill_add_dirs(workspace: Path, skills_dirs: list[Path]) -> list[Path]:
-    """Trust skill trees that sit outside the design workspace."""
-    extra: list[Path] = []
-    root = workspace.resolve()
-    seen = {root}
-    for skills_dir in skills_dirs:
-        if not skills_dir.is_dir():
-            continue
-        resolved = skills_dir.resolve()
-        if resolved in seen:
-            continue
-        try:
-            resolved.relative_to(root)
-        except ValueError:
-            seen.add(resolved)
-            extra.append(resolved)
-    return extra
 
 
 def _build_cli_argv(
@@ -178,21 +107,6 @@ def _build_cli_argv(
             else:
                 argv.append("--available-tools=")
     return argv
-
-
-def _permission_option(
-    options: list[dict[str, Any]], action: str
-) -> dict[str, Any] | None:
-    preferred_kinds = {
-        "approve_once": ("allow_once", "allow_always"),
-        "approve_all": ("allow_always", "allow_once"),
-        "deny": ("reject_once", "reject_always"),
-    }.get(action, ("reject_once", "reject_always"))
-    for kind in preferred_kinds:
-        for option in options:
-            if option.get("kind") == kind:
-                return option
-    return None
 
 
 # session_id -> {"agent", "queue", "request_task"} for a turn that was
@@ -975,11 +889,7 @@ async def invoke_gh_cli_persistent_model_websocket(
     session_id: str,
 ) -> None:
     del session_id
-    parts: list[str] = []
-    async for event in agent.stream_prompt(prompt):
-        if event.get("type") == "text":
-            parts.append(str(event.get("content") or ""))
-    await websocket.send_json({"type": "text", "content": "".join(parts)})
+    await send_text_stream_over_websocket(websocket, agent.stream_prompt(prompt))
 
 
 async def cancel_gh_cli_persistent_stream(

@@ -24,6 +24,7 @@ from . import custom_agents
 from . import permission_bridge as pb
 from . import user_question_prompts as uq
 from .jsonl_stream import STREAM_LIMIT, read_line
+from .stream_utils import send_text_stream_over_websocket
 from .tool_events import extract_tool_output, parse_json_arguments, tool_call_event, tool_result_event
 
 _RPC_TIMEOUT_SECONDS = 60.0
@@ -1342,11 +1343,7 @@ async def invoke_codex_cli_persistent_model_websocket(
     session_id: str,
 ) -> None:
     del session_id
-    parts: list[str] = []
-    async for event in agent.stream_prompt(prompt):
-        if event.get("type") == "text":
-            parts.append(str(event.get("content") or ""))
-    await websocket.send_json({"type": "text", "content": "".join(parts)})
+    await send_text_stream_over_websocket(websocket, agent.stream_prompt(prompt))
 
 
 async def cancel_codex_cli_persistent_stream(

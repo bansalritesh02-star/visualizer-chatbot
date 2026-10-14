@@ -21,9 +21,11 @@ from .acp_agent import (
     PersistentAcpAgent,
     _mcp_servers_as_acp,
     _permission_option,
+    _skill_add_dirs,
     cleanup_suspended_acp_stream,
     resume_acp_stream,
 )
+from .stream_utils import send_text_stream_over_websocket
 
 
 def _resolve_cli_path() -> str:
@@ -45,25 +47,6 @@ def _resolve_cli_path() -> str:
         "Copilot CLI not found on PATH. Install GitHub Copilot CLI, or set "
         "COPILOT_CLI_PATH to the executable."
     )
-
-
-def _skill_add_dirs(workspace: Path, skills_dirs: list[Path]) -> list[Path]:
-    """Trust skill trees that sit outside the design workspace."""
-    extra: list[Path] = []
-    root = workspace.resolve()
-    seen = {root}
-    for skills_dir in skills_dirs:
-        if not skills_dir.is_dir():
-            continue
-        resolved = skills_dir.resolve()
-        if resolved in seen:
-            continue
-        try:
-            resolved.relative_to(root)
-        except ValueError:
-            seen.add(resolved)
-            extra.append(resolved)
-    return extra
 
 
 def _build_cli_argv(
@@ -250,11 +233,7 @@ async def invoke_gh_acp_persistent_model_websocket(
     session_id: str,
 ) -> None:
     del session_id
-    parts: list[str] = []
-    async for event in agent.stream_prompt(prompt):
-        if event.get("type") == "text":
-            parts.append(str(event.get("content") or ""))
-    await websocket.send_json({"type": "text", "content": "".join(parts)})
+    await send_text_stream_over_websocket(websocket, agent.stream_prompt(prompt))
 
 
 async def cancel_gh_acp_persistent_stream(

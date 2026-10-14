@@ -22,6 +22,7 @@ from . import permission_bridge as pb
 from . import config
 from . import custom_agents
 from .jsonl_stream import STREAM_LIMIT, read_line
+from .stream_utils import send_text_stream_over_websocket
 from .tool_events import extract_tool_output, json_safe, tool_call_event, tool_result_event
 
 _WORK_DIR = Path(__file__).resolve().parent
@@ -1044,11 +1045,7 @@ async def invoke_claude_cli_persistent_model_websocket(
     session_id: str,
 ) -> None:
     del session_id
-    parts: list[str] = []
-    async for event in agent.stream_prompt(prompt):
-        if event.get("type") == "text":
-            parts.append(str(event.get("content") or ""))
-    await websocket.send_json({"type": "text", "content": "".join(parts)})
+    await send_text_stream_over_websocket(websocket, agent.stream_prompt(prompt))
 
 
 async def cancel_claude_cli_persistent_stream(

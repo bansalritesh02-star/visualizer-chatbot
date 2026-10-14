@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,7 @@ from .acp_agent import (
     cleanup_suspended_acp_stream,
     resume_acp_stream,
 )
+from .stream_utils import send_text_stream_over_websocket
 
 _DEFAULT_SANDBOX = "workspace-write"
 
@@ -81,6 +83,53 @@ def _sandbox_mode() -> str:
     return raw
 
 
+def _build_codex_home_with_skills(skills_dirs: list[Path]) -> Path:
+    """Overlay of the real CODEX_HOME whose ``skills/`` links every skill package.
+
+    codex-acp hides Codex's ``skills/extraRoots/set`` RPC, so skills are
+    exposed through ``$CODEX_HOME/skills`` instead.
+    """
+    real_home = Path(
+        os.environ.get("CODEX_HOME") or Path.home() / ".codex"
+    ).expanduser()
+    overlay = Path(tempfile.gettempdir()) / f"codex-acp-home-{os.getuid()}"
+    overlay.mkdir(mode=0o700, exist_ok=True)
+
+    def _relink(link: Path, target: Path) -> None:
+        if link.is_symlink() or link.exists():
+            if link.is_symlink() and link.resolve() == target.resolve():
+                return
+            if link.is_symlink():
+                link.unlink()
+            else:
+                return
+        link.symlink_to(target)
+
+    if real_home.is_dir() and real_home.resolve() != overlay.resolve():
+        for entry in real_home.iterdir():
+            if entry.name != "skills":
+                _relink(overlay / entry.name, entry)
+
+    skills_root = overlay / "skills"
+    if skills_root.is_symlink():
+        skills_root.unlink()
+    skills_root.mkdir(exist_ok=True)
+    for stale in skills_root.iterdir():
+        if stale.is_symlink():
+            stale.unlink()
+    # Later dirs (workspace) take precedence over earlier (bundled) on name clash.
+    for skills_dir in [real_home / "skills", *skills_dirs]:
+        if not skills_dir.is_dir():
+            continue
+        for pkg in skills_dir.iterdir():
+            if pkg.is_dir() and (pkg / "SKILL.md").is_file():
+                link = skills_root / pkg.name
+                if link.is_symlink():
+                    link.unlink()
+                link.symlink_to(pkg.resolve())
+    return overlay
+
+
 class PersistentCodexAcpAgent(PersistentAcpAgent):
     """Codex-specific ACP agent wrapping ``codex-acp`` over stdio."""
 
@@ -112,6 +161,11 @@ class PersistentCodexAcpAgent(PersistentAcpAgent):
     ) -> dict[str, str]:
         env = os.environ.copy()
 
+        codex_skills = [
+            path for path in config.get_codex_skills_dirs() if path.is_dir()
+        ]
+        env["CODEX_HOME"] = str(_build_codex_home_with_skills(codex_skills))
+
         sandbox = _sandbox_mode()
         agent_mode = _SANDBOX_TO_AGENT_MODE.get(sandbox, "workspace-write")
         env["INITIAL_AGENT_MODE"] = agent_mode
@@ -142,8 +196,14 @@ class PersistentCodexAcpAgent(PersistentAcpAgent):
         mcp_config_files: list[Path],
     ) -> None:
         mcp_label = ", ".join(str(path) for path in mcp_config_files)
+        codex_skills = [
+            path for path in config.get_codex_skills_dirs() if path.is_dir()
+        ]
+        skills_label = ", ".join(str(path) for path in codex_skills) or "(none)"
+        skill_count = sum(config.count_skill_packages(p) for p in codex_skills)
         print(
-            f"[codex-acp-persistent] cwd={workspace}; mcp={mcp_label}",
+            f"[codex-acp-persistent] cwd={workspace}; "
+            f"skills: {skill_count} packages from {skills_label}; mcp={mcp_label}",
             flush=True,
         )
         if self.custom_agent is not None:
@@ -219,11 +279,7 @@ async def invoke_codex_acp_persistent_model_websocket(
     session_id: str,
 ) -> None:
     del session_id
-    parts: list[str] = []
-    async for event in agent.stream_prompt(prompt):
-        if event.get("type") == "text":
-            parts.append(str(event.get("content") or ""))
-    await websocket.send_json({"type": "text", "content": "".join(parts)})
+    await send_text_stream_over_websocket(websocket, agent.stream_prompt(prompt))
 
 
 async def cancel_codex_acp_persistent_stream(
