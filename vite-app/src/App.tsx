@@ -459,13 +459,18 @@ function App() {
   // proceed (approve_once / approve_all / deny), then reopens the SSE stream
   // that the server suspended while it awaited the decision (see backend.py's
   // /permission + /resume endpoints).
-  const respondToPermission = async (requestId: string, action: 'approve_once' | 'approve_all' | 'deny', feedback?: string) => {
+  const respondToPermission = async (
+    requestId: string,
+    action: 'approve_once' | 'approve_all' | 'deny',
+    feedback?: string,
+    answers?: Record<string, string | string[]>,
+  ) => {
     setPermissionQueue((prev) => prev.filter((request) => request.request_id !== requestId))
     try {
       const response = await fetch(`/permission/${sessionIdRef.current}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ request_id: requestId, action, feedback }),
+        body: JSON.stringify({ request_id: requestId, action, feedback, answers }),
       })
       if (!response.ok) {
         throw new Error(`Permission response failed (${response.status}).`)

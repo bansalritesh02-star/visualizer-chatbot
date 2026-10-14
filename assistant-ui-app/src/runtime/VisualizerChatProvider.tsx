@@ -29,7 +29,12 @@ type ChatStoreContextValue = {
   setSelectedAgent: (agent: AgentOption) => void
   isRunning: boolean
   permissionQueue: PermissionRequestPayload[]
-  respondToPermission: (requestId: string, action: PermissionAction, feedback?: string) => Promise<void>
+  respondToPermission: (
+    requestId: string,
+    action: PermissionAction,
+    feedback?: string,
+    answers?: Record<string, string | string[]>,
+  ) => Promise<void>
   clearChat: () => void
   sendText: (text: string) => Promise<void>
   cancel: () => void
@@ -147,13 +152,18 @@ export function VisualizerChatProvider({ children }: VisualizerChatProviderProps
   }, [consumePath])
 
   const respondToPermission = useCallback(
-    async (requestId: string, action: PermissionAction, feedback?: string) => {
+    async (
+      requestId: string,
+      action: PermissionAction,
+      feedback?: string,
+      answers?: Record<string, string | string[]>,
+    ) => {
       setPermissionQueue((prev) => prev.filter((request) => request.request_id !== requestId))
       try {
         const response = await fetch(`/permission/${sessionIdRef.current}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ request_id: requestId, action, feedback }),
+          body: JSON.stringify({ request_id: requestId, action, feedback, answers }),
         })
         if (!response.ok) {
           throw new Error(`Permission response failed (${response.status}).`)

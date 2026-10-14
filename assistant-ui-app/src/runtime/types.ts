@@ -46,6 +46,12 @@ export type PermissionRequestPayload = {
   toolTitle?: string
   tool_name?: string
   tool_input?: Record<string, unknown>
+  questions?: Array<{
+    question: string
+    header?: string
+    options?: Array<{ label: string; description?: string }>
+    multiSelect?: boolean
+  }>
   [key: string]: unknown
 }
 
