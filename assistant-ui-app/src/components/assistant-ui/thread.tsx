@@ -83,8 +83,15 @@ function ToolTreeToolbar() {
 }
 
 function ActivitySpinner() {
-  // Pure CSS spinner — more reliable in Qt WebEngine than Lucide SVG animation.
-  return <span className="aui-activity-spinner" aria-hidden="true" />
+  // Pure CSS pulsing dots — more reliable in Qt WebEngine than Lucide SVG animation.
+  return (
+    <span className="aui-activity-dots" aria-hidden="true">
+      <span />
+      <span />
+      <span />
+      <span />
+    </span>
+  )
 }
 
 function formatElapsed(seconds: number): string {
