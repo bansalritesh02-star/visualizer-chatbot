@@ -41,6 +41,7 @@ __all__ = [
     "get_codex_agents_dir",
     "get_codex_mcp_config_files",
     "get_codex_skills_dirs",
+    "get_plugin_root",
     "get_agents_dir",
     "get_mcp_config_file",
     "get_mcp_config_files",
@@ -88,6 +89,11 @@ def apply_workspace_cwd(path: Path | str | None = None) -> Path:
 
 def workspace_root() -> Path:
     return Path(get_workspace_cwd()).expanduser().resolve()
+
+
+def get_plugin_root(name: str) -> Path:
+    """Generated plugin dir inside the sessions work dir (not the package dir)."""
+    return workspace_root() / name
 
 
 def workspace_agents_dir() -> Path:

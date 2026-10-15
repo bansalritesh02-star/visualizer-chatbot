@@ -26,7 +26,7 @@ from .stream_utils import send_text_stream_over_websocket
 from .tool_events import extract_tool_output, json_safe, tool_call_event, tool_result_event
 
 _WORK_DIR = Path(__file__).resolve().parent
-_PLUGIN_ROOT = _WORK_DIR / ".claude_cli_skills_plugin"
+_PLUGIN_DIR_NAME = ".claude_cli_skills_plugin"
 _CONTROL_TIMEOUT_SECONDS = 60.0
 _PROMPT_TIMEOUT_SECONDS = 1800.0
 # Delegated agent/workflow tasks outlive the parent turn's first ``result``.
@@ -71,7 +71,7 @@ def _resolve_cli_path() -> str:
 
 
 def _ensure_skills_plugin(
-    plugin_root: Path = _PLUGIN_ROOT,
+    plugin_root: Path | None = None,
     skills_dirs: list[Path] | Path | None = None,
 ) -> Path:
     """Expose one or more skill trees in Claude Code's plugin layout.
@@ -90,6 +90,8 @@ def _ensure_skills_plugin(
     if not targets:
         raise FileNotFoundError("No Claude skill directories were found")
 
+    if plugin_root is None:
+        plugin_root = config.get_plugin_root(_PLUGIN_DIR_NAME)
     plugin_root.mkdir(parents=True, exist_ok=True)
     skills_link = plugin_root / "skills"
     if skills_link.is_symlink() or skills_link.exists():

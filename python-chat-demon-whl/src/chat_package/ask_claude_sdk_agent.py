@@ -42,7 +42,7 @@ MODEL = os.getenv("CLAUDE_SDK_MODEL", os.getenv("CLAUDE_MODEL", config.DEFAULT_C
 
 # Thin local plugin wrapper so Claude Agent SDK can discover those skills
 # under the required <plugin>/skills/<name>/SKILL.md layout.
-_PLUGIN_ROOT = (Path(__file__).resolve().parent / ".claude_skills_plugin").resolve()
+_PLUGIN_DIR_NAME = ".claude_skills_plugin"
 
 SYSTEM_PROMPT = (
     "You are Claude, an AI assistant made by Anthropic, acting as the Visualizer assistant. "
@@ -57,7 +57,7 @@ _cancel_events: dict[str, asyncio.Event] = {}
 
 
 def _ensure_skills_plugin(
-    plugin_root: Path = _PLUGIN_ROOT,
+    plugin_root: Path | None = None,
     skills_dirs: list[Path] | Path | None = None,
 ) -> Path:
     """Create a plugin exposing all configured Claude skill trees."""
@@ -71,6 +71,8 @@ def _ensure_skills_plugin(
     if not targets:
         raise FileNotFoundError("No Claude skill directories were found")
 
+    if plugin_root is None:
+        plugin_root = config.get_plugin_root(_PLUGIN_DIR_NAME)
     plugin_root.mkdir(parents=True, exist_ok=True)
     skills_link = plugin_root / "skills"
     if skills_link.is_symlink() or skills_link.exists():
