@@ -1,8 +1,8 @@
 """Persistent GitHub Copilot CLI backend using Agent Client Protocol (ACP).
 
-Unlike ``ask_githubcopilot_cli.py``, this provider starts one
-``copilot --acp --stdio`` child process when the GUI session is created and
-reuses that same process and ACP session for every chat turn.
+This provider starts one ``copilot --acp --stdio`` child process when the GUI
+session is created and reuses that same process and ACP session for every chat
+turn.
 
 ACP support in Copilot CLI is currently public preview.
 """

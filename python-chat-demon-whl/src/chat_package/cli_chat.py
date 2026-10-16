@@ -15,7 +15,6 @@ from .backend import _close_cached_agent, _normalize_lm_type, _provider_event_st
 DEFAULT_LM_TYPE = "github_copilot"
 KNOWN_LM_TYPES = (
     "github_copilot",
-    "github_copilot_cli",
     "github_copilot_cli_persistent",
     "claude_agent",
     "claude_sdk_agent",

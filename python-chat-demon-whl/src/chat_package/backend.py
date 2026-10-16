@@ -292,9 +292,6 @@ async def get_agent(lm_type: str, session_id: str) -> Any:
             elif lm_type == "fuse_ai":
                 from .ask_fuse_agent import create_fuse_agent
                 agent = await create_fuse_agent()
-            elif lm_type == "github_copilot_cli":
-                from .ask_githubcopilot_cli import create_gh_cli_agent
-                agent = await create_gh_cli_agent(session_id)
             elif lm_type == "github_copilot_cli_persistent":
                 from .ask_githubcopilot_cli_persistent import create_gh_cli_persistent_agent
                 agent = await create_gh_cli_persistent_agent(session_id)
@@ -344,9 +341,6 @@ def _provider_event_stream(agent, user_message: str, lm_type: str, session_id: s
     if lm_type == "fuse_ai":
         from .ask_fuse_agent import invoke_fuse_model_stream
         return invoke_fuse_model_stream(agent, user_message, session_id)
-    if lm_type == "github_copilot_cli":
-        from .ask_githubcopilot_cli import invoke_gh_cli_model_stream
-        return invoke_gh_cli_model_stream(agent, user_message, session_id)
     if lm_type == "github_copilot_cli_persistent":
         from .ask_githubcopilot_cli_persistent import invoke_gh_cli_persistent_model_stream
         return invoke_gh_cli_persistent_model_stream(agent, user_message, session_id)
@@ -535,11 +529,6 @@ def setup_backend(app: FastAPI) -> None:
             agent = agents.get(("github_copilot", session_id))
             if agent:
                 await cancel_gh_stream(agent)
-        elif lm_type == "github_copilot_cli":
-            from .ask_githubcopilot_cli import cancel_gh_cli_stream
-            agent = agents.get(("github_copilot_cli", session_id))
-            if agent:
-                await cancel_gh_cli_stream(agent)
         elif lm_type == "github_copilot_cli_persistent":
             from .ask_githubcopilot_cli_persistent import cancel_gh_cli_persistent_stream
             agent = agents.get(("github_copilot_cli_persistent", session_id))

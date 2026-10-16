@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 
-export const agentOptions = ['github_copilot', 'claude_sdk_agent', 'codex_sdk_agent', 'github_copilot_cli_persistent', 'github_copilot_acp_persistent', 'claude_cli_persistent', 'codex_cli_persistent', 'codex_acp_persistent', 'github_copilot_cli', 'fuse_ai', 'DVT_LLMs', 'claude_agent'] as const
+export const agentOptions = ['github_copilot', 'claude_sdk_agent', 'codex_sdk_agent', 'github_copilot_cli_persistent', 'github_copilot_acp_persistent', 'claude_cli_persistent', 'codex_cli_persistent', 'codex_acp_persistent', 'fuse_ai', 'DVT_LLMs', 'claude_agent'] as const
 export type AgentOption = (typeof agentOptions)[number]
 
 export const agentDisplayNames: Record<AgentOption, string> = {
   'github_copilot': 'SDK:Github Copilot',
   'github_copilot_cli_persistent': 'CLI: Github Copilot',
   'github_copilot_acp_persistent': 'Copilot-CLI-II',
-  'github_copilot_cli': 'Github Copilot CLI - OneShot',
   'claude_cli_persistent': 'CLI: Claude Code',
   'codex_cli_persistent': 'CLI: Codex',
   'codex_acp_persistent': 'Codex-CLI-II',

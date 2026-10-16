@@ -320,7 +320,7 @@ def count_skill_packages(skills_dir: Path | None = None) -> int:
     return total
 
 # lm_type values accepted by /chat/{session_id}:
-#   "github_copilot", "github_copilot_cli_persistent", "github_copilot_cli",
+#   "github_copilot", "github_copilot_cli_persistent",
 #   "claude_cli_persistent", "codex_cli_persistent", "claude_sdk_agent",
 #   "codex_sdk_agent", "claude_agent", "fuse_ai", "dvt_llms"
 

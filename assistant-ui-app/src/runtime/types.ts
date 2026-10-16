@@ -7,7 +7,6 @@ export type AgentOption =
   | 'claude_cli_persistent'
   | 'codex_cli_persistent'
   | 'codex_acp_persistent'
-  | 'github_copilot_cli'
   | 'fuse_ai'
   | 'DVT_LLMs'
   | 'claude_agent'
@@ -21,7 +20,6 @@ export const agentOptions = [
   'claude_cli_persistent',
   'codex_cli_persistent',
   'codex_acp_persistent',
-  'github_copilot_cli',
   'fuse_ai',
   'DVT_LLMs',
   'claude_agent',
