@@ -2968,7 +2968,7 @@ wheels = [
 [[package]]
 name = "python-chat-daemon-test"
 version = "0.1.0"
-source = { virtual = "." }
+source = { editable = "." }
 dependencies = [
     { name = "chat-package" },
     { name = "langchain" },

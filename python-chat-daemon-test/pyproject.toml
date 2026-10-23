@@ -1,8 +1,13 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "python-chat-daemon-test"
 version = "0.1.0"
 description = "Standalone terminal client for the installed chat_package wheel"
 requires-python = ">=3.11"
+scripts = { testing-engine = "src.testing_engine:run" }
 dependencies = [
     "chat-package==0.1.0",
     "pyyaml==6.0.3",
@@ -14,7 +19,11 @@ dependencies = [
 ]
 
 [tool.uv]
-package = false
+package = true
 
 [tool.uv.sources]
 chat-package = { path = "../python-chat-demon-whl/dist/chat_package-0.1.0-py3-none-any.whl" }
+
+[tool.setuptools.packages.find]
+include = ["src*"]
+namespaces = true

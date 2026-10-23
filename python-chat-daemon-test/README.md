@@ -21,6 +21,12 @@ OR
 uv run python -m src.testing_engine --test tests/sessions_test/TEST1.yaml
 ```
 
+The `testing-engine` project command is an equivalent shorter entry point:
+
+```sh
+uv run testing-engine --test tests/top.yaml
+```
+
 `uv sync` creates `.venv` here and installs the wheel and its dependencies.
 The wheel is built by the sibling `python-chat-demon-whl` project and is
 currently named `chat_package-0.1.0-py3-none-any.whl` (distribution:
