@@ -1,0 +1,27 @@
+session1:
+  query1:
+    ask: Reply with a short greeting.
+    reply: Hello!
+  query2:
+    ask: What did I ask you previously?
+    reply: You asked me to reply with a short greeting.
+  sessions:
+  - github_copilot: cli-98079a41bd934bb59b9527f51388c303
+  nested_session:
+    query3:
+      ask: What is 3 + 3?
+      reply: '6'
+    both_sessions:
+    - github_copilot: cli-4f9daaf2809a4de3b5a292fbbb2d0dda
+    - github_copilot: cli-98079a41bd934bb59b9527f51388c303
+  query4:
+    ask: What did I ask you previously?
+    reply: You asked, “What did I ask you previously?”
+  resumed_sessions:
+  - github_copilot: cli-98079a41bd934bb59b9527f51388c303
+global_sessions_1: []
+session2:
+  query5:
+    ask: What is 2 + 2?
+    reply: '4'
+global_sessions_2: []

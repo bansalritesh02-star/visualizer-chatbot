@@ -1,0 +1,10 @@
+numbered:
+  query1:
+    ask: Remember the word comet.
+    reply: I’ll remember the word **comet** for this conversation.
+  active:
+  - github_copilot: cli-9117a4a7ca704e519f6b588c0acdf7d2
+  query2:
+    ask: What word did I ask you to remember?
+    reply: '**comet**'
+global_sessions_1: []

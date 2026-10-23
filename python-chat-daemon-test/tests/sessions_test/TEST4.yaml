@@ -1,0 +1,20 @@
+# Objective: Verify nested session context and session counts at three levels of nesting.
+- validators: [validate-sessions, validate-streaming]
+- use: github_copilot
+  session: outer
+  run:
+    - ask: Remember the word oak. -> query1
+    - use: github_copilot
+      session: middle
+      run:
+        - ask: Remember the word pine. -> query2
+        - use: github_copilot
+          session: inner
+          run:
+            - ask: Reply with the word birch. -> query3
+            - sessions -> three_active
+        - ask: What word did I ask you to remember? -> query4
+        - sessions -> two_active
+    - ask: What word did I ask you to remember? -> query5
+    - sessions -> one_active
+- sessions

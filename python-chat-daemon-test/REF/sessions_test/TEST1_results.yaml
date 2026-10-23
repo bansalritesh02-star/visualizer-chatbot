@@ -1,0 +1,11 @@
+global_sessions_1: []
+greeting:
+  query1:
+    ask: Reply with a short greeting.
+    reply: Hi! 👋
+  query2:
+    ask: What did I just ask you?
+    reply: You asked me to reply with a short greeting.
+  active:
+  - github_copilot: cli-8d360706e79043c899605f2e25e3178d
+global_sessions_2: []

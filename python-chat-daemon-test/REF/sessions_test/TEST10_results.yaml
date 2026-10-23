@@ -1,0 +1,26 @@
+global_sessions_1: []
+itinerary:
+  query1:
+    ask: Remember a trip to Paris lasting three days.
+    reply: 'Remembered: **a three-day trip to Paris**.'
+  before_questions:
+  - github_copilot: cli-194427317c7a4bd6a790a87a0f7205a8
+  query2:
+    ask: Which city are we visiting?
+    reply: Paris.
+  arithmetic:
+    query3:
+      ask: What is 10 + 5?
+      reply: '15'
+    query4:
+      ask: Multiply your previous answer by 2.
+      reply: '30'
+    both_active:
+    - github_copilot: cli-194427317c7a4bd6a790a87a0f7205a8
+    - github_copilot: cli-f633e79efc894e02a1116c117903abba
+  query5:
+    ask: How many days is our trip?
+    reply: Three days.
+  after_questions:
+  - github_copilot: cli-194427317c7a4bd6a790a87a0f7205a8
+global_sessions_2: []

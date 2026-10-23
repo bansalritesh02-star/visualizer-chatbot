@@ -1,0 +1,10 @@
+# Objective: Verify a basic single-session conversation, context recall, and session listing.
+- validators: [validate-sessions, validate-streaming]
+- sessions
+- use: github_copilot
+  session: greeting
+  run:
+    - ask: Reply with a short greeting. -> query1
+    - ask: What did I just ask you? -> query2
+    - sessions -> active
+- sessions

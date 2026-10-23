@@ -1,0 +1,17 @@
+# Objective: Verify session snapshots, conversation context, and independent session creation.
+- validators: [validate-sessions, validate-streaming]
+- use: github_copilot
+  session: session1
+  run:
+    - ask: Reply with a short greeting. -> query1
+    - ask: What did I ask you previously? -> query2
+    - sessions -> sessions
+
+- sessions
+
+- use: github_copilot
+  session: session2
+  run:
+    - ask: What is 2 + 2? -> query3
+
+- sessions

@@ -1,0 +1,14 @@
+# Objective: Verify automatic query labels and continued numbering after an explicit label.
+- validators: [validate-sessions, validate-streaming]
+- use: github_copilot
+  session: defaults
+  run:
+    - ask: Reply with a short greeting.
+    - ask: What is 6 times 7?
+    - sessions
+- sessions
+- use: github_copilot
+  session: fresh_defaults
+  run:
+    - ask: Reply with a short farewell. -> query3
+- sessions

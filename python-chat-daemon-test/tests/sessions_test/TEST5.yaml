@@ -1,0 +1,20 @@
+# Objective: Verify sibling child sessions close independently while the parent remains active.
+- validators: [validate-sessions, validate-streaming]
+- use: github_copilot
+  session: parent
+  run:
+    - ask: Remember the number 17. -> query1
+    - use: github_copilot
+      session: child_a
+      run:
+        - ask: What is 2 + 3? -> query2
+        - sessions -> active
+    - sessions -> after_child_a
+    - use: github_copilot
+      session: child_b
+      run:
+        - ask: What is 7 + 8? -> query3
+        - sessions -> active
+    - ask: What number did I ask you to remember? -> query4
+    - sessions -> after_child_b
+- sessions

@@ -1,0 +1,15 @@
+defaults:
+  query1:
+    ask: Reply with a short greeting.
+    reply: Hello!
+  query2:
+    ask: What is 6 times 7?
+    reply: '42'
+  sessions:
+  - github_copilot: cli-ccbaaecdc25a402e9039f334ec68cf3e
+global_sessions_1: []
+fresh_defaults:
+  query3:
+    ask: Reply with a short farewell.
+    reply: Goodbye!
+global_sessions_2: []

@@ -1,0 +1,12 @@
+global_sessions_1: []
+parent:
+  before_child:
+  - github_copilot: cli-32f23a1599994f95be712963504a145c
+  child:
+    both_active:
+    - github_copilot: cli-32f23a1599994f95be712963504a145c
+    - github_copilot: cli-493995313b89473cb1191e017964ebf9
+  after_child:
+  - github_copilot: cli-32f23a1599994f95be712963504a145c
+global_sessions_2: []
+global_sessions_3: []

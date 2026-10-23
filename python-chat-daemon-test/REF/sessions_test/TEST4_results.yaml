@@ -1,0 +1,28 @@
+outer:
+  query1:
+    ask: Remember the word oak.
+    reply: I’ll remember the word **oak**.
+  middle:
+    query2:
+      ask: Remember the word pine.
+      reply: I’ll remember the word **pine**.
+    inner:
+      query3:
+        ask: Reply with the word birch.
+        reply: birch
+      three_active:
+      - github_copilot: cli-2b99d4a3c48b4be185d9434c62e29197
+      - github_copilot: cli-a6bc49b88c6749298ace823f1c6a09ab
+      - github_copilot: cli-d9cdc5c92c4748749248022d01dce956
+    query4:
+      ask: What word did I ask you to remember?
+      reply: '**pine**'
+    two_active:
+    - github_copilot: cli-2b99d4a3c48b4be185d9434c62e29197
+    - github_copilot: cli-a6bc49b88c6749298ace823f1c6a09ab
+  query5:
+    ask: What word did I ask you to remember?
+    reply: '**oak**'
+  one_active:
+  - github_copilot: cli-a6bc49b88c6749298ace823f1c6a09ab
+global_sessions_1: []

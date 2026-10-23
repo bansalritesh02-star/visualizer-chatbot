@@ -1,0 +1,13 @@
+# Objective: Verify quoted and block-style prompts preserve YAML-sensitive text and formatting.
+- validators: [validate-sessions, validate-streaming]
+- use: github_copilot
+  session: quoted_prompts
+  run:
+    - ask: "Explain #define in one sentence. -> query1"
+    - ask: "Reply with exactly this text: status: ready #ok -> query2"
+    - ask: |-
+        Give two short lines:
+        first say hello, then say goodbye.
+        -> query3
+    - sessions -> active # Normal YAML comment.
+- sessions

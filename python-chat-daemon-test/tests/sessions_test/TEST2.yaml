@@ -1,0 +1,24 @@
+# Objective: Verify nested session context and lifecycle alongside an independent session.
+- validators: [validate-sessions, validate-streaming]
+- use: github_copilot
+  session: session1
+  run:
+    - ask: Reply with a short greeting. -> query1
+    - ask: What did I ask you previously? -> query2
+    - sessions -> sessions
+    - use: github_copilot
+      session: nested_session
+      run:
+        - ask: What is 3 + 3? -> query3
+        - sessions -> both_sessions
+    - ask: What did I ask you previously? -> query4
+    - sessions -> resumed_sessions
+
+- sessions
+
+- use: github_copilot
+  session: session2
+  run:
+    - ask: What is 2 + 2? -> query5
+
+- sessions

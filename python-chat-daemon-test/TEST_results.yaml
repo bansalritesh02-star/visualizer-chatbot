@@ -1,0 +1,9 @@
+session1:
+  reply1: Hi! 👋
+  reply2: You asked me to reply with a short greeting.
+  sessions:
+  - github_copilot: cli-01c030a4727a4431a603cb5d25cbabed
+global_sessions_1: []
+session2:
+  reply3: '4'
+global_sessions_2: []

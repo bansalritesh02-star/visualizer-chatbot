@@ -1,0 +1,18 @@
+quoted_prompts:
+  query1:
+    ask: 'Explain #define in one sentence.'
+    reply: '`#define` is a C/C++ preprocessor directive that creates a macro by replacing
+      an identifier with specified text before compilation.'
+  query2:
+    ask: 'Reply with exactly this text: status: ready #ok'
+    reply: 'status: ready #ok'
+  query3:
+    ask: 'Give two short lines:
+
+      first say hello, then say goodbye.'
+    reply: 'hello
+
+      goodbye'
+  active:
+  - github_copilot: cli-6a719a22234545fbbf3744c38044e28b
+global_sessions_1: []

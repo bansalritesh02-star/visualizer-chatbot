@@ -1,0 +1,2 @@
+# Run the numbered tests sequentially. Paths are relative to this file.
+- include_folder: sessions_test

@@ -1,0 +1,18 @@
+# Objective: Verify context retention across a longer conversation, nested queries, and snapshots.
+- validators: [validate-sessions, validate-streaming]
+- sessions
+- use: github_copilot
+  session: itinerary
+  run:
+    - ask: Remember a trip to Paris lasting three days. -> query1
+    - sessions -> before_questions
+    - ask: Which city are we visiting? -> query2
+    - use: github_copilot
+      session: arithmetic
+      run:
+        - ask: What is 10 + 5? -> query3
+        - ask: Multiply your previous answer by 2. -> query4
+        - sessions -> both_active
+    - ask: How many days is our trip? -> query5
+    - sessions -> after_questions
+- sessions

@@ -1,0 +1,14 @@
+# Objective: Verify explicit numeric IDs are accepted for every step and session operation.
+- validators: [validate-sessions, validate-streaming]
+- id: 1
+  use: github_copilot
+  session: numbered
+  run:
+    - id: 2
+      ask: Remember the word comet. -> query1
+    - id: 3
+      sessions: active
+    - id: 4
+      ask: What word did I ask you to remember? -> query2
+- id: 5
+  sessions: true

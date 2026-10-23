@@ -1,0 +1,26 @@
+parent:
+  query1:
+    ask: Remember the number 17.
+    reply: I'll remember **17** for this conversation.
+  child_a:
+    query2:
+      ask: What is 2 + 3?
+      reply: '5'
+    active:
+    - github_copilot: cli-1c1a2cd35963405aa0fb573fe8c3c89b
+    - github_copilot: cli-f583b05926b748369ef62087ee91c3d7
+  after_child_a:
+  - github_copilot: cli-1c1a2cd35963405aa0fb573fe8c3c89b
+  child_b:
+    query3:
+      ask: What is 7 + 8?
+      reply: '15'
+    active:
+    - github_copilot: cli-1c1a2cd35963405aa0fb573fe8c3c89b
+    - github_copilot: cli-4692c6b620d04fe89f2595f091cc40b1
+  query4:
+    ask: What number did I ask you to remember?
+    reply: '17.'
+  after_child_b:
+  - github_copilot: cli-1c1a2cd35963405aa0fb573fe8c3c89b
+global_sessions_1: []

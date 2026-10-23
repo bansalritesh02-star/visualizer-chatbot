@@ -1,0 +1,52 @@
+[
+  {
+    "type": "POST_QUERY",
+    "result": [
+      {
+        "type": "text",
+        "content": "Hi! \ud83d\udc4b"
+      }
+    ],
+    "id": 2
+  },
+  {
+    "type": "POST_QUERY",
+    "result": [
+      {
+        "type": "text",
+        "content": "You asked me to \u201cReply with a short greeting.\u201d"
+      }
+    ],
+    "id": 3
+  },
+  {
+    "type": "ACTIVE_SESSIONS",
+    "result": [
+      {
+        "session_id": "cli-1a68b80ac31a46c98d17fca636284af7",
+        "lm_type": "github_copilot"
+      }
+    ],
+    "id": 4
+  },
+  {
+    "type": "ACTIVE_SESSIONS",
+    "result": [],
+    "id": 5
+  },
+  {
+    "type": "POST_QUERY",
+    "result": [
+      {
+        "type": "text",
+        "content": "4"
+      }
+    ],
+    "id": 7
+  },
+  {
+    "type": "ACTIVE_SESSIONS",
+    "result": [],
+    "id": 8
+  }
+]

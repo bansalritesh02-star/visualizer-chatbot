@@ -1,0 +1,14 @@
+# Objective: Verify parent and child session lifetimes using snapshots without model queries.
+- validators: [validate-sessions]
+- sessions
+- use: github_copilot
+  session: parent
+  run:
+    - sessions -> before_child
+    - use: github_copilot
+      session: child
+      run:
+        - sessions -> both_active
+    - sessions -> after_child
+- sessions
+- sessions

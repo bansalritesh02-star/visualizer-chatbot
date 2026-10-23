@@ -1,0 +1,16 @@
+blue:
+  query1:
+    ask: Remember my favorite color is blue.
+    reply: Got it—your favorite color is **blue**.
+  query2:
+    ask: What is my favorite color?
+    reply: Your favorite color is **blue**.
+global_sessions_1: []
+green:
+  query3:
+    ask: Remember my favorite color is green.
+    reply: Got it—your favorite color is **green**.
+  query4:
+    ask: What is my favorite color?
+    reply: Your favorite color is **green**.
+global_sessions_2: []

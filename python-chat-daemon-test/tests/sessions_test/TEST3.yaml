@@ -1,0 +1,14 @@
+# Objective: Verify independent conversations retain separate facts without cross-session leakage.
+- validators: [validate-sessions, validate-streaming]
+- use: github_copilot
+  session: blue
+  run:
+    - ask: Remember my favorite color is blue. -> query1
+    - ask: What is my favorite color? -> query2
+- sessions
+- use: github_copilot
+  session: green
+  run:
+    - ask: Remember my favorite color is green. -> query3
+    - ask: What is my favorite color? -> query4
+- sessions

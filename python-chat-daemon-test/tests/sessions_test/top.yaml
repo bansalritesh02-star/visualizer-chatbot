@@ -1,0 +1,11 @@
+# Run the numbered tests sequentially. Paths are relative to this file.
+- include: TEST1.yaml
+- include: TEST2.yaml
+- include: TEST3.yaml
+- include: TEST4.yaml
+- include: TEST5.yaml
+- include: TEST6.yaml
+- include: TEST7.yaml
+- include: TEST8.yaml
+- include: TEST9.yaml
+- include: TEST10.yaml
