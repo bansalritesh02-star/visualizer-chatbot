@@ -1,5 +1,5 @@
 # Objective: Verify quoted and block-style prompts preserve YAML-sensitive text and formatting.
-- validators: [validate-sessions, validate-streaming]
+- validators: [validate-sessions, validate-streaming, validate-text-llm]
 - use: github_copilot
   session: quoted_prompts
   run:

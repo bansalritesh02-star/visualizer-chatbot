@@ -1,5 +1,5 @@
 # Objective: Verify context retention across a longer conversation, nested queries, and snapshots.
-- validators: [validate-sessions, validate-streaming]
+- validators: [validate-sessions, validate-streaming, validate-text-llm]
 - sessions
 - use: github_copilot
   session: itinerary

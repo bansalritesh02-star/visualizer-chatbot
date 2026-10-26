@@ -1,0 +1,18 @@
+# Objective: Independent sequential sessions produce separate, non-overlapping summaries.
+- validators: [validate-summary]
+- use: github_copilot
+  session: animals
+  run:
+    - ask: Remember that my pet is a cat named Luna. -> query1
+    - ask: What is my pet's name? -> query2
+    - summarize
+    - sessions -> active
+- sessions
+- use: github_copilot
+  session: numbers
+  run:
+    - ask: Remember the number 42. -> query3
+    - ask: What is half of the number I asked you to remember? -> query4
+    - summarize
+    - sessions -> active
+- sessions

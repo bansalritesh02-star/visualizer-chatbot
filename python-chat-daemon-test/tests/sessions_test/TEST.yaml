@@ -1,5 +1,5 @@
 # Objective: Verify session snapshots, conversation context, and independent session creation.
-- validators: [validate-sessions, validate-streaming]
+- validators: [validate-sessions, validate-streaming, validate-text-llm]
 - use: github_copilot
   session: session1
   run:

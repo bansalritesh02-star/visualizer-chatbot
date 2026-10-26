@@ -1,0 +1,32 @@
+outer:
+  query1:
+    ask: Remember the word blue.
+    reply: I'll remember the word **blue**.
+  inner:
+    query2:
+      ask: What is 10 + 5?
+      reply: '15'
+    query3:
+      ask: Multiply your previous answer by 2.
+      reply: '30'
+    inner_summary:
+      summary: You asked, “What is 10 + 5?” I answered 15. You then asked me to multiply
+        that answer by 2, and I answered 30. You did not ask me to remember anything.
+    both_active:
+    - github_copilot: cli-7141a15b25074aecafe1c35044470411
+    - github_copilot: cli-862e81a4464e48fdb33257473a101000
+  query4:
+    ask: What word did I ask you to remember?
+    reply: '**Blue.**'
+  outer_summary:
+    summary: You asked me to remember the word **blue**, and I confirmed I would.
+      You then asked which word you had asked me to remember, and I answered **blue**.
+  only_outer:
+  - github_copilot: cli-7141a15b25074aecafe1c35044470411
+global_sessions_1: []
+validators:
+  validate-summary:
+    status: not_run
+    model: github_copilot
+    ref_file: /home/rbansal/visualizer-chatbot/python-chat-daemon-test/REF/conversation_summary/TEST3_results.yaml
+    reason: Reference file is missing

@@ -1,0 +1,35 @@
+animals:
+  query1:
+    ask: Remember that my pet is a cat named Luna.
+    reply: Your pet is a cat named Luna.
+  query2:
+    ask: What is my pet's name?
+    reply: Your pet’s name is **Luna**.
+  conversation_summary:
+    summary: '1. You asked me to remember that your pet is a cat named **Luna**. I
+      confirmed that your pet is a cat named Luna.
+
+      2. You asked for your pet’s name. I answered **Luna**.'
+  active:
+  - github_copilot: cli-f07be07e91f3406a86d1716cadeec8b6
+global_sessions_1: []
+numbers:
+  query3:
+    ask: Remember the number 42.
+    reply: I’ll remember **42** for this conversation.
+  query4:
+    ask: What is half of the number I asked you to remember?
+    reply: '21'
+  conversation_summary:
+    summary: You asked me to remember the number **42**, and I confirmed I would remember
+      it for this conversation. You then asked for half of that number, and I answered
+      **21**.
+  active:
+  - github_copilot: cli-d96f06c4b3d248e186a290ad2112611c
+global_sessions_2: []
+validators:
+  validate-summary:
+    status: not_run
+    model: github_copilot
+    ref_file: /home/rbansal/visualizer-chatbot/python-chat-daemon-test/REF/conversation_summary/TEST4_results.yaml
+    reason: Reference file is missing

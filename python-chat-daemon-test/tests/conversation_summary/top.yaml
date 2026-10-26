@@ -1,0 +1,6 @@
+# Run the conversation-summary tests sequentially. Paths are relative to this file.
+- include: TEST1.yaml
+- include: TEST2.yaml
+- include: TEST3.yaml
+- include: TEST4.yaml
+- include: TEST5.yaml

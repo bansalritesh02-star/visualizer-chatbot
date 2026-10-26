@@ -1,0 +1,29 @@
+planner:
+  query1:
+    ask: Remember a trip to Tokyo lasting five days.
+    reply: 'I’ll remember: **a five-day trip to Tokyo**.'
+  early_summary:
+    summary: You asked me to remember a trip to Tokyo lasting five days. I confirmed
+      that I would remember **a five-day trip to Tokyo**.
+  query2:
+    ask: Add that we will visit a museum on day two.
+    reply: 'I’ll also remember: **visit a museum on day two** of the five-day Tokyo
+      trip.'
+  query3:
+    ask: Which city are we visiting and for how many days?
+    reply: We’re visiting **Tokyo for five days**.
+  final_summary:
+    summary: 'You asked me to remember a **five-day trip to Tokyo**, and I confirmed.
+      You then asked for a summary, and I summarized that trip detail. Next, you added
+      that **we will visit a museum on day two**, and I confirmed I would remember
+      it. Finally, you asked which city we are visiting and for how many days, and
+      I answered: **Tokyo for five days**.'
+  active:
+  - github_copilot: cli-d72a58ea8a354ecf97db08abd030d2a8
+global_sessions_1: []
+validators:
+  validate-summary:
+    status: not_run
+    model: github_copilot
+    ref_file: /home/rbansal/visualizer-chatbot/python-chat-daemon-test/REF/conversation_summary/TEST2_results.yaml
+    reason: Reference file is missing

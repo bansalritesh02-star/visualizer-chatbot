@@ -1,5 +1,5 @@
 # Objective: Verify automatic query labels and continued numbering after an explicit label.
-- validators: [validate-sessions, validate-streaming]
+- validators: [validate-sessions, validate-streaming, validate-text-llm]
 - use: github_copilot
   session: defaults
   run:

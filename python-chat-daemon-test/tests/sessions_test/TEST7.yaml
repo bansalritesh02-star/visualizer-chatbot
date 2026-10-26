@@ -1,5 +1,5 @@
 # Objective: Verify explicit numeric IDs are accepted for every step and session operation.
-- validators: [validate-sessions, validate-streaming]
+- validators: [validate-sessions, validate-streaming, validate-text-llm]
 - id: 1
   use: github_copilot
   session: numbered

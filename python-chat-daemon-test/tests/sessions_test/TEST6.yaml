@@ -1,5 +1,5 @@
 # Objective: Verify parent and child session lifetimes using snapshots without model queries.
-- validators: [validate-sessions]
+- validators: [validate-sessions, validate-text-llm]
 - sessions
 - use: github_copilot
   session: parent

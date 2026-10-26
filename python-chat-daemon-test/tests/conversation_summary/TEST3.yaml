@@ -1,0 +1,17 @@
+# Objective: Nested session summaries stay isolated from the parent conversation.
+- validators: [validate-summary]
+- use: github_copilot
+  session: outer
+  run:
+    - ask: Remember the word blue. -> query1
+    - use: github_copilot
+      session: inner
+      run:
+        - ask: What is 10 + 5? -> query2
+        - ask: Multiply your previous answer by 2. -> query3
+        - summarize -> inner_summary
+        - sessions -> both_active
+    - ask: What word did I ask you to remember? -> query4
+    - summarize -> outer_summary
+    - sessions -> only_outer
+- sessions

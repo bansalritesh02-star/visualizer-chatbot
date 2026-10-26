@@ -1,0 +1,12 @@
+# Objective: The conversation continues coherently after a summary, and a final summary covers it all.
+- validators: [validate-summary]
+- use: github_copilot
+  session: recipe
+  run:
+    - ask: I am baking bread. Remember that it needs 500 grams of flour. -> query1
+    - ask: It also needs 10 grams of salt. -> query2
+    - summarize -> midpoint_summary
+    - ask: How many grams of flour and salt does my bread need in total? -> query3
+    - summarize -> final_summary
+    - sessions -> active
+- sessions

@@ -84,7 +84,7 @@ With the endpoint configured in `.env`, omit `--base-url`. Claude model IDs
 automatically select the Anthropic provider; other IDs select OpenAI-compatible.
 
 ```sh
-uv run python -m src.semantic_judge REF/tests/TEST2_results.yaml results/tests/TEST2_results.yaml \
+uv run python -m src.semantic_judge REF/sessions_test/TEST2_results.yaml results/sessions_test/TEST2_results.yaml \
   --model claude-haiku-5-5
 ```
 
@@ -110,13 +110,13 @@ To ask the configured GitHub Copilot agent to compare two result files without
 using the standalone semantic judge, run:
 
 ```sh
-uv run python -m src.compilot_semantic_judge REF/tests/TEST4_results.yaml results/tests/TEST4_results.yaml
+uv run python -m src.compilot_semantic_judge REF/sessions_test/TEST4_results.yaml results/sessions_test/TEST4_results.yaml
 ```
 
 This creates a fresh `github_copilot` session, prints its comparison, and closes
 the session afterward. The result files are sent to the configured Copilot
-provider. YAML tests use this comparison only when they declare `validate-llm`;
-the comparison is recorded under `validators.validate-llm` in both the test
+provider. YAML tests use this comparison only when they declare `validate-text-llm`;
+the comparison is recorded under `validators.validate-text-llm` in both the test
 results and parent suite results. This command does
 not modify `src/semantic_judge.py` or suite results.
 Run its tests offline with `uv run python -m unittest -v smoke_test.test_compilot_semantic_judge`.
@@ -167,7 +167,7 @@ concurrently.
 Declare validators once at file level, anywhere in a YAML test:
 
 ```yaml
-- validators: [validate-sessions, validate-streaming, validate-llm]
+- validators: [validate-sessions, validate-streaming, validate-text, validate-text-llm]
 - use: github_copilot
   session: parent
   run:
@@ -191,16 +191,19 @@ the other declared validators from completing.
 Omit the section (or use `validators: []`) to run no validators or comparisons.
 JSON tests do not invoke these validators.
 
-- `validate-sessions`: deterministic checker in `src/validators.py`. Compares saved
+- `validate-sessions` (`SessionsValidator`): deterministic checker. Compares saved
   snapshots with the session nesting in the test, checking provider/count,
   duplicate IDs, parent continuity, closed children, and ID reuse across
   independent blocks. Snapshot list ordering does not matter. Includes are
   checked through their saved result files, with enclosing session scopes.
   Top-level tests assume no unrelated sessions are active.
-- `validate-llm`: compares saved results with the matching file in `REF/` using
-  the existing GitHub Copilot comparator. It also records a text comparison.
+- `validate-text` (`TextValidator`): exact comparison of the saved results with the matching file
+  in `REF/`, ignoring only generated `cli-*` session IDs. Statuses are `match`,
+  `mismatch`, `missing`, or `error`; only `match` passes. No LLM is involved.
+- `validate-text-llm` (`TextLlmValidator`): semantic comparison of the saved
+  results with the matching file in `REF/` using the GitHub Copilot comparator.
   No LLM call occurs without this explicit declaration.
-- `validate-streaming`: checks that every question, including nested sessions
+- `validate-streaming` (`StreamingValidator`): checks that every question, including nested sessions
   and included tests, received non-empty text, reasoning, or tool data.
   Queries record `stream_data: true/false` when this validator is selected
   by their file or an enclosing suite. Empty/whitespace payloads, lifecycle
@@ -210,12 +213,41 @@ JSON tests do not invoke these validators.
   `validate-streaming: passed` or `failed`. Missing evidence or no questions
   fails explicitly; failure reasons go to stderr. This checks data arrival,
   not chunk timing, latency, or answer correctness.
+- `validate-summary` (`SummaryValidator`): compares only the conversation summaries recorded by
+  `summarize` steps with those in the matching `REF/` file, using the GitHub
+  Copilot judge. Replies, snapshots, and session IDs are ignored. See
+  [Conversation summaries](#conversation-summaries).
+
+All validator logic, including use of the Copilot judge (`src/compilot_semantic_judge.py`),
+lives in `src/validators.py` as subclasses of `Validator`:
+
+```text
+Validator                      base: registry + validate()
+├── SessionsValidator          validate-sessions
+├── StreamingValidator         validate-streaming
+└── ReferenceValidator         compares with the matching REF/ file
+    ├── TextValidator          validate-text
+    └── JudgeValidator         asks an LLM judge, parses its verdict
+        ├── TextLlmValidator   validate-text-llm
+        └── SummaryValidator   validate-summary
+```
+
+Each subclass sets `name` (its tag, registered automatically) and implements
+`check(context)`, sync or async. The base class's `validate(context)` runs
+`check` (sync checks in a worker thread), turns `ValueError`/`OSError`/YAML
+errors into the subclass's failure verdict, and applies `report()`. Subclasses
+also define the `pending()` placeholder and the `skipped()` verdict used when
+execution fails. The engine only builds a `ValidationContext` (normalized
+steps, saved results, result path, `REF/` path, providers) and calls
+`Validator.create(name).validate(context)`; a new validator needs no engine
+change. Judge validators default to the Copilot judge, and callers may pass a
+different `judge` coroutine, e.g. `TextLlmValidator(judge)`.
 
 Results include a `validators` mapping keyed by the selected validator names.
 Session validation records only `validate-sessions: passed` or
 `validate-sessions: failed`. Failure reasons and warnings about unverified
 sessions are printed to stderr rather than included in the YAML.
-LLM statuses are `match`, `mismatch`, `not_run`, or `error`.
+LLM statuses (`validate-text-llm`, `validate-summary`) are `match`, `mismatch`, `not_run`, or `error`.
 Validation failures cause a nonzero CLI exit after remaining tests finish.
 
 The session checker can only verify recorded snapshots: add snapshots inside
@@ -223,8 +255,9 @@ each session, after children close, and after the outer session closes to
 cover those transitions. Blocks with no active snapshot produce an unverified
 session warning; a test with no snapshots fails validation explicitly.
 This does not prove external process termination or unrecorded transitions.
-For offline callers, `validate_sessions(normalized_steps, saved_results)`
-returns the verdict or raises `ValueError`; normalized steps are the `steps`
+For offline callers, `SessionsValidator().check(ValidationContext(steps=normalized_steps,
+results=saved_results, result_path=..., reference_path=...))` returns the verdict or raises
+`ValueError`; normalized steps are the `steps`
 returned by `src.testing_engine._yaml_steps(yaml.safe_load(test_text), test_path)`.
 
 The existing `TEST*.yaml` examples enable `validate-sessions` and, when they
@@ -267,9 +300,12 @@ can reuse names and IDs. `includes`, `summary`, and `validators` are reserved as
 
 All generated output goes into the project's `results/` directory, created
 automatically regardless of the terminal's working directory.
-Input folders relative to the project root are mirrored under `results/`.
-For example, `tests/subtests/CASE.yaml` writes
-`results/tests/subtests/CASE_results.yaml`. Includes use the same mapping.
+The `tests/` folder layout is mirrored directly under `results/` (and `REF/`),
+without a `tests/` level: `tests/sessions_test/TEST1.yaml` writes
+`results/sessions_test/TEST1_results.yaml`, and `tests/top.yaml` writes
+`results/top_results.yaml`. Other project files mirror their path from the
+project root (a root-level `example.json` writes `results/example_results.json`).
+Includes use the same mapping.
 Tests outside the project use their entry file's parent as the input root;
 includes outside that root go under `results/_external/` with their absolute
 directory hierarchy preserved.
@@ -284,47 +320,34 @@ stop subsequent tests. Completed results are retained.
 Repeated includes of the same file execute again and replace that file's
 previous results; each execution has its own parent-summary entry.
 
-Suite result files (including `results/top_results.yaml`) also contain a
-`summary` with pass/fail totals and a YAML table, alongside the detailed `includes`:
+Suite result files (including `results/top_results.yaml`) also end with a
+compact `summary`: one totals line, then one line per test giving its overall
+result followed by each declared validator, as pass/fail only:
 
 ```yaml
 summary:
-  total: 2
-  passed: 1
-  failed: 1
-  running: 0
-  table:
-  - test: tests/TEST1.yaml
-    execution: passed
-    validators:
-      validate-sessions: passed
-      validate-llm: match
-    overall: passed
-  - test: tests/TEST2.yaml
-    execution: passed
-    validators:
-      validate-sessions: passed
-      validate-llm: error
-    overall: failed
+  totals: {total: 2, passed: 1, failed: 1}
+  tests:
+  - sessions_test/TEST2.yaml: {overall: failed, validate-sessions: passed, validate-text-llm: failed}
+  - sessions_test/TEST1.yaml: {overall: passed, validate-sessions: passed, validate-text-llm: passed}
 ```
 
-Overall pass/fail follows the CLI exit rules: execution or session-validation failures, LLM
-mismatches/errors/not-run, or failed nested comparisons count as failures.
-A text mismatch alone does not fail a test. The table preserves the original
-comparison statuses so errors are not confused with mismatches.
-Every table row lists all validators declared by that test in a `validators`
-mapping, using their recorded statuses. Validators awaiting execution are
-`pending`; session validation blocked by execution failure is `failed`, while
-streaming validation is also `failed` in that case; LLM validation skipped
-because execution failed is `not_run`.
-Tests with no validators have an empty mapping. Every declared validator must
-report `passed` or `match` for the test to pass. Any other or missing verdict
-fails `overall`, contributes to the failed total, and causes a nonzero CLI
-exit, including failures inside nested tests. `execution` (and the include's
-`status`) describes execution only; `overall` is the final test verdict.
+Failed tests are listed first, then any still running, then passed tests; each
+group keeps run order. A validator is `passed` only when it reported `passed` or `match`; anything
+else (mismatch, error, not_run, missing, failed) is `failed`. For details
+(reasons, differences, reference files), see that test's entry under `includes`
+or its own results file. Validators awaiting execution show `pending`, and
+`totals` adds `running: N` only if a run stopped while a test was in progress.
+Repeated includes of the same file get one line each.
+
+Overall pass/fail follows the CLI exit rules: execution failures, any declared
+validator not reporting `passed`/`match`, or failed nested tests count as
+failures and cause a nonzero CLI exit after remaining tests finish. Tests with
+no validators show only their overall result. The include's `status`
+describes execution only; the summary line gives the final verdict.
 Totals cover includes in that result file, including includes inside session
-blocks; child suites have their own tables and propagate failures to the
-parent row without double-counting descendants. The summary is written only
+blocks; child suites have their own summaries and propagate failures to the
+parent line without double-counting descendants. The summary is written only
 when that result file's run finishes, including when it stops on a runtime
 failure. During execution, inspect the latest `includes` entry for the current
 test's status and pending validators; no summary is generated dynamically.
@@ -352,56 +375,67 @@ directory, mirroring the output folder structure.
 
 ### Opt-in reference comparison
 
-Each completed YAML test declaring `validate-llm` runs text and LLM comparisons
-against the matching file in `REF/`. For example, `results/tests/TEST9_results.yaml` is compared
-with `REF/tests/TEST9_results.yaml`. Formatting and mapping key order do not
-matter in `text_compare`; values and list order do, except generated `cli-*` session ID values
+Each completed YAML test can compare its results with the matching file in
+`REF/` using two independent validators: `validate-text` (exact) and/or
+`validate-text-llm` (semantic). Declare either or both:
+
+```yaml
+- validators: [validate-text, validate-text-llm]
+```
+
+For example, `results/sessions_test/TEST9_results.yaml` is compared
+with `REF/sessions_test/TEST9_results.yaml`. Formatting and mapping key order do not
+matter in `validate-text`; values and list order do, except generated `cli-*` session ID values
 under provider names or `session_id` fields. Those IDs are ignored during
 comparison only; output files retain the real IDs. Providers, session counts,
 replies, and other content must still match. Reply text is never normalized,
-even if it contains a `cli-*` string.
+even if it contains a `cli-*` string. Because live model wording varies,
+`validate-text` usually suits deterministic tests (for example session-only
+checks), while `validate-text-llm` suits tests with model replies.
 
 When the test is included in a suite, the parent summary includes:
 
 ```yaml
 - test: tests/TEST9.yaml
-  results_file: /path/to/results/tests/TEST9_results.yaml
+  results_file: /path/to/results/sessions_test/TEST9_results.yaml
   status: passed
   validators:
-    validate-llm:
+    validate-text:
+      status: mismatch
+      ref_file: /path/to/REF/sessions_test/TEST9_results.yaml
+    validate-text-llm:
       status: match
       model: github_copilot
+      ref_file: /path/to/REF/sessions_test/TEST9_results.yaml
+      verdict: equivalent
       reason: Both answers are equivalent greetings.
       differences: []
-      ref_file: /path/to/REF/tests/TEST9_results.yaml
-      text_compare:
-        status: mismatch
 ```
 
-Text statuses are `match`, `mismatch`, `missing`, or `error` (unreadable/
-invalid reference). The LLM runs even when text matches; its statuses are
-`match`, `mismatch`, `error`, or `not_run`. Undeclared LLM validation is
-absent from `validators` and does not fail the test. There are no separate
-`llm_compare`, `text_compare`, or `ref_file` fields outside the validator.
+`validate-text` statuses are `match`, `mismatch`, `missing`, or `error`
+(unreadable/invalid reference, with an `error` message). `validate-text-llm` statuses
+are `match`, `mismatch`, `error`, or `not_run`; it runs independently of
+`validate-text`. Undeclared validators are absent from `validators` and do not
+fail the test. There are no separate `llm_compare`, `text_compare`, or
+`ref_file` fields outside the validators.
 Missing/invalid references skip the
-LLM call, with an explanatory reason. Judge timeouts, API failures, and invalid
-responses record `validators.validate-llm.status: error` with an error message and do not
+LLM call (`not_run`, with an explanatory reason). Judge timeouts, API failures, and invalid
+responses record `validators.validate-text-llm.status: error` with an error message and do not
 stop remaining tests. Each comparison sends the full files to the configured
 endpoint, so use only a local or approved endpoint and configure `.env` first.
 
 Execution `status` remains `passed` when the test ran
 successfully, regardless of reference comparison. Only runtime/provider failures
 set execution `status: failed`. Reference differences are reported separately
-under `validators.validate-llm`, including its nested `text_compare`;
+under `validators.validate-text` and `validators.validate-text-llm`;
 `subtests_ref_failed: true` flags validation failures
 inside a nested include. The summary is saved and remaining tests run.
 After all tests complete,
-the CLI exits nonzero if execution, session validation, or any requested LLM comparison failed (or could not
-run), without a traceback for comparison failures. A text mismatch alone does
-not fail the suite when the LLM reports a match.
+the CLI exits nonzero if execution, session validation, or any requested text or LLM
+comparison failed (or could not run), without a traceback for comparison failures.
 `run_test_file()` returns the full summary rather than raising for reference
 failures. Provider/execution failures
-skip both comparisons with `not_run`. References are never created or overwritten automatically:
+skip reference comparisons with `not_run`. References are never created or overwritten automatically:
 place approved results in `REF/` before running a suite. Nested include
 summaries are compared as part of their parent's result too.
 Standalone tests also run their declared validators when their results are
@@ -410,7 +444,7 @@ finalized; no including parent is required.
 Examples: `TEST.yaml` contains independent sequential sessions;
 `TEST2.yaml` adds a nested session and resumes the outer conversation.
 Run the nested example with `uv run python -m src.testing_engine --test tests/sessions_test/TEST2.yaml`;
-its output is saved to `results/tests/TEST2_results.yaml`.
+its output is saved to `results/sessions_test/TEST2_results.yaml`.
 
 Ten numbered variations are included, all using `github_copilot`:
 
@@ -431,7 +465,7 @@ first queries unlabeled to exercise the same defaults.
 | `TEST9.yaml`  | Comments, quoted hashes/colons, and multiline prompts   |
 | `TEST10.yaml` | Longer conversation with a nested arithmetic session    |
 
-Each writes its own `results/tests/TEST<number>_results.yaml` file. The offline test suite
+Each writes its own `results/sessions_test/TEST<number>_results.yaml` file. The offline test suite
 executes every numbered example with mocked providers; live runs require
 provider authentication. These examples exercise behavior but do not assert
 the correctness of live model answers.
@@ -491,7 +525,7 @@ use `sessions`; use distinct labels for repeated checks. Top-level checks
 default to `global_sessions_1`, `global_sessions_2`, etc. Output labels must not
 collide with other labels in the same scope or top-level session names.
 
-The runner writes `results/tests/TEST_results.yaml` and prints the same
+The runner writes `results/sessions_test/TEST_results.yaml` and prints the same
 readable mapping. Output paths mirror the input directory structure and use
 `<name>_results.yaml` filenames. Suites write their summary to
 `results/top_results.yaml`. Inputs with the same basename in different folders
@@ -548,6 +582,99 @@ Native YAML `#` comments work. Quote an entire `ask` value when it contains
 YAML-sensitive text such as `: ` or ` #`, for example
 `ask: "Explain #define -> query1"`. Names and prompts are strings, not Python
 expressions.
+
+### Conversation summaries
+
+Add `summarize` inside a session block to have that session's agent summarize
+its conversation so far and save the summary in the test's results:
+
+```yaml
+- use: github_copilot
+  session: session1
+  run:
+    - ask: Remember the word blue. -> query1
+    - ask: What is 2 + 2? -> query2
+    - summarize                  # saved as conversation_summary
+    - summarize -> final_summary # explicit label
+```
+
+Output:
+
+```yaml
+session1:
+  query1: {ask: ..., reply: ...}
+  query2: {ask: ..., reply: ...}
+  conversation_summary:
+    summary: You asked me to remember the word blue, then asked 2 + 2; I answered 4.
+  final_summary:
+    summary: ...
+```
+
+The mapping form `summarize: final_summary` (or `summarize: true`) also works,
+optionally with an `id`. The unnamed default label is `conversation_summary`
+(`summary` is reserved); use distinct labels for repeated summaries.
+`summarize` is rejected outside a session block. It sends the fixed
+`SUMMARIZE_PROMPT` from `src/testing_engine.py` to the same session, so the
+request and its answer become part of that conversation's history for later
+`ask` steps. Provider errors or an empty summary fail the test. Summaries are
+not questions: `validate-streaming` does not check them. Like replies,
+summaries make `validate-text` mismatch when wording differs; `validate-text-llm`
+and `validate-summary` judge them semantically. Legacy grouped JSON tests accept
+`{"summarize": true, "save_as": "...", "dump": true}` inside a session block.
+
+#### Summary validator
+
+Declare `validate-summary` to judge only the summaries against `REF/`:
+
+```yaml
+- validators: [validate-summary]
+```
+
+After the test finishes, every `{summary: ...}` entry in this file's results is
+collected by its session path and label (for example `outer.inner.inner_summary`),
+including nested sessions but not included tests (they validate themselves).
+The same paths are collected from the matching `REF/` file, and all pairs are
+sent in one request to a fresh GitHub Copilot session via
+`compilot_semantic_judge.compare_summaries()`. The judge accepts different
+wording but requires the same requests, order, facts, and answers.
+
+```yaml
+validators:
+  validate-summary:
+    status: match
+    model: github_copilot
+    ref_file: /path/to/REF/conversation_summary/TEST3_results.yaml
+    compared: [outer.inner.inner_summary, outer.outer_summary]
+    verdict: equivalent
+    reason: Both summaries describe the same conversations.
+    differences: []
+```
+
+- No summaries in the results: `error` (fails the test).
+- Missing reference: `not_run` with a reason (fails the test), no LLM call.
+- Different summary paths in results vs. reference: `mismatch` listing the
+  missing/extra paths, no LLM call.
+- Judge failures or unparseable responses: `error`.
+- Execution failure: `not_run`.
+
+Only summary texts are sent to the Copilot provider, but they may contain
+conversation content.
+
+The `tests/conversation_summary/` suite uses `validate-summary` only, with five tests
+(also included by `tests/top.yaml`):
+
+| Input        | Scenario                                                     |
+| ------------ | ------------------------------------------------------------ |
+| `TEST1.yaml` | Single session with recalled facts, then one summary         |
+| `TEST2.yaml` | Early and final summaries as the conversation grows          |
+| `TEST3.yaml` | Nested session summary isolated from the outer summary       |
+| `TEST4.yaml` | Independent sequential sessions with separate summaries      |
+| `TEST5.yaml` | Conversation continues after a midpoint summary, then final  |
+
+Run it with `uv run python -m src.testing_engine --test tests/conversation_summary/top.yaml`;
+results go to `results/conversation_summary/`. Before `validate-summary`
+can pass, review a run's results and copy the approved files to
+`REF/conversation_summary/`.
 
 Run offline tests with `uv run python -m unittest -v smoke_test.test_testing_engine`.
 
@@ -684,7 +811,7 @@ Assign the results you want to keep, then explicitly dump them:
 ```
 
 The runner mirrors JSON input folders too: `tests/TEST.json` writes
-`results/tests/TEST_results.json`. A root-level `example.json` writes
+`results/TEST_results.json`. A root-level `example.json` writes
 `results/example_results.json`.
 The first dump of each run replaces previous results; subsequent dumps append
 to the same JSON array. Runs with no dump commands leave existing results

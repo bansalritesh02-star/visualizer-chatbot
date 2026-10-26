@@ -11,15 +11,13 @@ import asyncio
 import inspect
 import json
 import os
-import re
 import sys
 import uuid
 from pathlib import Path
 from typing import Any, Callable
 
 import yaml
-from . import compilot_semantic_judge
-from .validators import has_stream_data, validate_sessions, validate_streaming
+from .validators import ValidationContext, Validator, has_stream_data
 
 from chat_package.backend import (
     _cached_agent_is_alive,
@@ -31,6 +29,13 @@ from chat_package.backend import (
 )
 
 DEFAULT_LM_TYPE = "github_copilot"
+DEFAULT_SUMMARY_LABEL = "conversation_summary"
+SUMMARIZE_PROMPT = (
+    "Summarize our conversation in this session so far. Cover every earlier "
+    "request I made and your response, in order, including key facts, numbers, "
+    "and anything I asked you to remember. Do not mention this summarization "
+    "request. Reply with only the summary."
+)
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 RESULTS_DIR = PROJECT_DIR / "results"
 REF_DIR = PROJECT_DIR / "REF"
@@ -95,102 +100,61 @@ def _suite_summary(value: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _reference_content(value: Any) -> Any:
-    if isinstance(value, list):
-        return [_reference_content(item) for item in value]
-    if isinstance(value, dict):
-        return {
-            key: (
-                "<session-id>"
-                if (key == "session_id" or key in KNOWN_LM_TYPES)
-                and isinstance(item, str) and item.startswith("cli-")
-                else _reference_content(item)
+class _OneLine(dict):
+    """Mapping written on a single YAML line, e.g. ``{overall: passed, validate-text: passed}``."""
+
+
+class _ResultsDumper(yaml.SafeDumper):
+    pass
+
+
+_ResultsDumper.add_representer(
+    _OneLine,
+    lambda dumper, data: dumper.represent_mapping(
+        "tag:yaml.org,2002:map", data.items(), flow_style=True,
+    ),
+)
+
+
+def _dump_results(output: dict[str, Any]) -> str:
+    return yaml.dump(output, Dumper=_ResultsDumper, allow_unicode=True, sort_keys=False)
+
+
+def _summary_lines(summary: dict[str, Any]) -> dict[str, Any]:
+    """Compact form written to results: one totals line, then one line per test."""
+    totals = _OneLine(
+        total=summary["total"], passed=summary["passed"], failed=summary["failed"],
+    )
+    if summary["running"]:
+        totals["running"] = summary["running"]
+    tests = []
+    order = {"failed": 0, "running": 1, "passed": 2}
+    for row in sorted(summary["table"], key=lambda row: order.get(row["overall"], 0)):
+        line = _OneLine(overall=row["overall"])
+        for name, status in row["validators"].items():
+            line[name] = (
+                "passed" if status in {"passed", "match"}
+                else "pending" if status == "pending" else "failed"
             )
-            for key, item in value.items()
-        }
-    return value
-
-
-def _compare_reference(result_path: Path) -> dict[str, str]:
-    reference = REF_DIR / result_path.relative_to(RESULTS_DIR)
-    comparison = {"ref_file": str(reference)}
-    if not reference.exists():
-        return {**comparison, "ref_compare_status": "missing"}
-    try:
-        actual = yaml.safe_load(result_path.read_text(encoding="utf-8"))
-        expected = yaml.safe_load(reference.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError) as exc:
-        return {**comparison, "ref_compare_status": "error", "ref_compare_error": str(exc)}
-    matches = _reference_content(actual) == _reference_content(expected)
-    return {**comparison, "ref_compare_status": "match" if matches else "mismatch"}
-
-
-async def _compare_results(result_path: Path) -> dict[str, Any]:
-    text = _compare_reference(result_path)
-    reference = Path(text.get("ref_file", str(REF_DIR / result_path.relative_to(RESULTS_DIR))))
-    text_comparison = {"status": text["ref_compare_status"]}
-    if "ref_compare_error" in text:
-        text_comparison["error"] = text["ref_compare_error"]
-    llm_comparison: dict[str, Any] = {
-        "status": "not_run", "model": "github_copilot",
-    }
-    if text["ref_compare_status"] in {"missing", "error"}:
-        llm_comparison["reason"] = "Reference files are missing, unreadable, or invalid"
-    else:
-        try:
-            response = await compilot_semantic_judge.compare_files(reference, result_path)
-        except Exception as exc:
-            llm_comparison.update(status="error", error=f"{type(exc).__name__}: {exc}")
-        else:
-            verdict = re.search(
-                r"(?im)^\s*Verdict\s*:\s*(equivalent|not equivalent|uncertain)\b",
-                response,
-            )
-            if verdict is None:
-                llm_comparison.update(
-                    status="error",
-                    error="GitHub Copilot response did not contain a recognized Verdict line.",
-                    response=response,
-                )
-            else:
-                verdict_value = verdict.group(1).lower()
-                equivalent = verdict_value == "equivalent"
-                summary_match = re.search(
-                    r"(?ims)^\s*Summary\s*:\s*(.*?)(?=^\s*Differences\s*:|\Z)",
-                    response,
-                )
-                differences_match = re.search(
-                    r"(?ims)^\s*Differences\s*:\s*(.*)\Z",
-                    response,
-                )
-                differences_text = differences_match.group(1).strip() if differences_match else ""
-                differences = (
-                    []
-                    if not differences_text or differences_text.lower() == "none"
-                    else [
-                        line.strip().lstrip("-* ").strip()
-                        for line in differences_text.splitlines()
-                        if line.strip()
-                    ]
-                )
-                llm_comparison.update(
-                    status="match" if equivalent else "mismatch",
-                    verdict=verdict_value,
-                    reason=summary_match.group(1).strip() if summary_match else response,
-                    differences=differences,
-                    response=response,
-                )
-    return {
-        "ref_file": str(reference),
-        "text_compare": text_comparison,
-        "llm_compare": llm_comparison,
-    }
+        tests.append({row["test"]: line})
+    return {"totals": totals, "tests": tests}
 
 
 def _results_path(source: Path, suffix: str, root: Path | None = None) -> Path:
+    """Map an input file to its results file.
+
+    Files under ``tests/`` mirror that folder directly under ``results/``
+    (``tests/sessions_test/TEST1.yaml`` -> ``results/sessions_test/TEST1_results.yaml``),
+    matching the ``REF/`` layout. Other project files mirror the project root.
+    """
     source = source.resolve()
-    if root is None:
-        root = PROJECT_DIR if source.is_relative_to(PROJECT_DIR) else source.parent
+    tests_dir = PROJECT_DIR / "tests"
+    if source.is_relative_to(tests_dir):
+        root = tests_dir
+    elif source.is_relative_to(PROJECT_DIR):
+        root = PROJECT_DIR
+    elif root is None:
+        root = source.parent
     if source.is_relative_to(root):
         relative = source.relative_to(root)
     else:
@@ -404,12 +368,18 @@ async def _run_grouped_steps(
                     raise ValueError(f"{here}: query requires a session block")
                 if not isinstance(step["query"], str) or not step["query"].strip():
                     raise ValueError(f"{here}: query must be a non-empty string")
+            elif "summarize" in step:
+                allowed = {"summarize", "save_as", "dump"}
+                if not in_session:
+                    raise ValueError(f"{here}: summarize requires a session block")
+                if step["summarize"] is not True:
+                    raise ValueError(f"{here}: summarize must be true")
             elif "active_sessions" in step:
                 allowed = {"active_sessions", "save_as", "dump"}
                 if step["active_sessions"] is not True:
                     raise ValueError(f"{here}: active_sessions must be true")
             else:
-                raise ValueError(f"{here}: expected session, query, or active_sessions")
+                raise ValueError(f"{here}: expected session, query, summarize, or active_sessions")
             allowed.add("id")
             if step.keys() - allowed:
                 raise ValueError(f"{here}: unknown fields {sorted(step.keys() - allowed)}")
@@ -478,6 +448,11 @@ async def _run_grouped_steps(
                         result = await post_query(session_id, step["query"])
                         command, dumper = "POST_QUERY", dump_reply
                         metadata.update(session_id=session_id, query=step["query"])
+                    elif "summarize" in step:
+                        assert session_id is not None
+                        result = await post_query(session_id, SUMMARIZE_PROMPT)
+                        command, dumper = "SUMMARIZE", dump_reply
+                        metadata.update(session_id=session_id, query=SUMMARIZE_PROMPT)
                     else:
                         result = active_sessions()
                         command, dumper = "ACTIVE_SESSIONS", dump_active_sessions
@@ -512,13 +487,14 @@ def _yaml_steps(
             choices = item["validators"]
             if (
                 not isinstance(choices, list)
-                or any(not isinstance(choice, str) or choice not in {
-                    "validate-sessions", "validate-streaming", "validate-llm",
-                } for choice in choices)
+                or any(
+                    not isinstance(choice, str) or choice not in Validator.names()
+                    for choice in choices
+                )
                 or len(set(choices)) != len(choices)
             ):
                 raise ValueError(
-                    "validators must list unique validate-sessions/validate-streaming/validate-llm names"
+                    f"validators must list unique {'/'.join(Validator.names())} names"
                 )
             selected = choices
         else:
@@ -591,14 +567,22 @@ def _yaml_steps(
             else:
                 if isinstance(item, str):
                     operation, label = command(item, "")
-                    if operation != "sessions":
+                    if operation not in {"sessions", "summarize"}:
                         raise ValueError(f"Unknown YAML command: {item!r}")
-                    item = {"sessions": label or True}
-                if not isinstance(item, dict) or item.keys() - {"ask", "sessions", "id"}:
+                    item = {operation: label or True}
+                if not isinstance(item, dict) or item.keys() - {"ask", "sessions", "summarize", "id"}:
                     raise ValueError(f"Invalid YAML step: {item!r}")
-                if ("ask" in item) == ("sessions" in item):
-                    raise ValueError("A leaf requires exactly one of ask or sessions")
-                if "ask" in item:
+                if sum(key in item for key in ("ask", "sessions", "summarize")) != 1:
+                    raise ValueError("A leaf requires exactly one of ask, sessions, or summarize")
+                if "summarize" in item:
+                    if not in_session:
+                        raise ValueError("summarize requires a session block")
+                    value = item["summarize"]
+                    if value is not True and (not isinstance(value, str) or not value.strip()):
+                        raise ValueError("summarize must be true or a non-empty output label")
+                    label = DEFAULT_SUMMARY_LABEL if value is True else value.strip()
+                    step = {"summarize": True, "save_as": name(label, local_names)}
+                elif "ask" in item:
                     if not in_session or not isinstance(item["ask"], str):
                         raise ValueError("ask requires a string inside a session block")
                     query_count += 1
@@ -648,9 +632,9 @@ async def _run_yaml_file(path: Path) -> dict[str, Any]:
         if final:
             summary = _suite_summary(output)
             if summary["total"]:
-                output["summary"] = summary
+                output["summary"] = _summary_lines(summary)
         destination.write_text(
-            yaml.safe_dump(output, allow_unicode=True, sort_keys=False), encoding="utf-8"
+            _dump_results(output), encoding="utf-8"
         )
 
     async def validate_result() -> None:
@@ -659,39 +643,17 @@ async def _run_yaml_file(path: Path) -> dict[str, Any]:
             return
         persist()
         saved = yaml.safe_load(destination.read_text(encoding="utf-8"))
-        async def run_validator(validator: str) -> Any:
-            if validator == "validate-sessions":
-                try:
-                    verdict = await asyncio.to_thread(
-                        validate_sessions, current_document["steps"], saved,
-                        inherited_providers=inherited_providers,
-                    )
-                    if verdict["unverified_sessions"]:
-                        print(
-                            f"{destination}: validate-sessions: unverified sessions: "
-                            f"{verdict['unverified_sessions']!r}",
-                            file=sys.stderr,
-                        )
-                    return verdict["status"]
-                except (ValueError, OSError, yaml.YAMLError) as exc:
-                    print(f"{destination}: validate-sessions failed: {exc}", file=sys.stderr)
-                    return "failed"
-            elif validator == "validate-streaming":
-                try:
-                    return await asyncio.to_thread(
-                        validate_streaming, current_document["steps"], saved,
-                    )
-                except (ValueError, OSError, yaml.YAMLError) as exc:
-                    print(f"{destination}: validate-streaming failed: {exc}", file=sys.stderr)
-                    return "failed"
-            else:
-                comparison = await _compare_results(destination)
-                return {
-                    **comparison["llm_compare"],
-                    "ref_file": comparison["ref_file"],
-                    "text_compare": comparison["text_compare"],
-                }
-        verdicts = await asyncio.gather(*(run_validator(name) for name in selected))
+        context = ValidationContext(
+            steps=current_document["steps"],
+            results=saved,
+            result_path=destination,
+            reference_path=REF_DIR / destination.relative_to(RESULTS_DIR),
+            inherited_providers=inherited_providers,
+            providers=KNOWN_LM_TYPES,
+        )
+        verdicts = await asyncio.gather(
+            *(Validator.create(name).validate(context) for name in selected)
+        )
         output["validators"] = dict(zip(selected, verdicts))
         persist()
 
@@ -707,7 +669,7 @@ async def _run_yaml_file(path: Path) -> dict[str, Any]:
                 "test": Path(os.path.relpath(included, input_root)).as_posix(),
                 "results_file": str(child_destination), "status": "running",
                 "validators": {
-                    name: "pending" if name != "validate-llm" else {"status": "pending"}
+                    name: Validator.create(name).pending()
                     for name in entry["document"].get("validators", [])
                 },
             })
@@ -726,10 +688,7 @@ async def _run_yaml_file(path: Path) -> dict[str, Any]:
                 await validate_result()
             elif current_document.get("validators"):
                 output["validators"] = {
-                    name: (
-                        "failed" if name != "validate-llm"
-                        else {"status": "not_run", "reason": "Test execution failed"}
-                    )
+                    name: Validator.create(name).skipped("Test execution failed")
                     for name in current_document["validators"]
                 }
                 persist()
@@ -778,6 +737,16 @@ async def _run_yaml_file(path: Path) -> dict[str, Any]:
                     for plan in [current_document, *(plan for plan, _ in validation_contexts)]
                 ):
                     value["stream_data"] = has_stream_data(entry["result"])
+            elif entry["command"] == "SUMMARIZE":
+                errors = [event for event in entry["result"] if event.get("type") == "error"]
+                if errors:
+                    raise RuntimeError(f"Provider error: {errors!r}")
+                summary_text = "".join(
+                    event["content"] for event in entry["result"] if event.get("type") == "text"
+                ).strip()
+                if not summary_text:
+                    raise RuntimeError("Summarize returned no text")
+                value = {"summary": summary_text}
             else:
                 value = [{session["lm_type"]: session["session_id"]} for session in entry["result"]]
             scopes[-1][entry["save_as"]] = value
@@ -794,7 +763,7 @@ async def _run_yaml_file(path: Path) -> dict[str, Any]:
         persist(final=True)
         status = "passed" if completed and not _has_failed_includes(output) else "failed"
         _print_test_status(f"Test completed: {test_label(source)} ({status})")
-    print(yaml.safe_dump(output, allow_unicode=True, sort_keys=False), end="", flush=True)
+    print(_dump_results(output), end="", flush=True)
     return output
 
 

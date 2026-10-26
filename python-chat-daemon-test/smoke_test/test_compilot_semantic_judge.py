@@ -73,6 +73,26 @@ class CopilotSemanticJudgeTests(unittest.IsolatedAsyncioTestCase):
                     await compilot_semantic_judge.compare_files(reference, actual)
                 destroy.assert_awaited_once_with("copilot-session")
 
+    async def test_compare_summaries_sends_only_summary_pairs(self):
+        with (
+            patch.object(compilot_semantic_judge.testing_engine, "create_session", new_callable=AsyncMock) as create,
+            patch.object(compilot_semantic_judge.testing_engine, "post_query", new_callable=AsyncMock) as query,
+            patch.object(compilot_semantic_judge.testing_engine, "destroy_session", new_callable=AsyncMock) as destroy,
+        ):
+            create.return_value = "copilot-session"
+            query.return_value = [{"type": "text", "content": "Verdict: equivalent"}]
+            answer = await compilot_semantic_judge.compare_summaries(
+                {"s.conversation_summary": {"reference": "Asked about blue", "actual": "User said blue"}}
+            )
+            with self.assertRaises(ValueError):
+                await compilot_semantic_judge.compare_summaries({})
+        self.assertEqual(answer, "Verdict: equivalent")
+        prompt = query.await_args.args[1]
+        self.assertIn("conversation summaries", prompt)
+        self.assertIn("s.conversation_summary", prompt)
+        self.assertIn("Asked about blue", prompt)
+        destroy.assert_awaited_once_with("copilot-session")
+
 
 if __name__ == "__main__":
     unittest.main()

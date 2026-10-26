@@ -1,5 +1,5 @@
 # Objective: Verify a basic single-session conversation, context recall, and session listing.
-- validators: [validate-sessions, validate-streaming]
+- validators: [validate-sessions, validate-streaming, validate-text-llm]
 - sessions
 - use: github_copilot
   session: greeting

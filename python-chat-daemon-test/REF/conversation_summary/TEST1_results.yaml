@@ -1,0 +1,26 @@
+basics:
+  query1:
+    ask: Remember that my favorite color is green.
+    reply: Your favorite color is **green**.
+  query2:
+    ask: What is 7 + 5?
+    reply: '12'
+  query3:
+    ask: What is my favorite color?
+    reply: Your favorite color is **green**.
+  conversation_summary:
+    summary: '1. You asked me to remember that your favorite color is **green**. I
+      confirmed it.
+
+      2. You asked, “What is 7 + 5?” I answered **12**.
+
+      3. You asked for your favorite color. I answered **green**.'
+  active:
+  - github_copilot: cli-ac34bf923ea64a37988b04bda87aed6b
+global_sessions_1: []
+validators:
+  validate-summary:
+    status: not_run
+    model: github_copilot
+    ref_file: /home/rbansal/visualizer-chatbot/python-chat-daemon-test/REF/conversation_summary/TEST1_results.yaml
+    reason: Reference file is missing

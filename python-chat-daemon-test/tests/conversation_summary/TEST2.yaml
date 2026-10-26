@@ -1,0 +1,12 @@
+# Objective: Summaries taken at multiple points reflect the conversation as it grows.
+- validators: [validate-summary]
+- use: github_copilot
+  session: planner
+  run:
+    - ask: Remember a trip to Tokyo lasting five days. -> query1
+    - summarize -> early_summary
+    - ask: Add that we will visit a museum on day two. -> query2
+    - ask: Which city are we visiting and for how many days? -> query3
+    - summarize -> final_summary
+    - sessions -> active
+- sessions

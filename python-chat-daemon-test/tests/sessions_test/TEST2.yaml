@@ -1,5 +1,5 @@
 # Objective: Verify nested session context and lifecycle alongside an independent session.
-- validators: [validate-sessions, validate-streaming]
+- validators: [validate-sessions, validate-streaming, validate-text-llm]
 - use: github_copilot
   session: session1
   run:

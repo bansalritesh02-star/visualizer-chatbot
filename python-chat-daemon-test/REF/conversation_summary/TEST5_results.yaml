@@ -1,0 +1,38 @@
+recipe:
+  query1:
+    ask: I am baking bread. Remember that it needs 500 grams of flour.
+    reply: Got it—your bread needs **500 grams of flour**.
+  query2:
+    ask: It also needs 10 grams of salt.
+    reply: 'Noted: **500 grams of flour** and **10 grams of salt**.'
+  midpoint_summary:
+    summary: 'You said you were baking bread and asked me to remember that it needs
+      **500 grams of flour**. I confirmed.
+
+
+      You added that it needs **10 grams of salt**. I noted both ingredients: **500
+      grams of flour** and **10 grams of salt**.'
+  query3:
+    ask: How many grams of flour and salt does my bread need in total?
+    reply: 'Your bread needs **510 grams total**: 500 grams of flour + 10 grams of
+      salt.'
+  final_summary:
+    summary: 'You said you were baking bread and asked me to remember that it needs
+      **500 grams of flour**. I confirmed.
+
+
+      You added that it also needs **10 grams of salt**. I noted both ingredients:
+      **500 grams of flour** and **10 grams of salt**.
+
+
+      You asked for the combined weight of the flour and salt. I calculated **510
+      grams total**: 500 grams of flour + 10 grams of salt.'
+  active:
+  - github_copilot: cli-3327084be75a4111825153c905fa9db7
+global_sessions_1: []
+validators:
+  validate-summary:
+    status: not_run
+    model: github_copilot
+    ref_file: /home/rbansal/visualizer-chatbot/python-chat-daemon-test/REF/conversation_summary/TEST5_results.yaml
+    reason: Reference file is missing

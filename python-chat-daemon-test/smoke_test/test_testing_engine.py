@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from src import testing_engine
+from src import compilot_semantic_judge, testing_engine, validators
 
 
 class SessionTests(unittest.IsolatedAsyncioTestCase):
@@ -24,7 +24,6 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(results_directory.cleanup)
         self.results_dir = Path(results_directory.name) / "results"
         self.results_dir.mkdir()
-        self.reference_comparator = testing_engine._compare_reference
 
         async def get_agent(provider, session_id):
             agent = SimpleNamespace(running=True)
@@ -33,13 +32,20 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
 
         self.patches = [
             patch.object(
-                testing_engine.compilot_semantic_judge,
+                compilot_semantic_judge,
                 "compare_files",
                 new_callable=AsyncMock,
                 return_value="Verdict: equivalent\nSummary: Equivalent\nDifferences: none",
             ),
+            patch.object(
+                compilot_semantic_judge,
+                "compare_summaries",
+                new_callable=AsyncMock,
+                return_value="Verdict: equivalent\nSummary: Same conversation\nDifferences: none",
+            ),
             patch.object(testing_engine, "RESULTS_DIR", self.results_dir),
-            patch.object(testing_engine, "_compare_reference", return_value={"ref_compare_status": "match"}),
+            # Each result file is its own reference unless a test overrides REF_DIR.
+            patch.object(testing_engine, "REF_DIR", self.results_dir),
             patch.object(testing_engine, "agents", self.cache),
             patch.object(testing_engine, "get_agent", side_effect=get_agent),
             patch.object(testing_engine, "_close_cached_agent", self.closed),
@@ -233,8 +239,10 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
             root = Path(directory)
             (root / "child.yaml").write_text("- sessions\n")
             (root / "top.yaml").write_text("- include: child.yaml\n")
-            with patch.object(testing_engine, "validate_sessions") as session_validator:
-                with patch.object(testing_engine, "_compare_results", new_callable=AsyncMock) as llm:
+            with patch.object(validators.SessionsValidator, "check") as session_validator:
+                with patch.object(
+                    validators.TextLlmValidator, "check", new_callable=AsyncMock,
+                ) as llm:
                     with contextlib.redirect_stdout(io.StringIO()):
                         result = await testing_engine.run_test_file(root / "top.yaml")
                     session_validator.assert_not_called()
@@ -242,7 +250,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("validators", result)
             self.assertEqual(result["includes"][0]["validators"], {})
             self.assertNotIn("llm_compare", result["includes"][0])
-            self.assertNotIn("llm_compare", result["summary"]["table"][0])
+            self.assertNotIn("llm_compare", testing_engine._suite_summary(result)["table"][0])
             self.assertFalse(testing_engine._has_failed_includes(result))
 
     async def test_validators_run_concurrently_and_collect_failure_in_declaration_order(self):
@@ -259,30 +267,32 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
             completed.append("streaming")
             return "passed"
 
-        async def compare(*args):
+        async def compare(*args, **kwargs):
             await testing_engine.asyncio.to_thread(barrier.wait)
             completed.append("llm")
             return {
-                "llm_compare": {"status": "match"},
+                "status": "match",
                 "ref_file": "REF/CASE_results.yaml",
-                "text_compare": {"status": "match"},
             }
 
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "CASE.yaml"
-            path.write_text("- validators: [validate-sessions, validate-streaming, validate-llm]\n")
-            with patch.object(testing_engine, "validate_sessions", side_effect=sessions):
-                with patch.object(testing_engine, "validate_streaming", side_effect=streaming):
-                    with patch.object(testing_engine, "_compare_results", side_effect=compare):
+            path.write_text("- validators: [validate-sessions, validate-streaming, validate-text-llm]\n")
+            with patch.object(validators.SessionsValidator, "check", side_effect=sessions):
+                with patch.object(validators.StreamingValidator, "check", side_effect=streaming):
+                    with patch.object(
+                        validators.TextLlmValidator, "check", new_callable=AsyncMock,
+                        side_effect=compare,
+                    ):
                         with contextlib.redirect_stdout(io.StringIO()):
                             result = await testing_engine.run_test_file(path)
             self.assertCountEqual(completed, ["sessions", "streaming", "llm"])
             self.assertEqual(list(result["validators"]), [
-                "validate-sessions", "validate-streaming", "validate-llm",
+                "validate-sessions", "validate-streaming", "validate-text-llm",
             ])
             self.assertEqual(result["validators"]["validate-sessions"], "failed")
             self.assertEqual(result["validators"]["validate-streaming"], "passed")
-            self.assertEqual(result["validators"]["validate-llm"]["status"], "match")
+            self.assertEqual(result["validators"]["validate-text-llm"]["status"], "match")
             self.assertTrue(testing_engine._has_failed_includes(result))
             self.assertEqual(
                 yaml.safe_load((self.results_dir / "CASE_results.yaml").read_text()), result,
@@ -311,15 +321,17 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                     for event in events:
                         yield event
 
-                checker = testing_engine.validate_streaming
+                checker = validators.StreamingValidator.check
 
-                def validate(steps, saved):
+                def validate(validator, context):
                     self.assertEqual(self.cache, {})
-                    self.assertNotIn("summary", saved)
-                    return checker(steps, saved)
+                    self.assertNotIn("summary", context.results)
+                    return checker(validator, context)
 
                 with patch.object(testing_engine, "_provider_event_stream", side_effect=stream):
-                    with patch.object(testing_engine, "validate_streaming", side_effect=validate) as check:
+                    with patch.object(
+                        validators.StreamingValidator, "check", autospec=True, side_effect=validate,
+                    ) as check:
                         with contextlib.redirect_stdout(io.StringIO()):
                             result = await testing_engine.run_test_file(root / "top.yaml")
                         check.assert_called_once()
@@ -354,25 +366,62 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
             with patch.object(testing_engine, "_provider_event_stream", side_effect=stream):
                 with contextlib.redirect_stdout(io.StringIO()):
                     result = await testing_engine.run_test_file(root / "top.yaml")
-            self.assertEqual(result["summary"]["passed"], 1)
-            self.assertEqual(result["summary"]["failed"], 1)
+            self.assertEqual(testing_engine._suite_summary(result)["passed"], 1)
+            self.assertEqual(testing_engine._suite_summary(result)["failed"], 1)
             self.assertEqual(
-                [row["validators"] for row in result["summary"]["table"]],
+                [row["validators"] for row in testing_engine._suite_summary(result)["table"]],
                 [{"validate-streaming": "failed"}, {"validate-streaming": "passed"}],
             )
             self.assertTrue(testing_engine._has_failed_includes(result))
+            self.assertEqual(result["summary"], {
+                "totals": {"total": 2, "passed": 1, "failed": 1},
+                "tests": [
+                    {"empty.yaml": {"overall": "failed", "validate-streaming": "failed"}},
+                    {"good.yaml": {"overall": "passed", "validate-streaming": "passed"}},
+                ],
+            })
+            saved_text = (self.results_dir / "top_results.yaml").read_text()
+            self.assertIn(
+                "summary:\n  totals: {total: 2, passed: 1, failed: 1}\n  tests:\n"
+                "  - empty.yaml: {overall: failed, validate-streaming: failed}\n"
+                "  - good.yaml: {overall: passed, validate-streaming: passed}\n",
+                saved_text,
+            )
+
+    def test_summary_lines_compact_verdicts(self):
+        self.assertEqual(testing_engine._summary_lines({
+            "total": 3, "passed": 1, "failed": 1, "running": 1,
+            "table": [
+                {"test": "a.yaml", "overall": "passed",
+                 "validators": {"validate-text": "match", "validate-sessions": "passed"}},
+                {"test": "a.yaml", "overall": "failed",
+                 "validators": {"validate-text-llm": "not_run", "validate-summary": "mismatch"}},
+                {"test": "b.yaml", "overall": "running", "validators": {"validate-text": "pending"}},
+            ],
+        }), {
+            "totals": {"total": 3, "passed": 1, "failed": 1, "running": 1},
+            "tests": [
+                {"a.yaml": {
+                    "overall": "failed", "validate-text-llm": "failed", "validate-summary": "failed",
+                }},
+                {"b.yaml": {"overall": "running", "validate-text": "pending"}},
+                {"a.yaml": {
+                    "overall": "passed", "validate-text": "passed", "validate-sessions": "passed",
+                }},
+            ],
+        })
 
     async def test_session_validation_runs_after_close_using_saved_results(self):
-        checker = testing_engine.validate_sessions
+        checker = validators.SessionsValidator.check
         observed = []
 
-        def validate(steps, results, **kwargs):
+        def validate(validator, context):
             self.assertEqual(self.cache, {})
             self.closed.assert_awaited_once()
             saved = yaml.safe_load((self.results_dir / "CASE_results.yaml").read_text())
-            self.assertEqual(results, saved)
+            self.assertEqual(context.results, saved)
             observed.append(saved)
-            return checker(steps, results, **kwargs)
+            return checker(validator, context)
 
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "CASE.yaml"
@@ -381,7 +430,9 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                 "- use: github_copilot\n  session: parent\n  run:\n    - sessions\n"
                 "- sessions\n"
             )
-            with patch.object(testing_engine, "validate_sessions", side_effect=validate):
+            with patch.object(
+                validators.SessionsValidator, "check", autospec=True, side_effect=validate,
+            ):
                 with contextlib.redirect_stdout(io.StringIO()):
                     result = await testing_engine.run_test_file(path)
             self.assertEqual(len(observed), 1)
@@ -395,8 +446,8 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
             (root / "top.yaml").write_text("- include: bad.yaml\n- include: good.yaml\n")
             with contextlib.redirect_stdout(io.StringIO()):
                 result = await testing_engine.run_test_file(root / "top.yaml")
-            self.assertEqual(result["summary"]["failed"], 1)
-            self.assertEqual(result["summary"]["passed"], 1)
+            self.assertEqual(testing_engine._suite_summary(result)["failed"], 1)
+            self.assertEqual(testing_engine._suite_summary(result)["passed"], 1)
             bad = yaml.safe_load((self.results_dir / "bad_results.yaml").read_text())
             self.assertEqual(bad["validators"]["validate-sessions"], "failed")
             self.assertTrue(testing_engine._has_failed_includes(result))
@@ -405,7 +456,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "CASE.yaml"
             path.write_text(
-                "- validators: [validate-sessions, validate-llm]\n"
+                "- validators: [validate-sessions, validate-text-llm]\n"
                 "- use: github_copilot\n  session: parent\n  run:\n    - sessions\n- sessions\n"
             )
 
@@ -414,11 +465,11 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("parent", yaml.safe_load(actual.read_text()))
                 return "Verdict: equivalent\nSummary: Same\nDifferences: none"
 
-            with patch.object(testing_engine.compilot_semantic_judge, "compare_files", side_effect=compare) as llm:
+            with patch.object(compilot_semantic_judge, "compare_files", side_effect=compare) as llm:
                 with contextlib.redirect_stdout(io.StringIO()):
                     result = await testing_engine.run_test_file(path)
                 llm.assert_awaited_once()
-            self.assertEqual(result["validators"]["validate-llm"]["status"], "match")
+            self.assertEqual(result["validators"]["validate-text-llm"]["status"], "match")
             self.assertEqual(result["validators"]["validate-sessions"], "passed")
 
     async def test_fragment_session_validator_inherits_parent_scope(self):
@@ -468,8 +519,12 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
             )
             saved = yaml.safe_load((self.results_dir / "top_results.yaml").read_text())
             plan = testing_engine._yaml_steps(yaml.safe_load((root / "top.yaml").read_text()), root / "top.yaml")
-            testing_engine.validate_sessions(plan["steps"], saved)
-            self.assertEqual(result["summary"]["total"], 2)
+            validators.SessionsValidator().check(validators.ValidationContext(
+                steps=plan["steps"], results=saved,
+                result_path=self.results_dir / "top_results.yaml",
+                reference_path=self.results_dir / "top_results.yaml",
+            ))
+            self.assertEqual(testing_engine._suite_summary(result)["total"], 2)
 
     async def test_standalone_failed_validator_sets_nonzero_exit(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -514,13 +569,13 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                         result = await testing_engine.run_test_file(suite_dir / "top.yaml")
             self.assertEqual(len(result["includes"]), 10)
             self.assertEqual(
-                {key: value for key, value in result["summary"].items() if key != "table"},
+                {key: value for key, value in testing_engine._suite_summary(result).items() if key != "table"},
                 {"total": 10, "passed": 10, "failed": 0, "running": 0},
             )
-            self.assertEqual(len(result["summary"]["table"]), 10)
+            self.assertEqual(len(testing_engine._suite_summary(result)["table"]), 10)
             self.assertEqual(
                 yaml.safe_load(
-                    (self.results_dir / "tests" / "sessions_test" / "top_results.yaml").read_text()
+                    (self.results_dir / "sessions_test" / "top_results.yaml").read_text()
                 ),
                 result,
             )
@@ -531,9 +586,127 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(Path(item["results_file"]).is_file())
                 self.assertEqual(
                     Path(item["results_file"]).parent,
-                    self.results_dir / "tests" / "sessions_test",
+                    self.results_dir / "sessions_test",
                 )
             self.assertEqual(self.cache, {})
+
+    async def test_conversation_summary_suite_records_summaries(self):
+        async def stream(agent, query, provider, session_id):
+            yield {"type": "text", "content": "Summary" if query == testing_engine.SUMMARIZE_PROMPT else "Answer"}
+
+        project = Path(testing_engine.__file__).resolve().parent.parent
+        expected_labels = {
+            "TEST1": [("basics", "conversation_summary")],
+            "TEST2": [("planner", "early_summary"), ("planner", "final_summary")],
+            "TEST3": [("outer", "outer_summary")],
+            "TEST4": [("animals", "conversation_summary"), ("numbers", "conversation_summary")],
+            "TEST5": [("recipe", "midpoint_summary"), ("recipe", "final_summary")],
+        }
+        with patch.object(testing_engine, "_provider_event_stream", side_effect=stream):
+            # Use the results directory as REF so each file is compared with itself.
+            with patch.object(testing_engine, "REF_DIR", self.results_dir):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    result = await testing_engine.run_test_file(
+                        project / "tests" / "conversation_summary" / "top.yaml"
+                    )
+        self.assertEqual(
+            {key: value for key, value in testing_engine._suite_summary(result).items() if key != "table"},
+            {"total": 5, "passed": 5, "failed": 0, "running": 0},
+        )
+        for row in testing_engine._suite_summary(result)["table"]:
+            self.assertEqual(row["validators"], {"validate-summary": "match"})
+        for item in result["includes"]:
+            child = yaml.safe_load(Path(item["results_file"]).read_text())
+            for session, label in expected_labels[Path(item["test"]).stem]:
+                self.assertEqual(child[session][label], {"summary": "Summary"})
+        test3 = yaml.safe_load(
+            (self.results_dir / "conversation_summary" / "TEST3_results.yaml").read_text()
+        )
+        self.assertEqual(test3["outer"]["inner"]["inner_summary"], {"summary": "Summary"})
+        self.assertEqual(
+            test3["validators"]["validate-summary"]["compared"],
+            ["outer.inner.inner_summary", "outer.outer_summary"],
+        )
+        self.assertEqual(self.cache, {})
+
+    async def test_summary_validator_compares_only_summaries_with_reference(self):
+        judge = compilot_semantic_judge.compare_summaries
+
+        async def stream(agent, query, provider, session_id):
+            yield {"type": "text", "content": "Summary text" if query == testing_engine.SUMMARIZE_PROMPT else "Answer"}
+
+        source = (
+            "- validators: [validate-summary]\n"
+            "- use: github_copilot\n  session: s\n  run:\n"
+            "    - ask: Remember blue. -> q1\n    - summarize\n"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "TEST.yaml"
+            path.write_text(source)
+            ref_dir = root / "REF"
+            ref_dir.mkdir()
+
+            async def run(reference=None):
+                if reference is not None:
+                    (ref_dir / "TEST_results.yaml").write_text(yaml.safe_dump(reference))
+                with patch.object(testing_engine, "_provider_event_stream", side_effect=stream):
+                    with patch.object(testing_engine, "REF_DIR", ref_dir):
+                        with contextlib.redirect_stdout(io.StringIO()):
+                            result = await testing_engine.run_test_file(path)
+                return result["validators"]["validate-summary"]
+
+            verdict = await run()
+            self.assertEqual(verdict["status"], "not_run")
+            judge.assert_not_awaited()
+
+            reference = {"s": {
+                "q1": {"ask": "Remember blue.", "reply": "Totally different reply"},
+                "conversation_summary": {"summary": "Reference summary"},
+            }}
+            verdict = await run(reference)
+            self.assertEqual(verdict["status"], "match")
+            self.assertEqual(verdict["compared"], ["s.conversation_summary"])
+            judge.assert_awaited_once_with({
+                "s.conversation_summary": {"reference": "Reference summary", "actual": "Summary text"},
+            })
+
+            judge.return_value = (
+                "Verdict: not equivalent\nSummary: Facts differ\nDifferences:\n- s.conversation_summary: color"
+            )
+            verdict = await run(reference)
+            self.assertEqual(verdict["status"], "mismatch")
+            self.assertEqual(verdict["differences"], ["s.conversation_summary: color"])
+
+            judge.reset_mock()
+            verdict = await run({"s": {"other_summary": {"summary": "x"}}})
+            self.assertEqual(verdict["status"], "mismatch")
+            self.assertEqual(verdict["differences"], [
+                "s.other_summary: missing from results",
+                "s.conversation_summary: not in reference",
+            ])
+            judge.assert_not_awaited()
+
+            judge.side_effect = RuntimeError("judge down")
+            verdict = await run(reference)
+            self.assertEqual(verdict["status"], "error")
+            self.assertIn("judge down", verdict["error"])
+
+    async def test_summary_validator_without_summaries_fails(self):
+        async def stream(agent, query, provider, session_id):
+            yield {"type": "text", "content": "Answer"}
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "TEST.yaml"
+            path.write_text(
+                "- validators: [validate-summary]\n"
+                "- use: github_copilot\n  session: s\n  run:\n    - ask: hi\n"
+            )
+            with patch.object(testing_engine, "_provider_event_stream", side_effect=stream):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    result = await testing_engine.run_test_file(path)
+        self.assertEqual(result["validators"]["validate-summary"]["status"], "error")
+        self.assertTrue(testing_engine._has_failed_includes(result))
 
     async def test_include_folder_runs_its_top_yaml(self):
         async def stream(agent, query, provider, session_id):
@@ -553,13 +726,13 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                 with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(logs):
                     result = await testing_engine.run_test_file(root / "top.yaml")
 
-        self.assertEqual(result["summary"]["passed"], 1)
+        self.assertEqual(testing_engine._suite_summary(result)["passed"], 1)
         self.assertEqual(result["includes"][0]["test"], "sessions_test/top.yaml")
         self.assertEqual(result["includes"][0]["status"], "passed")
         included_result = yaml.safe_load(
             (self.results_dir / "sessions_test/top_results.yaml").read_text()
         )
-        self.assertEqual(included_result["summary"]["passed"], 1)
+        self.assertEqual(testing_engine._suite_summary(included_result)["passed"], 1)
         self.assertTrue((self.results_dir / "sessions_test/case_results.yaml").is_file())
         for message in (
             "Running test: top.yaml",
@@ -598,17 +771,19 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                 with contextlib.redirect_stdout(io.StringIO()):
                     result = await testing_engine.run_test_file(root / "top.yaml")
             self.assertEqual(len(observed), 2)
-            self.assertEqual(result["summary"]["passed"], 1)
+            self.assertEqual(testing_engine._suite_summary(result)["passed"], 1)
             self.assertEqual(list(result)[-1], "summary")
             nested = yaml.safe_load((self.results_dir / "nested_results.yaml").read_text())
-            self.assertEqual(nested["summary"]["passed"], 2)
+            self.assertEqual(testing_engine._suite_summary(nested)["passed"], 2)
             self.assertEqual(list(nested)[-1], "summary")
 
     async def test_reference_comparison_in_suite(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "tests").mkdir()
-            (root / "tests" / "CASE.yaml").write_text("- sessions\n- validators: [validate-llm]\n")
+            (root / "tests" / "CASE.yaml").write_text(
+                "- sessions\n- validators: [validate-text, validate-text-llm]\n"
+            )
             top = root / "top.yaml"
             top.write_text("- include: tests/CASE.yaml\n- include: tests/CASE.yaml\n")
             reference = root / "REF" / "tests" / "CASE_results.yaml"
@@ -624,17 +799,23 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                             "error": "[invalid",
                         }[mode])
                     with patch.object(testing_engine, "REF_DIR", root / "REF"):
-                        with patch.object(testing_engine, "_compare_reference", side_effect=self.reference_comparator):
-                            with contextlib.redirect_stdout(io.StringIO()):
-                                result = await testing_engine.run_test_file(top)
-                                self.assertEqual(len(result["includes"]), 2)
+                        with contextlib.redirect_stdout(io.StringIO()):
+                            result = await testing_engine.run_test_file(top)
+                            self.assertEqual(len(result["includes"]), 2)
                     result = yaml.safe_load((self.results_dir / "top_results.yaml").read_text())
                     summary = result["includes"][0]
-                    verdict = summary["validators"]["validate-llm"]
-                    self.assertEqual(verdict["text_compare"]["status"], mode)
+                    text = summary["validators"]["validate-text"]
+                    self.assertEqual(text["status"], mode)
+                    self.assertEqual(text["ref_file"], str(reference))
+                    verdict = summary["validators"]["validate-text-llm"]
+                    self.assertNotIn("text_compare", verdict)
                     self.assertEqual(verdict["status"],
                                      "not_run" if mode in {"missing", "error"} else "match")
                     self.assertEqual(verdict["ref_file"], str(reference))
+                    self.assertEqual(
+                        testing_engine._suite_summary(result)["table"][0]["overall"],
+                        "passed" if mode == "match" else "failed",
+                    )
                     for key in ("llm_compare", "text_compare", "ref_file"):
                         self.assertNotIn(key, summary)
                     self.assertEqual(summary["status"], "passed")
@@ -644,7 +825,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
     async def test_reference_failures_complete_suite_before_cli_exit(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / "child.yaml").write_text("- sessions\n- validators: [validate-llm]\n")
+            (root / "child.yaml").write_text("- sessions\n- validators: [validate-text, validate-text-llm]\n")
             top = root / "top.yaml"
             top.write_text("- include: child.yaml\n- include: child.yaml\n")
             completed = subprocess.run(
@@ -661,26 +842,31 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
             summary = yaml.safe_load((self.results_dir / "top_results.yaml").read_text())
             self.assertEqual(len(summary["includes"]), 2)
             self.assertTrue(all(item["status"] == "passed" for item in summary["includes"]))
-            self.assertTrue(all(
-                item["validators"]["validate-llm"]["text_compare"]["status"] == "missing"
-                for item in summary["includes"]
-            ))
+            for item in summary["includes"]:
+                self.assertEqual(item["validators"]["validate-text"]["status"], "missing")
+                self.assertEqual(item["validators"]["validate-text-llm"]["status"], "not_run")
 
     def test_execution_and_reference_status_are_independent(self):
         for comparison in ("mismatch", "not_run", "error"):
             self.assertTrue(testing_engine._has_failed_includes({
                 "includes": [{"status": "passed", "validators": {
-                    "validate-llm": {"status": comparison},
+                    "validate-text-llm": {"status": comparison},
+                }}]
+            }))
+        for text_status in ("mismatch", "missing", "error", "not_run"):
+            self.assertTrue(testing_engine._has_failed_includes({
+                "includes": [{"status": "passed", "validators": {
+                    "validate-text": {"status": text_status}, "validate-text-llm": {"status": "match"},
                 }}]
             }))
         self.assertFalse(testing_engine._has_failed_includes({
             "includes": [{"status": "passed", "validators": {
-                "validate-llm": {"status": "match", "text_compare": {"status": "mismatch"}},
+                "validate-text": {"status": "match"}, "validate-text-llm": {"status": "match"},
             }}]
         }))
         self.assertTrue(testing_engine._has_failed_includes({
             "session": {"includes": [{
-                "status": "passed", "validators": {"validate-llm": {"status": "match"}},
+                "status": "passed", "validators": {"validate-text-llm": {"status": "match"}},
                 "subtests_ref_failed": True
             }]}
         }))
@@ -688,72 +874,63 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
     async def test_copilot_comparison_errors_continue_suite(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / "child.yaml").write_text("- sessions\n- validators: [validate-llm]\n")
+            (root / "child.yaml").write_text("- sessions\n- validators: [validate-text-llm]\n")
             top = root / "top.yaml"
             top.write_text("- include: child.yaml\n- include: child.yaml\n")
-            for text_status in ("match", "mismatch"):
-                for copilot_status in ("match", "mismatch", "error"):
-                    with self.subTest(text=text_status, copilot=copilot_status):
-                        with patch.object(testing_engine, "_compare_reference", return_value={
-                            "ref_file": str(root / "REF" / "child_results.yaml"),
-                            "ref_compare_status": text_status,
-                        }):
-                            with patch.object(
-                                testing_engine.compilot_semantic_judge, "compare_files", new_callable=AsyncMock
-                            ) as copilot:
-                                if copilot_status == "error":
-                                    copilot.side_effect = TimeoutError("Copilot request timed out")
-                                else:
-                                    verdict = "equivalent" if copilot_status == "match" else "not equivalent"
-                                    copilot.return_value = (
-                                        f"Verdict: {verdict}\n"
-                                        "Summary: Comparison explanation\n"
-                                        "Differences: none" if copilot_status == "match"
-                                        else f"Verdict: {verdict}\n"
-                                        "Summary: Different answers\n"
-                                        "Differences: Different answers"
-                                    )
-                                with contextlib.redirect_stdout(io.StringIO()):
-                                    result = await testing_engine.run_test_file(top)
-                                self.assertEqual(copilot.call_count, 2)
-                        self.assertEqual(len(result["includes"]), 2)
-                        for item in result["includes"]:
-                            self.assertEqual(item["status"], "passed")
-                            verdict = item["validators"]["validate-llm"]
-                            self.assertEqual(verdict["text_compare"]["status"], text_status)
-                            self.assertEqual(verdict["status"], copilot_status)
-                            self.assertEqual(verdict["model"], "github_copilot")
-                            for key in ("llm_compare", "text_compare", "ref_file"):
-                                self.assertNotIn(key, item)
-                        self.assertEqual(testing_engine._has_failed_includes(result), copilot_status != "match")
-                        self.assertEqual(result["summary"]["passed"], 2 if copilot_status == "match" else 0)
-                        self.assertEqual(result["summary"]["failed"], 0 if copilot_status == "match" else 2)
-                        self.assertEqual(result["summary"]["running"], 0)
-                        for row in result["summary"]["table"]:
-                            self.assertEqual(row["execution"], "passed")
-                            self.assertEqual(row["validators"], {"validate-llm": copilot_status})
-                            self.assertNotIn("text_compare", row)
-                            self.assertNotIn("llm_compare", row)
-                            self.assertEqual(row["overall"], "passed" if copilot_status == "match" else "failed")
-                        self.assertEqual(yaml.safe_load((self.results_dir / "top_results.yaml").read_text()), result)
+            for copilot_status in ("match", "mismatch", "error"):
+                with self.subTest(copilot=copilot_status):
+                    with patch.object(
+                        compilot_semantic_judge, "compare_files", new_callable=AsyncMock
+                    ) as copilot:
+                        if copilot_status == "error":
+                            copilot.side_effect = TimeoutError("Copilot request timed out")
+                        else:
+                            verdict = "equivalent" if copilot_status == "match" else "not equivalent"
+                            copilot.return_value = (
+                                f"Verdict: {verdict}\n"
+                                "Summary: Comparison explanation\n"
+                                "Differences: none" if copilot_status == "match"
+                                else f"Verdict: {verdict}\n"
+                                "Summary: Different answers\n"
+                                "Differences: Different answers"
+                            )
+                        with contextlib.redirect_stdout(io.StringIO()):
+                            result = await testing_engine.run_test_file(top)
+                        self.assertEqual(copilot.call_count, 2)
+                    self.assertEqual(len(result["includes"]), 2)
+                    for item in result["includes"]:
+                        self.assertEqual(item["status"], "passed")
+                        verdict = item["validators"]["validate-text-llm"]
+                        self.assertNotIn("text_compare", verdict)
+                        self.assertEqual(verdict["status"], copilot_status)
+                        self.assertEqual(verdict["model"], "github_copilot")
+                        for key in ("llm_compare", "text_compare", "ref_file"):
+                            self.assertNotIn(key, item)
+                    self.assertEqual(testing_engine._has_failed_includes(result), copilot_status != "match")
+                    self.assertEqual(testing_engine._suite_summary(result)["passed"], 2 if copilot_status == "match" else 0)
+                    self.assertEqual(testing_engine._suite_summary(result)["failed"], 0 if copilot_status == "match" else 2)
+                    self.assertEqual(testing_engine._suite_summary(result)["running"], 0)
+                    for row in testing_engine._suite_summary(result)["table"]:
+                        self.assertEqual(row["execution"], "passed")
+                        self.assertEqual(row["validators"], {"validate-text-llm": copilot_status})
+                        self.assertNotIn("text_compare", row)
+                        self.assertNotIn("llm_compare", row)
+                        self.assertEqual(row["overall"], "passed" if copilot_status == "match" else "failed")
+                    self.assertEqual(yaml.safe_load((self.results_dir / "top_results.yaml").read_text()), result)
 
     def test_suite_summary_mixed_statuses_and_nested_scopes(self):
         entries = [
             {"test": "equivalent.yaml", "status": "passed",
-             "validators": {"validate-llm": {
-                 "status": "match", "text_compare": {"status": "mismatch"},
-             }}},
+             "validators": {"validate-text-llm": {"status": "match"}}},
             {"test": "different.yaml", "status": "passed",
-             "validators": {"validate-llm": {
-                 "status": "mismatch", "text_compare": {"status": "match"},
-             }}},
+             "validators": {"validate-text": {"status": "match"}, "validate-text-llm": {"status": "mismatch"}}},
             {"test": "timeout.yaml", "status": "passed",
-             "validators": {"validate-llm": {"status": "error"}}},
+             "validators": {"validate-text-llm": {"status": "error"}}},
             {"test": "missing.yaml", "status": "passed",
-             "validators": {"validate-llm": {"status": "not_run"}}},
+             "validators": {"validate-text-llm": {"status": "not_run"}}},
             {"test": "broken.yaml", "status": "failed"},
             {"test": "nested.yaml", "status": "passed",
-             "validators": {"validate-llm": {"status": "match"}}, "subtests_ref_failed": True},
+             "validators": {"validate-text-llm": {"status": "match"}}, "subtests_ref_failed": True},
             {"test": "active.yaml", "status": "running"},
         ]
         summary = testing_engine._suite_summary({
@@ -771,12 +948,12 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         )
 
     def test_summary_lists_every_validator_and_fails_on_any_unsuccessful_verdict(self):
-        for failed_validator in ("validate-sessions", "validate-llm", "future-validator"):
+        for failed_validator in ("validate-sessions", "validate-text-llm", "future-validator"):
             for status in ("failed", "mismatch", "error", "not_run", "skipped", None):
                 with self.subTest(validator=failed_validator, status=status):
                     validators = {
                         "validate-sessions": {"status": "passed"},
-                        "validate-llm": {"status": "match"},
+                        "validate-text-llm": {"status": "match"},
                         "future-validator": {"status": "passed"},
                     }
                     validators[failed_validator] = {} if status is None else {"status": status}
@@ -796,7 +973,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
 
         result = {"includes": [{
             "test": "CASE.yaml", "status": "passed", "validators": {
-                "validate-sessions": {"status": "passed"}, "validate-llm": {"status": "match"},
+                "validate-sessions": {"status": "passed"}, "validate-text-llm": {"status": "match"},
             },
         }]}
         self.assertFalse(testing_engine._has_failed_includes(result))
@@ -806,7 +983,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "child.yaml").write_text(
-                "- validators: [validate-sessions, validate-llm]\n"
+                "- validators: [validate-sessions, validate-text-llm]\n"
             )
             top = root / "top.yaml"
             top.write_text("- include: child.yaml\n")
@@ -822,12 +999,12 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(completed.returncode, 1)
             self.assertNotIn("Traceback", completed.stderr)
             saved = yaml.safe_load((self.results_dir / "top_results.yaml").read_text())
-            self.assertEqual(saved["summary"]["failed"], 1)
-            self.assertEqual(saved["summary"]["passed"], 0)
-            self.assertEqual(saved["summary"]["table"][0]["validators"], {
-                "validate-sessions": "failed", "validate-llm": "not_run",
+            self.assertEqual(testing_engine._suite_summary(saved)["failed"], 1)
+            self.assertEqual(testing_engine._suite_summary(saved)["passed"], 0)
+            self.assertEqual(testing_engine._suite_summary(saved)["table"][0]["validators"], {
+                "validate-sessions": "failed", "validate-text-llm": "not_run",
             })
-            self.assertEqual(saved["summary"]["table"][0]["overall"], "failed")
+            self.assertEqual(testing_engine._suite_summary(saved)["table"][0]["overall"], "failed")
 
     async def test_execution_failure_lists_all_unrun_validators(self):
         async def stream(*args):
@@ -836,7 +1013,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "child.yaml").write_text(
-                "- validators: [validate-sessions, validate-llm]\n"
+                "- validators: [validate-sessions, validate-text-llm]\n"
                 "- use: github_copilot\n  session: s\n  run:\n    - ask: Hello\n"
             )
             top = root / "top.yaml"
@@ -845,12 +1022,12 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(RuntimeError, "provider failed"):
                     await testing_engine.run_test_file(top)
             saved = yaml.safe_load((self.results_dir / "top_results.yaml").read_text())
-            self.assertEqual(saved["summary"]["table"][0]["validators"], {
-                "validate-sessions": "failed", "validate-llm": "not_run",
+            self.assertEqual(testing_engine._suite_summary(saved)["table"][0]["validators"], {
+                "validate-sessions": "failed", "validate-text-llm": "not_run",
             })
-            self.assertEqual(saved["summary"]["table"][0]["overall"], "failed")
+            self.assertEqual(testing_engine._suite_summary(saved)["table"][0]["overall"], "failed")
             child = yaml.safe_load((self.results_dir / "child_results.yaml").read_text())
-            self.assertEqual(set(child["validators"]), {"validate-sessions", "validate-llm"})
+            self.assertEqual(set(child["validators"]), {"validate-sessions", "validate-text-llm"})
 
     def test_summary_output_label_is_reserved(self):
         for document in (
@@ -869,23 +1046,29 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         reference = reference_dir / actual.name
         actual.write_text("sessions: [{github_copilot: cli-actual}]\n")
         reference.write_text("sessions: [{github_copilot: cli-reference}]\n")
-        with patch.object(testing_engine, "REF_DIR", reference_dir):
-            self.assertEqual(self.reference_comparator(actual)["ref_compare_status"], "match")
-            self.assertIn("cli-actual", actual.read_text())
-            for content in (
-                "sessions: [{claude_sdk_agent: cli-reference}]\n",
-                "sessions: []\n",
-                "sessions: [{github_copilot: cli-reference}, {github_copilot: cli-other}]\n",
-                "sessions: [{github_copilot: cli-reference}]\nreply: changed\n",
-            ):
-                reference.write_text(content)
-                self.assertEqual(self.reference_comparator(actual)["ref_compare_status"], "mismatch")
-            actual.write_text("reply: cli-actual\n")
-            reference.write_text("reply: cli-reference\n")
-            self.assertEqual(self.reference_comparator(actual)["ref_compare_status"], "mismatch")
-            actual.write_text("nested: {session_id: cli-actual}\n")
-            reference.write_text("nested: {session_id: cli-reference}\n")
-            self.assertEqual(self.reference_comparator(actual)["ref_compare_status"], "match")
+
+        def compare(path):
+            return validators.TextValidator().check(validators.ValidationContext(
+                steps=[], results=None, result_path=path, reference_path=reference,
+                providers=testing_engine.KNOWN_LM_TYPES,
+            ))["status"]
+
+        self.assertEqual(compare(actual), "match")
+        self.assertIn("cli-actual", actual.read_text())
+        for content in (
+            "sessions: [{claude_sdk_agent: cli-reference}]\n",
+            "sessions: []\n",
+            "sessions: [{github_copilot: cli-reference}, {github_copilot: cli-other}]\n",
+            "sessions: [{github_copilot: cli-reference}]\nreply: changed\n",
+        ):
+            reference.write_text(content)
+            self.assertEqual(compare(actual), "mismatch")
+        actual.write_text("reply: cli-actual\n")
+        reference.write_text("reply: cli-reference\n")
+        self.assertEqual(compare(actual), "mismatch")
+        actual.write_text("nested: {session_id: cli-actual}\n")
+        reference.write_text("nested: {session_id: cli-reference}\n")
+        self.assertEqual(compare(actual), "match")
 
     async def test_include_fragment_reuses_session_and_resumes_output_scope(self):
         queried = []
@@ -912,8 +1095,8 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                     result = await testing_engine.run_test_file(root / "top.yaml")
             self.assertEqual(len(set(queried)), 1)
             self.assertEqual(result["outer"]["after"], {"ask": "After", "reply": "After"})
-            self.assertEqual(result["summary"]["total"], 1)
-            self.assertEqual(result["summary"]["passed"], 1)
+            self.assertEqual(testing_engine._suite_summary(result)["total"], 1)
+            self.assertEqual(testing_engine._suite_summary(result)["passed"], 1)
             self.assertEqual(result["global_sessions_1"], [])
             inner = yaml.safe_load((self.results_dir / "parts" / "inner_results.yaml").read_text())
             self.assertEqual(inner["inside"], {"ask": "Inside", "reply": "Inside"})
@@ -921,7 +1104,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
             fragment = yaml.safe_load((self.results_dir / "fragment_results.yaml").read_text())
             self.assertEqual(fragment["fragment"], {"ask": "Fragment", "reply": "Fragment"})
             self.assertEqual(fragment["includes"][0]["status"], "passed")
-            self.assertEqual(fragment["summary"]["total"], 1)
+            self.assertEqual(testing_engine._suite_summary(fragment)["total"], 1)
             self.assertEqual(self.cache, {})
 
     async def test_include_preflight_and_failure_summary(self):
@@ -949,8 +1132,8 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
             result = yaml.safe_load((self.results_dir / "top_results.yaml").read_text())
             self.assertEqual(result["includes"][0]["status"], "failed")
             self.assertIn("failed query", result["includes"][0]["error"])
-            self.assertEqual(result["summary"]["failed"], 1)
-            self.assertEqual(result["summary"]["table"][0], {
+            self.assertEqual(testing_engine._suite_summary(result)["failed"], 1)
+            self.assertEqual(testing_engine._suite_summary(result)["table"][0], {
                 "test": "child.yaml", "execution": "failed",
                 "validators": {}, "overall": "failed",
             })
@@ -1106,6 +1289,69 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(closed[0], queried_agents[1])
         self.assertIs(closed[1], queried_agents[0])
         self.assertEqual(self.cache, {})
+
+    async def test_yaml_summarize_records_session_summary(self):
+        calls = []
+
+        async def stream(agent, query, provider, session_id):
+            calls.append((session_id, query))
+            if query == testing_engine.SUMMARIZE_PROMPT:
+                yield {"type": "text", "content": "You asked me to "}
+                yield {"type": "text", "content": "remember blue. "}
+            else:
+                yield {"type": "text", "content": "ok"}
+
+        source = (
+            "- use: github_copilot\n  session: s\n  run:\n"
+            "    - ask: Remember blue. -> q1\n"
+            "    - summarize\n"
+            "    - summarize -> later\n"
+            "    - summarize: third\n      id: 9\n"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "TEST.yaml"
+            path.write_text(source)
+            with patch.object(testing_engine, "_provider_event_stream", side_effect=stream):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    result = await testing_engine.run_test_file(path)
+            self.assertEqual(yaml.safe_load((self.results_dir / "TEST_results.yaml").read_text()), result)
+        expected = {"summary": "You asked me to remember blue."}
+        self.assertEqual(result["s"]["conversation_summary"], expected)
+        self.assertEqual(result["s"]["later"], expected)
+        self.assertEqual(result["s"]["third"], expected)
+        self.assertEqual({session_id for session_id, _ in calls}, {calls[0][0]})
+        self.assertEqual([query for _, query in calls[1:]], [testing_engine.SUMMARIZE_PROMPT] * 3)
+
+    async def test_yaml_summarize_validation_and_errors(self):
+        invalid = [
+            "- summarize",
+            "- use: github_copilot\n  session: s\n  run:\n    - summarize\n    - summarize",
+            "- use: github_copilot\n  session: s\n  run:\n    - summarize: ''",
+            "- use: github_copilot\n  session: s\n  run:\n    - summarize: true\n      ask: hi",
+            "- use: github_copilot\n  session: s\n  run:\n    - summarize -> summary",
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "TEST.yaml"
+            for source in invalid:
+                with self.subTest(source=source):
+                    path.write_text(source)
+                    with self.assertRaises(ValueError):
+                        await testing_engine.run_test_file(path)
+                    self.assertEqual(self.cache, {})
+            path.write_text("- use: github_copilot\n  session: s\n  run:\n    - summarize\n")
+            for events, message in (
+                ([{"type": "error", "content": "auth failed"}], "auth failed"),
+                ([{"type": "text", "content": "  "}], "no text"),
+            ):
+                async def stream(*args, events=events):
+                    for event in events:
+                        yield event
+
+                with self.subTest(message=message):
+                    with patch.object(testing_engine, "_provider_event_stream", side_effect=stream):
+                        with self.assertRaisesRegex(RuntimeError, message):
+                            await testing_engine.run_test_file(path)
+                    self.assertEqual(self.cache, {})
 
     async def test_yaml_nested_failure_closes_both_sessions(self):
         document = [{
@@ -1352,15 +1598,15 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                 with contextlib.redirect_stdout(io.StringIO()):
                     await testing_engine.run_test_file(json_input)
             expected = [
-                self.results_dir / "tests" / "CASE_results.yaml",
-                self.results_dir / "tests" / "subtests" / "CASE_results.yaml",
+                self.results_dir / "CASE_results.yaml",
+                self.results_dir / "subtests" / "CASE_results.yaml",
             ]
             self.assertEqual([Path(item["results_file"]) for item in suite["includes"]], expected)
             for output in expected:
                 self.assertEqual(yaml.safe_load(output.read_text()), {"global_sessions_1": []})
             self.assertTrue((self.results_dir / "top_results.yaml").is_file())
-            self.assertTrue((self.results_dir / "tests" / "subtests" / "DUMP_results.json").is_file())
-            self.assertFalse((self.results_dir / "CASE_results.yaml").exists())
+            self.assertTrue((self.results_dir / "subtests" / "DUMP_results.json").is_file())
+            self.assertFalse((self.results_dir / "tests").exists())
 
     async def test_cleanup_on_failure_preserves_existing_sessions(self):
         existing = await testing_engine.create_session()

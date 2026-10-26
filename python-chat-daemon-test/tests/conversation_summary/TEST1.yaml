@@ -1,0 +1,11 @@
+# Objective: Summarize a basic single-session conversation with recalled facts.
+- validators: [validate-summary]
+- use: github_copilot
+  session: basics
+  run:
+    - ask: Remember that my favorite color is green. -> query1
+    - ask: What is 7 + 5? -> query2
+    - ask: What is my favorite color? -> query3
+    - summarize
+    - sessions -> active
+- sessions
