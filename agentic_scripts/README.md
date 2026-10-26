@@ -61,17 +61,19 @@ path searches the current directory. Existing `mcp.json` files are updated;
 unrelated server entries are preserved and matching entries from the template
 replace existing ones. If any MCP JSON or `.codex/config.toml` already exists,
 the helper updates existing files only and creates no new config files. If none
-exist, it creates `.vscode/mcp.json`, `.mcp.json`, and
+exist, it creates `.vscode/mcp.json`, `.mcp.json`, `.cursor/mcp.json`, and
 `.codex/config.toml` from the template. Codex entries are written under
 `[mcp_servers.<name>]` and omit the JSON-only `type` field; existing TOML
-settings and MCP servers are preserved.
+settings and MCP servers are preserved. Cursor uses the same `mcpServers`
+wrapper as Claude.
 
 `update_mcp_configs(design_path)` in `patch_mcp.py` recursively finds
 `mcp.json`, `.mcp.json`, and `,mcp.json` files, including in hidden folders,
-and inserts or replaces the `questa-visualizer-service` entry. Other entries
+and inserts or replaces the `questa_visualizer_service` entry. Other entries
 are preserved. It supports top-level server entries and the `mcpServers` /
 `servers` wrappers. It also updates `design_path/.codex/config.toml` if present,
-and creates all three default config files only when none are present.
+and creates the VS Code, Claude, Cursor, and Codex config files only when none
+are present.
 
 ```python
 from agentic_scripts.patch_mcp import update_mcp_configs

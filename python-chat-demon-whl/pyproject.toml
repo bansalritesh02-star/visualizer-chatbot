@@ -37,6 +37,7 @@ dependencies = [
     "pyyaml==6.0.3",
     "twine>=7.0.0",
     "openai-codex==0.162.0",
+    "cursor-sdk==1.0.40",
 ]
 
 [build-system]

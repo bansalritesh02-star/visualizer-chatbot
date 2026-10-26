@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
-export const agentOptions = ['github_copilot', 'claude_sdk_agent', 'codex_sdk_agent', 'github_copilot_cli_persistent', 'github_copilot_acp_persistent', 'claude_cli_persistent', 'codex_cli_persistent', 'codex_acp_persistent', 'fuse_ai', 'DVT_LLMs', 'claude_agent'] as const
+export const agentOptions = ['github_copilot', 'claude_sdk_agent', 'codex_sdk_agent', 'cursor_sdk_agent', 'github_copilot_cli_persistent', 'github_copilot_acp_persistent', 'claude_cli_persistent', 'codex_cli_persistent', 'cursor_cli_persistent', 'codex_acp_persistent', 'fuse_ai', 'DVT_LLMs', 'claude_agent'] as const
 export type AgentOption = (typeof agentOptions)[number]
 
 export const agentDisplayNames: Record<AgentOption, string> = {
@@ -9,9 +9,11 @@ export const agentDisplayNames: Record<AgentOption, string> = {
   'github_copilot_acp_persistent': 'Copilot-CLI-II',
   'claude_cli_persistent': 'CLI: Claude Code',
   'codex_cli_persistent': 'CLI: Codex',
+  'cursor_cli_persistent': 'CLI: Cursor',
   'codex_acp_persistent': 'Codex-CLI-II',
   'claude_sdk_agent': 'SDK: Claude Code',
   'codex_sdk_agent': 'SDK: Codex',
+  'cursor_sdk_agent': 'SDK: Cursor',
   'claude_agent': 'Claude LLM',
   'fuse_ai': 'FUSE LLM',
   'DVT_LLMs': 'DVT LLM',
@@ -27,8 +29,8 @@ type AgentGroup = {
 }
 
 const agentGroups: AgentGroup[] = [
-  { label: 'SDK based', agents: ['github_copilot', 'claude_sdk_agent', 'codex_sdk_agent'] },
-  { label: 'CLI based', agents: ['github_copilot_cli_persistent', 'claude_cli_persistent', 'codex_cli_persistent'] },
+  { label: 'SDK based', agents: ['github_copilot', 'claude_sdk_agent', 'codex_sdk_agent', 'cursor_sdk_agent'] },
+  { label: 'CLI based', agents: ['github_copilot_cli_persistent', 'claude_cli_persistent', 'codex_cli_persistent', 'cursor_cli_persistent'] },
   { label: 'Others', agents: ['github_copilot_acp_persistent', 'codex_acp_persistent'] },
 ]
 

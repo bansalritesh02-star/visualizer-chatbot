@@ -473,6 +473,7 @@ source = { editable = "." }
 dependencies = [
     { name = "anthropic" },
     { name = "claude-agent-sdk" },
+    { name = "cursor-sdk" },
     { name = "deepagents" },
     { name = "fastapi" },
     { name = "fastmcp" },
@@ -502,6 +503,7 @@ dependencies = [
 requires-dist = [
     { name = "anthropic", specifier = "==0.120.2" },
     { name = "claude-agent-sdk", specifier = "==0.2.128" },
+    { name = "cursor-sdk", specifier = "==1.0.40" },
     { name = "deepagents", specifier = "==0.6.7" },
     { name = "fastapi", specifier = "==0.140.13" },
     { name = "fastmcp", specifier = "==3.4.7" },
@@ -629,6 +631,22 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/94/64/2923570ac1c0bd3a737aa366ac3abbbbde273042308b8cde95e2364a6e6a/cryptography-49.0.0-pp311-pypy311_pp73-manylinux_2_34_aarch64.whl", hash = "sha256:b47db11c2c3525083296069b98ac5221907455e989ae0c2e3008bde851921615", size = 4675885, upload-time = "2026-06-12T20:01:55.49Z" },
     { url = "https://files.pythonhosted.org/packages/ab/f8/614dc7e051418cfe53d55173c1e24c6b0085e89996fe90508c2fdf769aef/cryptography-49.0.0-pp311-pypy311_pp73-manylinux_2_34_x86_64.whl", hash = "sha256:084ef1af862eb07ec46d25f68689f2102a9fc0e05ce7b80f14f5fe51e4eef0f6", size = 4715449, upload-time = "2026-06-12T20:02:05.469Z" },
     { url = "https://files.pythonhosted.org/packages/aa/50/a9caea39ad19c431c1a3f8a31114df65b260cdfe67786b6c7e7c040c4c44/cryptography-49.0.0-pp311-pypy311_pp73-win_amd64.whl", hash = "sha256:be9fcb48a55f023493482827d4f459bd263cc20efde64f204b97c123201850c6", size = 3783731, upload-time = "2026-06-12T20:02:43.319Z" },
+]
+
+[[package]]
+name = "cursor-sdk"
+version = "1.0.40"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "httpx" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/f7/68/340168715a7567d4c3fedb221fcbd9892a0aa98d2d723cf3da790d064339/cursor_sdk-1.0.40.tar.gz", hash = "sha256:63a21d925089ed5a5062bce07df708c07f035d167528084c4eb01275cbbd3904", size = 1177, upload-time = "2026-10-20T18:19:05.121Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/04/8a/0beffd3967833c03b99c0265c44c36e983a78b068e3fcd5e4bace062a983/cursor_sdk-1.0.40-py3-none-macosx_11_0_arm64.whl", hash = "sha256:facdacc3edff7718c6a270cc5bdf45fcb6f2d953e74d8dfbba46a355c1990559", size = 50016766, upload-time = "2026-10-20T18:18:49.493Z" },
+    { url = "https://files.pythonhosted.org/packages/cd/b2/6bd7fe7bf95ea930071416c4b02a3a1160384d5773125fb6293c0b45f09e/cursor_sdk-1.0.40-py3-none-macosx_11_0_x86_64.whl", hash = "sha256:f60d3d454c6be61cb37eaa20ff5862b49f9aefa5ff5ff46def6b5c5ba0268c89", size = 51524249, upload-time = "2026-10-20T18:18:53.149Z" },
+    { url = "https://files.pythonhosted.org/packages/2b/52/528252dba358607006f6cc169f101a0745e883eb6f578caedd6a933f390d/cursor_sdk-1.0.40-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:c3eb9d4eed4cc62d24b65ac151bfbe00296e7c9830759470fa59227104089e2d", size = 59406358, upload-time = "2026-10-20T18:18:56.238Z" },
+    { url = "https://files.pythonhosted.org/packages/1a/27/1a44dc0ea20e4d604fafbd3e4109b746f4d22baf8c1f27e7bd761527f5f1/cursor_sdk-1.0.40-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:83dc07ff1fea4549924c64c7b15a000b32b006461a867b2980acb9725c0d4462", size = 60018989, upload-time = "2026-10-20T18:18:59.351Z" },
+    { url = "https://files.pythonhosted.org/packages/d3/4d/d034cda63e9af0e05fe0b7017e6337818721be7fb8666da254c0e5c6377b/cursor_sdk-1.0.40-py3-none-win_amd64.whl", hash = "sha256:cb931c2054ffce33ef2fe88345ad85f7535a01fb93333f5aad3e9c20a85e6d48", size = 46106476, upload-time = "2026-10-20T18:19:03.09Z" },
 ]
 
 [[package]]

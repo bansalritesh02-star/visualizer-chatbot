@@ -168,6 +168,7 @@ class UpdateMcpConfigsTests(unittest.TestCase):
             self.assertEqual(config["existing"], {"command": "existing-command"})
             self.assertFalse((root / ".vscode" / "mcp.json").exists())
             self.assertFalse((root / ".mcp.json").exists())
+            self.assertFalse((root / ".cursor" / "mcp.json").exists())
             self.assertFalse((root / ".codex" / "config.toml").exists())
             self.assertEqual(json.loads(template.read_text(encoding="utf-8")), entries)
 
@@ -209,6 +210,7 @@ class UpdateMcpConfigsTests(unittest.TestCase):
             self.assertIn(str(codex_config), updated)
             self.assertFalse((design / ".vscode" / "mcp.json").exists())
             self.assertFalse((design / ".mcp.json").exists())
+            self.assertFalse((design / ".cursor" / "mcp.json").exists())
             self.assertIn("Codex config already up to date:", output.getvalue())
             self.assertIn("Not creating default MCP configs; existing config(s) found:", output.getvalue())
 
@@ -222,8 +224,9 @@ class UpdateMcpConfigsTests(unittest.TestCase):
                 ".mcp.json": {"existing": original_server},
                 ",mcp.json": {"existing": original_server},
                 ".vscode/mcp.json": {"servers": {"existing": original_server}, "inputs": []},
+                ".cursor/mcp.json": {"mcpServers": {"existing": original_server}},
                 "nested/mcp.json": {"mcpServers": {"existing": original_server}},
-                "replace/mcp.json": {"questa-visualizer-service": {"type": "sse"}},
+                "replace/mcp.json": {"questa_visualizer_service": {"type": "sse"}},
             }
             for relative_path, config in configurations.items():
                 path = root / relative_path
@@ -238,9 +241,9 @@ class UpdateMcpConfigsTests(unittest.TestCase):
             for relative_path in configurations:
                 config = json.loads((root / relative_path).read_text(encoding="utf-8"))
                 servers = config.get("mcpServers", config.get("servers", config))
-                entry = servers["questa-visualizer-service"]
+                entry = servers["questa_visualizer_service"]
                 self.assertEqual(entry["type"], "stdio")
-                self.assertEqual(entry, template_entries["questa-visualizer-service"])
+                self.assertEqual(entry, template_entries["questa_visualizer_service"])
                 if relative_path != "replace/mcp.json":
                     self.assertEqual(servers["existing"], original_server)
                 if relative_path == ".vscode/mcp.json":
@@ -264,6 +267,7 @@ class UpdateMcpConfigsTests(unittest.TestCase):
             self.assertIn("Not creating default MCP configs; existing config(s) found:", output.getvalue())
             self.assertFalse((root / ".vscode" / "mcp.json").exists())
             self.assertFalse((root / ".mcp.json").exists())
+            self.assertFalse((root / ".cursor" / "mcp.json").exists())
             self.assertFalse((root / ".codex" / "config.toml").exists())
             self.assertEqual(json.loads(nested.read_text(encoding="utf-8")), template_entries)
 
@@ -291,15 +295,20 @@ class UpdateMcpConfigsTests(unittest.TestCase):
     def test_empty_folder_and_missing_folder(self):
         with tempfile.TemporaryDirectory() as design_path:
             codex_config = Path(design_path) / ".codex" / "config.toml"
+            cursor_config = Path(design_path) / ".cursor" / "mcp.json"
             self.assertEqual(
                 update_mcp_configs(design_path),
                 [
                     str(Path(design_path) / ".vscode" / "mcp.json"),
                     str(Path(design_path) / ".mcp.json"),
+                    str(cursor_config),
                     str(codex_config),
                 ],
             )
-            self.assertIn("questa-visualizer-service", tomllib.loads(codex_config.read_text())["mcp_servers"])
+            cursor_servers = json.loads(cursor_config.read_text(encoding="utf-8"))["mcpServers"]
+            self.assertIn("questa_visualizer_service", cursor_servers)
+            self.assertEqual(cursor_servers["questa_visualizer_service"]["type"], "stdio")
+            self.assertIn("questa_visualizer_service", tomllib.loads(codex_config.read_text())["mcp_servers"])
             with self.assertRaises(NotADirectoryError):
                 update_mcp_configs(str(Path(design_path) / "missing"))
 
@@ -312,5 +321,6 @@ class UpdateMcpConfigsTests(unittest.TestCase):
             self.assertEqual(update_mcp_configs(design_path), [])
             self.assertFalse((root / ".vscode" / "mcp.json").exists())
             self.assertFalse((root / ".mcp.json").exists())
+            self.assertFalse((root / ".cursor" / "mcp.json").exists())
             self.assertFalse((root / ".codex" / "config.toml").exists())
             self.assertEqual(target.read_text(), "{}")

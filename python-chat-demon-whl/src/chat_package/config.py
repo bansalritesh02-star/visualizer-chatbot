@@ -11,6 +11,7 @@ from typing import Any
 # Default model IDs per provider.
 DEFAULT_CLAUDE_MODEL: str = "claude-opus-4-8"
 DEFAULT_GH_MODEL: str = "gpt-5.6-sol"
+DEFAULT_CURSOR_MODEL: str = "composer-2.5"
 
 # MCP_CONFIG_FILE: Path = Path(__file__).with_name("mcp.json")
 
@@ -28,6 +29,7 @@ WORKSPACE_CONFIG: dict[str, Path] = {}
 
 __all__ = [
     "DEFAULT_CLAUDE_MODEL",
+    "DEFAULT_CURSOR_MODEL",
     "DEFAULT_GH_MODEL",
     # "MCP_CONFIG_FILE",
     "MERGE_WORKSPACE_RESOURCES_ENV",
@@ -41,6 +43,9 @@ __all__ = [
     "get_codex_agents_dir",
     "get_codex_mcp_config_files",
     "get_codex_skills_dirs",
+    "get_cursor_agents_dir",
+    "get_cursor_mcp_config_files",
+    "get_cursor_skills_dirs",
     "get_plugin_root",
     "get_agents_dir",
     "get_mcp_config_file",
@@ -53,6 +58,7 @@ __all__ = [
     "load_mcp_servers_from_files",
     "load_claude_mcp_servers",
     "load_codex_mcp_servers",
+    "load_cursor_mcp_servers",
     "load_mcp_url",
     "merge_workspace_resources",
     "resolve_mcp_config_file",
@@ -201,6 +207,33 @@ def get_codex_mcp_config_files() -> list[Path]:
     return [MCP_CONFIG_FILE]
 
 
+def get_cursor_mcp_config_files() -> list[Path]:
+    """MCP config for Cursor CLI / SDK: ``<workspace>/.cursor/mcp.json``."""
+    return [workspace_root() / ".cursor" / "mcp.json"]
+
+
+def get_cursor_skills_dirs() -> list[Path]:
+    """Skill trees for Cursor CLI / SDK.
+
+    Workspace skills live under ``<workspace>/.cursor/skills``. Merge mode
+    combines the bundled Visualizer skills with that tree. Default prefers
+    ``.cursor/skills`` when present, else the bundled skill tree.
+    """
+    cursor_skills = workspace_root() / ".cursor" / "skills"
+    if merge_workspace_resources():
+        return _dedupe_paths(
+            [path for path in (SKILLS_DIR, cursor_skills) if path.is_dir()]
+        ) or [cursor_skills if cursor_skills.is_dir() else SKILLS_DIR]
+    if cursor_skills.is_dir():
+        return [cursor_skills]
+    return [SKILLS_DIR]
+
+
+def get_cursor_agents_dir() -> Path:
+    """Cursor custom-agent profiles live under ``<workspace>/.cursor/agents``."""
+    return workspace_root() / ".cursor" / "agents"
+
+
 def get_codex_skills_dirs() -> list[Path]:
     """Skill trees for Codex CLI / SDK (``skills/extraRoots/set``).
 
@@ -321,8 +354,9 @@ def count_skill_packages(skills_dir: Path | None = None) -> int:
 
 # lm_type values accepted by /chat/{session_id}:
 #   "github_copilot", "github_copilot_cli_persistent",
-#   "claude_cli_persistent", "codex_cli_persistent", "claude_sdk_agent",
-#   "codex_sdk_agent", "claude_agent", "fuse_ai", "dvt_llms"
+#   "claude_cli_persistent", "codex_cli_persistent", "cursor_cli_persistent",
+#   "claude_sdk_agent", "codex_sdk_agent", "cursor_sdk_agent",
+#   "claude_agent", "fuse_ai", "dvt_llms"
 
 
 def _load_mcp_servers_file(config_file: Path) -> dict[str, dict[str, Any]]:
@@ -424,6 +458,15 @@ def load_codex_mcp_servers(
     """Load Codex MCP from ``.codex/config.toml``, or bundled mcp.json if absent."""
     return load_mcp_servers_from_files(
         get_codex_mcp_config_files(), include_tools=include_tools
+    )
+
+
+def load_cursor_mcp_servers(
+    include_tools: bool = False,
+) -> dict[str, dict[str, Any]]:
+    """Load Cursor MCP from ``<workspace>/.cursor/mcp.json``."""
+    return load_mcp_servers_from_files(
+        get_cursor_mcp_config_files(), include_tools=include_tools
     )
 
 

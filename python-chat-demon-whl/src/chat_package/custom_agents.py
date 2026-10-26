@@ -3,6 +3,7 @@
 - Copilot: ``.github/agents/*.agent.md``
 - Claude: ``.claude/agents/*.md``
 - Codex: ``.codex/agents/*.agent.md`` (GitHub-style) and ``*.toml`` (native)
+- Cursor: ``.cursor/agents/*.md``
 """
 
 from __future__ import annotations
@@ -448,6 +449,117 @@ def resolve_codex_custom_agent(
         if not profile.user_invocable:
             print(
                 f"[codex-custom-agents] selected non-user-invocable agent "
+                f"{profile.slug!r} via explicit programmatic request",
+                flush=True,
+            )
+        return profile
+
+    if len(profiles) != 1:
+        return None
+    profile = next(iter(profiles.values()))
+    if not profile.user_invocable or profile.disable_model_invocation:
+        return None
+    return profile
+
+
+def _iter_cursor_agent_profile_paths(agents_dir: Path) -> list[Path]:
+    """Return Cursor agent markdown files under ``.cursor/agents``."""
+    skip_names = {"readme.md", "agents.md"}
+    seen: set[Path] = set()
+    paths: list[Path] = []
+    for path in sorted(agents_dir.glob("*.md")):
+        if not path.is_file() or path.name.lower() in skip_names:
+            continue
+        resolved = path.resolve()
+        if resolved in seen:
+            continue
+        seen.add(resolved)
+        paths.append(path)
+    return paths
+
+
+def discover_cursor_custom_agents(
+    agents_dir: Path | None = None,
+) -> dict[str, CustomAgentProfile]:
+    """Return slug -> profile for agents under ``.cursor/agents``."""
+    target = config.get_cursor_agents_dir() if agents_dir is None else agents_dir
+    if not target.is_dir():
+        return {}
+
+    profiles: dict[str, CustomAgentProfile] = {}
+    for path in _iter_cursor_agent_profile_paths(target):
+        try:
+            profile = parse_agent_file(path)
+        except ValueError as exc:
+            print(f"[cursor-custom-agents] skipping {path}: {exc}", flush=True)
+            continue
+        if profile.slug in profiles:
+            print(
+                f"[cursor-custom-agents] skipping {path}: duplicate slug "
+                f"{profile.slug!r} (already loaded from "
+                f"{profiles[profile.slug].source_path})",
+                flush=True,
+            )
+            continue
+        profiles[profile.slug] = profile
+    return profiles
+
+
+def resolve_cursor_custom_agent(
+    name: str | None = None,
+) -> CustomAgentProfile | None:
+    """Resolve the active Cursor custom agent from ``.cursor/agents``.
+
+    Resolution order mirrors Codex:
+    1. Explicit ``name`` argument
+    2. ``CURSOR_CUSTOM_AGENT`` environment variable
+    3. Auto-select only when the repo has exactly one discovered profile
+       that is user-invocable and does not disable model invocation
+
+    Set ``CURSOR_CUSTOM_AGENT`` to ``none`` / ``off`` to disable selection.
+    """
+    profiles = discover_cursor_custom_agents()
+    if not profiles:
+        return None
+
+    requested = (
+        name if name is not None else os.environ.get("CURSOR_CUSTOM_AGENT", "")
+    ).strip()
+    if requested.lower() in {"none", "off", "false", "0"}:
+        return None
+    if requested.lower() == "auto":
+        requested = ""
+
+    if requested:
+        if requested in profiles:
+            profile = profiles[requested]
+        else:
+            requested_lower = requested.lower()
+            profile = None
+            for slug, candidate in profiles.items():
+                if (
+                    slug.lower() == requested_lower
+                    or candidate.name.lower() == requested_lower
+                ):
+                    profile = candidate
+                    break
+            if profile is None:
+                stem = Path(requested).stem
+                if stem.endswith(".agent"):
+                    stem = stem[: -len(".agent")]
+                for slug, candidate in profiles.items():
+                    if slug.lower() == stem.lower():
+                        profile = candidate
+                        break
+            if profile is None:
+                available = ", ".join(sorted(profiles))
+                raise ValueError(
+                    f"Unknown Cursor custom agent {requested!r}. "
+                    f"Available agents in .cursor/agents: {available}"
+                )
+        if not profile.user_invocable:
+            print(
+                f"[cursor-custom-agents] selected non-user-invocable agent "
                 f"{profile.slug!r} via explicit programmatic request",
                 flush=True,
             )

@@ -194,6 +194,7 @@ def update_mcp_configs(design_path, template_path=None):
         for relative_path, wrapper in (
             (os.path.join(".vscode", "mcp.json"), "servers"),
             (".mcp.json", "mcpServers"),
+            (os.path.join(".cursor", "mcp.json"), "mcpServers"),
         ):
             path = os.path.join(design_path, relative_path)
             os.makedirs(os.path.dirname(path), exist_ok=True)

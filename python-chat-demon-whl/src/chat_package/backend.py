@@ -280,12 +280,18 @@ async def get_agent(lm_type: str, session_id: str) -> Any:
             elif lm_type == "codex_sdk_agent":
                 from .ask_codex_sdk_agent import create_codex_sdk_agent
                 agent = await create_codex_sdk_agent(session_id)
+            elif lm_type == "cursor_sdk_agent":
+                from .ask_cursor_sdk_agent import create_cursor_sdk_agent
+                agent = await create_cursor_sdk_agent(session_id)
             elif lm_type == "claude_cli_persistent":
                 from .ask_claude_cli_persistent import create_claude_cli_persistent_agent
                 agent = await create_claude_cli_persistent_agent(session_id)
             elif lm_type == "codex_cli_persistent":
                 from .ask_codex_cli_persistent import create_codex_cli_persistent_agent
                 agent = await create_codex_cli_persistent_agent(session_id)
+            elif lm_type == "cursor_cli_persistent":
+                from .ask_cursor_cli_persistent import create_cursor_cli_persistent_agent
+                agent = await create_cursor_cli_persistent_agent(session_id)
             elif lm_type == "codex_acp_persistent":
                 from .ask_codex_acp_persistent import create_codex_acp_persistent_agent
                 agent = await create_codex_acp_persistent_agent(session_id)
@@ -323,6 +329,9 @@ def _provider_event_stream(agent, user_message: str, lm_type: str, session_id: s
     if lm_type == "codex_sdk_agent":
         from .ask_codex_sdk_agent import invoke_codex_sdk_model_stream
         return invoke_codex_sdk_model_stream(agent, user_message, session_id)
+    if lm_type == "cursor_sdk_agent":
+        from .ask_cursor_sdk_agent import invoke_cursor_sdk_model_stream
+        return invoke_cursor_sdk_model_stream(agent, user_message, session_id)
     if lm_type == "claude_cli_persistent":
         from .ask_claude_cli_persistent import invoke_claude_cli_persistent_model_stream
         return invoke_claude_cli_persistent_model_stream(
@@ -331,6 +340,11 @@ def _provider_event_stream(agent, user_message: str, lm_type: str, session_id: s
     if lm_type == "codex_cli_persistent":
         from .ask_codex_cli_persistent import invoke_codex_cli_persistent_model_stream
         return invoke_codex_cli_persistent_model_stream(
+            agent, user_message, session_id
+        )
+    if lm_type == "cursor_cli_persistent":
+        from .ask_cursor_cli_persistent import invoke_cursor_cli_persistent_model_stream
+        return invoke_cursor_cli_persistent_model_stream(
             agent, user_message, session_id
         )
     if lm_type == "codex_acp_persistent":
@@ -451,8 +465,10 @@ def setup_backend(app: FastAPI) -> None:
                 "github_copilot_acp_persistent",
                 "claude_cli_persistent",
                 "codex_cli_persistent",
+                "cursor_cli_persistent",
                 "codex_acp_persistent",
                 "codex_sdk_agent",
+                "cursor_sdk_agent",
             }
         ]
         if persistent_agents:
@@ -506,6 +522,11 @@ def setup_backend(app: FastAPI) -> None:
             agent = agents.get(("codex_sdk_agent", session_id))
             if agent:
                 await cancel_codex_sdk_stream(agent)
+        elif lm_type == "cursor_sdk_agent":
+            from .ask_cursor_sdk_agent import cancel_cursor_sdk_stream
+            agent = agents.get(("cursor_sdk_agent", session_id))
+            if agent:
+                await cancel_cursor_sdk_stream(agent)
         elif lm_type == "claude_cli_persistent":
             from .ask_claude_cli_persistent import cancel_claude_cli_persistent_stream
             agent = agents.get(("claude_cli_persistent", session_id))
@@ -516,6 +537,11 @@ def setup_backend(app: FastAPI) -> None:
             agent = agents.get(("codex_cli_persistent", session_id))
             if agent:
                 await cancel_codex_cli_persistent_stream(agent)
+        elif lm_type == "cursor_cli_persistent":
+            from .ask_cursor_cli_persistent import cancel_cursor_cli_persistent_stream
+            agent = agents.get(("cursor_cli_persistent", session_id))
+            if agent:
+                await cancel_cursor_cli_persistent_stream(agent)
         elif lm_type == "codex_acp_persistent":
             from .ask_codex_acp_persistent import cancel_codex_acp_persistent_stream
             agent = agents.get(("codex_acp_persistent", session_id))
@@ -596,6 +622,9 @@ def setup_backend(app: FastAPI) -> None:
                 elif lm_type == "codex_cli_persistent":
                     from .ask_codex_cli_persistent import invoke_codex_cli_persistent_resume_stream
                     raw_source = invoke_codex_cli_persistent_resume_stream(session_id)
+                elif lm_type == "cursor_cli_persistent":
+                    from .ask_cursor_cli_persistent import invoke_cursor_cli_persistent_resume_stream
+                    raw_source = invoke_cursor_cli_persistent_resume_stream(session_id)
                 elif lm_type == "codex_acp_persistent":
                     from .ask_codex_acp_persistent import invoke_codex_acp_persistent_resume_stream
                     raw_source = invoke_codex_acp_persistent_resume_stream(session_id)
@@ -605,6 +634,9 @@ def setup_backend(app: FastAPI) -> None:
                 elif lm_type == "codex_sdk_agent":
                     from .ask_codex_sdk_agent import invoke_codex_sdk_resume_stream
                     raw_source = invoke_codex_sdk_resume_stream(session_id)
+                elif lm_type == "cursor_sdk_agent":
+                    from .ask_cursor_sdk_agent import invoke_cursor_sdk_resume_stream
+                    raw_source = invoke_cursor_sdk_resume_stream(session_id)
                 else:
                     from .ask_githubcopilot_sdk_agent import invoke_gh_resume_stream
                     raw_source = invoke_gh_resume_stream(session_id)

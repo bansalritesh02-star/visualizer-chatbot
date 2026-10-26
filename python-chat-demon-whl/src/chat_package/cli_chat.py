@@ -19,8 +19,10 @@ KNOWN_LM_TYPES = (
     "claude_agent",
     "claude_sdk_agent",
     "codex_sdk_agent",
+    "cursor_sdk_agent",
     "claude_cli_persistent",
     "codex_cli_persistent",
+    "cursor_cli_persistent",
     "fuse_ai",
     "dvt_llms",
 )
