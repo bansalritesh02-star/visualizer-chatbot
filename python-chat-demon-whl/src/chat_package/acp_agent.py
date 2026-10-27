@@ -43,11 +43,17 @@ def _headers_as_acp(value: Any) -> list[dict[str, str]]:
 
 def _mcp_servers_as_acp(
     custom_agent: custom_agents.CustomAgentProfile | None = None,
+    servers: dict[str, dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    """Convert mcp.json entries to ACP session/new server objects."""
-    servers = custom_agents.merge_agent_mcp_servers(
-        config.load_mcp_servers(), custom_agent
-    )
+    """Convert mcp.json entries to ACP session/new server objects.
+
+    ``servers`` is used as-is when the caller already loaded and merged its
+    own config. Otherwise Copilot's workspace MCP config is loaded.
+    """
+    if servers is None:
+        servers = custom_agents.merge_agent_mcp_servers(
+            config.load_mcp_servers(), custom_agent
+        )
     result: list[dict[str, Any]] = []
     for name, server_config in servers.items():
         transport = str(server_config.get("type") or "http").lower()
@@ -202,6 +208,7 @@ class PersistentAcpAgent:
         self.custom_agent = custom_agent
         self.process: asyncio.subprocess.Process | None = None
         self.acp_session_id: str | None = None
+        self.session_info: dict[str, Any] = {}
 
         self._next_request_id = 0
         self._pending: dict[int, asyncio.Future[dict[str, Any]]] = {}
@@ -248,6 +255,13 @@ class PersistentAcpAgent:
 
     def _default_permission_title(self) -> str:
         return f"{self.provider_label} action"
+
+    def _session_new_params(self, workspace: Path) -> dict[str, Any]:
+        """Arguments for ``session/new``. Subclasses can swap the MCP list."""
+        return {
+            "cwd": str(workspace),
+            "mcpServers": _mcp_servers_as_acp(self.custom_agent),
+        }
 
     # -- Properties ----------------------------------------------------------
 
@@ -305,10 +319,7 @@ class PersistentAcpAgent:
 
             session = await self._request(
                 "session/new",
-                {
-                    "cwd": str(workspace),
-                    "mcpServers": _mcp_servers_as_acp(self.custom_agent),
-                },
+                self._session_new_params(workspace),
                 timeout=RPC_TIMEOUT_SECONDS,
             )
             acp_session_id = session.get("sessionId")
@@ -317,6 +328,7 @@ class PersistentAcpAgent:
                     f"{self.provider_label} session/new returned no sessionId"
                 )
             self.acp_session_id = acp_session_id
+            self.session_info = session
             print(
                 f"[{self.log_tag}] started pid={self.process.pid} "
                 f"acp_session={self.acp_session_id} cwd={workspace}",
