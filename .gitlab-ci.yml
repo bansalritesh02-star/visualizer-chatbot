@@ -62,8 +62,7 @@ test_wheel:
         - python-chat-daemon-test/**/*
         - vite-app/**/*
         - assistant-ui-app/**/*
-    - when: manual
-      allow_failure: true
+    - when: never
 
 build_docker:
   stage: build_docker
