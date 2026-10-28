@@ -2,6 +2,7 @@
 
 stages:
   - build_wheel
+  - test_wheel
   - build_docker
 
 build_wheel:
@@ -28,6 +29,39 @@ build_wheel:
         - vite-app/**/*
         - assistant-ui-app/**/*
     - when: never
+
+test_wheel:
+  stage: test_wheel
+  image: python:3.11-slim-bookworm
+
+  needs:
+    - job: build_wheel
+      artifacts: true
+
+  before_script:
+    - pip install uv
+
+  script:
+    - cd "$CI_PROJECT_DIR/python-chat-daemon-test"
+    - uv sync
+    - uv run testing-engine --test tests/top.yaml
+
+  artifacts:
+    paths:
+      - python-chat-daemon-test/TEST_results.yaml
+      - python-chat-daemon-test/TEST_results.json
+    expire_in: 7 days
+    when: always
+
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" || ($CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH)'
+      changes:
+        - python-chat-demon-whl/**/*
+        - python-chat-daemon-test/**/*
+        - vite-app/**/*
+        - assistant-ui-app/**/*
+    - when: manual
+      allow_failure: true
 
 build_docker:
   stage: build_docker
@@ -65,4 +99,5 @@ build_docker:
     expire_in: 7 days
 
   rules:
-    - when: never
+    - when: manual
+      allow_failure: true
