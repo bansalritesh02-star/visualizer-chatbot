@@ -1,0 +1,3 @@
+- include: TEST_claude_cli_persistent.yaml
+- include: TEST_claude_sdk_agent.yaml
+- include: TEST_claude_agent.yaml

@@ -20,9 +20,9 @@ from typing import Any
 from dotenv import load_dotenv
 from fastapi import WebSocket
 
-from . import config
-from . import custom_agents
-from . import permission_bridge as pb
+from .. import config
+from .. import custom_agents
+from .. import permission_bridge as pb
 from .acp_agent import (
     PersistentAcpAgent,
     RPC_TIMEOUT_SECONDS,
@@ -30,7 +30,7 @@ from .acp_agent import (
     _permission_option,
     resume_acp_stream,
 )
-from .stream_utils import send_text_stream_over_websocket
+from ..stream_utils import send_text_stream_over_websocket
 
 _WORK_DIR = Path(__file__).resolve().parent
 _PLUGIN_DIR_NAME = ".cursor_skills_plugin"

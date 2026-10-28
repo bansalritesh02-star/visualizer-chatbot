@@ -1,0 +1,3 @@
+- include: TEST_github_copilot.yaml
+- include: TEST_github_copilot_cli_persistent.yaml
+- include: TEST_github_copilot_acp_persistent.yaml

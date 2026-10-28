@@ -1,0 +1,3 @@
+- include: TEST_codex_cli_persistent.yaml
+- include: TEST_codex_sdk_agent.yaml
+- include: TEST_codex_acp_persistent.yaml

@@ -18,17 +18,17 @@ from typing import Any
 from dotenv import load_dotenv
 from fastapi import WebSocket
 
-from . import config
-from . import custom_agents
-from . import permission_bridge as pb
+from .. import config
+from .. import custom_agents
+from .. import permission_bridge as pb
 from .ask_cursor_cli_persistent import (
     cursor_sdk_mcp_servers,
     ensure_cursor_plugin,
     prepare_cursor_prompt,
     resolve_cursor_model,
 )
-from .stream_utils import send_text_stream_over_websocket
-from .tool_events import extract_tool_output, tool_call_event, tool_result_event
+from ..stream_utils import send_text_stream_over_websocket
+from ..tool_events import extract_tool_output, tool_call_event, tool_result_event
 
 _PROMPT_TIMEOUT_SECONDS = 1800.0
 

@@ -1,3 +1,4 @@
 # Run the numbered tests sequentially. Paths are relative to this file.
 - include_folder: sessions_test
 - include_folder: conversation_summary
+- include_folder: agents_test

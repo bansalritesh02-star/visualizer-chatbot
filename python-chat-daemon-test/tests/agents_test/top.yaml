@@ -1,0 +1,7 @@
+# Run agent invocation tests sequentially, grouped by agent family.
+- include_folder: github_copilot
+- include_folder: claude
+- include_folder: codex
+# - include_folder: cursor
+#- include_folder: fuse_ai
+#- include_folder: dvt_llms

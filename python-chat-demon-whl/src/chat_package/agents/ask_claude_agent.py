@@ -9,8 +9,8 @@ from pathlib import Path
 from mcp.client.sse import sse_client
 from mcp import ClientSession
 
-from . import permission_bridge as pb
-from . import config
+from .. import permission_bridge as pb
+from .. import config
 
 load_dotenv(dotenv_path=Path(__file__).parent / ".env")
 

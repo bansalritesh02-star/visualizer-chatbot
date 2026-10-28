@@ -1,0 +1,6 @@
+# Objective: Verify dvt_llms agent can handle a basic query.
+- validators: [validate-streaming]
+- use: dvt_llms
+  session: agent_smoke
+  run:
+    - ask: What is 2 + 2? -> query1

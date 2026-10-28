@@ -1,4 +1,4 @@
-from ask_claude_sdk_agent import _extract_stream_content
+from agents.ask_claude_sdk_agent import _extract_stream_content
 
 
 def test_extracts_text_delta():

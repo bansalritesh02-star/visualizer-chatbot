@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import ask_githubcopilot_cli as cli
+import agents.ask_githubcopilot_cli as cli
 
 
 def test_cli_session_uuid_passthrough():

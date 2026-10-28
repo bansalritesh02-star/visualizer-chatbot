@@ -20,8 +20,8 @@ from deepagents.middleware import SkillsMiddleware
 
 from fastapi import WebSocket
 
-from . import permission_bridge as pb
-from . import config
+from .. import permission_bridge as pb
+from .. import config
 
 # Per-session cancel events.  Set by cancel_stream() to interrupt an
 # in-flight _invoke_model_stream() call gracefully.

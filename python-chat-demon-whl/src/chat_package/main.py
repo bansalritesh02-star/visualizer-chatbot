@@ -3,7 +3,7 @@ import uvicorn
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 #from ask import invoke_model, invoke_model_stream
 #from ask_langraph import invoke_model_stream
-from .ask_githubcopilot_sdk_agent import (
+from .agents.ask_githubcopilot_sdk_agent import (
     create_gh_agent,
     invoke_gh_model_websocket,
     register_gh_websocket,
@@ -19,7 +19,7 @@ async def chat(websocket: WebSocket, session_id: str):
     use_dvt_llm = lm_type == "dvt_llms"
 
     if use_dvt_llm:
-        from .ask_agent import create_my_agent, invoke_model_websocket
+        from .agents.ask_agent import create_my_agent, invoke_model_websocket
 
         print(f"Session {session_id} using DVT_LLMs")
         agent = await create_my_agent()

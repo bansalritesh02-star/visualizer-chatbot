@@ -4,3 +4,6 @@ __pycache__/
 .env
 results/*
 *.log
+.claude*
+mcp_jobs/
+mcp-logs/

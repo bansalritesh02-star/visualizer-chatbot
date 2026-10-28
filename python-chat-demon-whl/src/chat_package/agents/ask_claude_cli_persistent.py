@@ -18,12 +18,12 @@ from typing import Any
 from dotenv import load_dotenv
 from fastapi import WebSocket
 
-from . import permission_bridge as pb
-from . import config
-from . import custom_agents
-from .jsonl_stream import STREAM_LIMIT, read_line
-from .stream_utils import send_text_stream_over_websocket
-from .tool_events import extract_tool_output, json_safe, tool_call_event, tool_result_event
+from .. import permission_bridge as pb
+from .. import config
+from .. import custom_agents
+from ..jsonl_stream import STREAM_LIMIT, read_line
+from ..stream_utils import send_text_stream_over_websocket
+from ..tool_events import extract_tool_output, json_safe, tool_call_event, tool_result_event
 
 _WORK_DIR = Path(__file__).resolve().parent
 _PLUGIN_DIR_NAME = ".claude_cli_skills_plugin"

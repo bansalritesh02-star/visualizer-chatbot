@@ -38,6 +38,13 @@ pnpm-debug.log*
 .idea/
 .codesight/
 
+# Claude
+.claude*
+
+# MCP
+mcp_jobs/
+mcp-logs/
+
 # Operating system files
 .DS_Store
 Thumbs.db

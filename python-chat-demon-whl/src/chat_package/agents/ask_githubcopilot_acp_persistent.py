@@ -14,9 +14,9 @@ from typing import Any
 
 from fastapi import WebSocket
 
-from . import config
-from . import custom_agents
-from . import permission_bridge as pb
+from .. import config
+from .. import custom_agents
+from .. import permission_bridge as pb
 from .acp_agent import (
     PersistentAcpAgent,
     _mcp_servers_as_acp,
@@ -25,7 +25,7 @@ from .acp_agent import (
     cleanup_suspended_acp_stream,
     resume_acp_stream,
 )
-from .stream_utils import send_text_stream_over_websocket
+from ..stream_utils import send_text_stream_over_websocket
 
 
 def _resolve_cli_path() -> str:

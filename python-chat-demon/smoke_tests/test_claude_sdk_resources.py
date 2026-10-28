@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-import ask_claude_sdk_agent as sdk
+import agents.ask_claude_sdk_agent as sdk
 import config
 import custom_agents
 

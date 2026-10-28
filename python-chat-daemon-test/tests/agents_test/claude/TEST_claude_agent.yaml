@@ -1,0 +1,6 @@
+# Objective: Verify claude_agent agent can handle a basic query.
+- validators: [validate-streaming]
+- use: claude_agent
+  session: agent_smoke
+  run:
+    - ask: What is 2 + 2? -> query1

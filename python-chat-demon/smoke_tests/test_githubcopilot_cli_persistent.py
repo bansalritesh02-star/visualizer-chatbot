@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-import ask_githubcopilot_cli_persistent as persistent
+import agents.ask_githubcopilot_cli_persistent as persistent
 import config
 import custom_agents
 

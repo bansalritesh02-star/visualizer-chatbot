@@ -12,11 +12,11 @@ from copilot.session_events import (
     AssistantMessageData,
 )
 
-from . import permission_bridge as pb
-from . import config
-from . import custom_agents
-from . import user_question_prompts as uq
-from .tool_events import extract_tool_output, json_safe, tool_call_event, tool_result_event
+from .. import permission_bridge as pb
+from .. import config
+from .. import custom_agents
+from .. import user_question_prompts as uq
+from ..tool_events import extract_tool_output, json_safe, tool_call_event, tool_result_event
 
 
 def _resolve_model() -> str:

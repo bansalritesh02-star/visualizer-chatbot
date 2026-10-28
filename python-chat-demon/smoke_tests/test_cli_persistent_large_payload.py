@@ -14,8 +14,8 @@ import textwrap
 
 import pytest
 
-import ask_claude_cli_persistent as claude_cli
-import ask_githubcopilot_cli_persistent as copilot_cli
+import agents.ask_claude_cli_persistent as claude_cli
+import agents.ask_githubcopilot_cli_persistent as copilot_cli
 import config
 
 # Comfortably past asyncio's 64 KiB StreamReader default.

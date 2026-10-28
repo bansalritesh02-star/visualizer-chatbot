@@ -9,7 +9,7 @@ import pytest
 
 import config
 import custom_agents
-import ask_claude_cli_persistent as persistent
+import agents.ask_claude_cli_persistent as persistent
 
 
 class _RaisingStream:

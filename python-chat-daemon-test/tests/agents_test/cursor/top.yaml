@@ -1,0 +1,2 @@
+# - include: TEST_cursor_cli_persistent.yaml
+# - include: TEST_cursor_sdk_agent.yaml

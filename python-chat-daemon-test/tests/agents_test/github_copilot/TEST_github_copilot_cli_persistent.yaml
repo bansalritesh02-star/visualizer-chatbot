@@ -1,0 +1,6 @@
+# Objective: Verify github_copilot_cli_persistent agent can handle a basic query.
+- validators: [validate-streaming]
+- use: github_copilot_cli_persistent
+  session: agent_smoke
+  run:
+    - ask: What is 2 + 2? -> query1

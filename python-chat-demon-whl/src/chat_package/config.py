@@ -204,7 +204,7 @@ def get_codex_mcp_config_files() -> list[Path]:
     codex_toml = workspace_root() / ".codex" / "config.toml"
     if codex_toml.is_file():
         return [codex_toml]
-    return [MCP_CONFIG_FILE]
+    return []
 
 
 def get_cursor_mcp_config_files() -> list[Path]:
@@ -361,7 +361,7 @@ def count_skill_packages(skills_dir: Path | None = None) -> int:
 
 def _load_mcp_servers_file(config_file: Path) -> dict[str, dict[str, Any]]:
     if not config_file.exists():
-        raise FileNotFoundError(f"Missing MCP config file: {config_file}")
+        return {}
 
     data = json.loads(config_file.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
@@ -372,7 +372,7 @@ def _load_mcp_servers_file(config_file: Path) -> dict[str, dict[str, Any]]:
 def _load_mcp_servers_toml(config_file: Path) -> dict[str, dict[str, Any]]:
     """Load ``[mcp_servers.<name>]`` tables from a Codex ``config.toml``."""
     if not config_file.exists():
-        raise FileNotFoundError(f"Missing MCP config file: {config_file}")
+        return {}
 
     data = tomllib.loads(config_file.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
@@ -408,20 +408,13 @@ def load_mcp_servers_from_files(
 ) -> dict[str, dict[str, Any]]:
     """Merge MCP files in order; later files override duplicate server names."""
     if not config_files:
-        raise FileNotFoundError("Missing MCP config file")
+        return {}
 
     servers: dict[str, dict[str, Any]] = {}
-    loaded = False
-    last_missing: Path | None = None
     for config_file in config_files:
         if not config_file.exists():
-            last_missing = config_file
             continue
         servers.update(_load_mcp_servers_any(config_file))
-        loaded = True
-    if not loaded:
-        missing = last_missing or config_files[0]
-        raise FileNotFoundError(f"Missing MCP config file: {missing}")
     if include_tools:
         return {
             name: (
@@ -471,17 +464,17 @@ def load_cursor_mcp_servers(
 
 
 def load_mcp_url(server_name: str = "questa_visualizer_service") -> str:
-    """Load the MCP URL for a configured server from mcp.json."""
+    """Load the MCP URL for a configured server from mcp.json.
+
+    Returns an empty string when the server is not configured so that
+    agents can still start without a valid MCP config.
+    """
     servers = load_mcp_servers()
-    config_file = get_mcp_config_file()
-    try:
-        server = servers[server_name]
-    except KeyError as exc:
-        raise KeyError(
-            f"Missing MCP server '{server_name}' in {config_file}"
-        ) from exc
+    server = servers.get(server_name)
+    if server is None:
+        return ""
 
     url = server.get("url")
     if not isinstance(url, str) or not url:
-        raise ValueError(f"MCP server '{server_name}' must define a non-empty url")
+        return ""
     return url

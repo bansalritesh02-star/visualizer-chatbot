@@ -1,0 +1,6 @@
+# Objective: Verify fuse_ai agent can handle a basic query.
+- validators: [validate-streaming]
+- use: fuse_ai
+  session: agent_smoke
+  run:
+    - ask: What is 2 + 2? -> query1

@@ -43,12 +43,12 @@ from openai_codex.generated.v2_all import (
 )
 from openai_codex.models import Notification, UnknownNotification
 
-from . import config
-from . import custom_agents
-from . import permission_bridge as pb
-from . import user_question_prompts as uq
+from .. import config
+from .. import custom_agents
+from .. import permission_bridge as pb
+from .. import user_question_prompts as uq
 from .ask_codex_cli_persistent import SYSTEM_PROMPT, _mcp_servers_for_codex
-from .tool_events import extract_tool_output, parse_json_arguments, tool_call_event, tool_result_event
+from ..tool_events import extract_tool_output, parse_json_arguments, tool_call_event, tool_result_event
 
 _PROMPT_TIMEOUT_SECONDS = 1800.0
 _APPROVAL_TIMEOUT_SECONDS = 600.0

@@ -174,6 +174,8 @@ KNOWN_LM_TYPES = (
     "claude_cli_persistent",
     "codex_cli_persistent",
     "cursor_cli_persistent",
+    "codex_acp_persistent",
+    "github_copilot_acp_persistent",
     "fuse_ai",
     "dvt_llms",
 )

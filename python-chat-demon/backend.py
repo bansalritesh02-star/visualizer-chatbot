@@ -269,25 +269,25 @@ async def get_agent(lm_type: str, session_id: str) -> Any:
             agents.pop(agent_key, None)
         if agent is None or not _cached_agent_is_alive(agent):
             if lm_type == "dvt_llms":
-                from ask_agent import create_my_agent
+                from agents.ask_agent import create_my_agent
                 agent = await create_my_agent(session_id)
             elif lm_type == "claude_agent":
-                from ask_claude_agent import create_claude_agent
+                from agents.ask_claude_agent import create_claude_agent
                 agent = await create_claude_agent()
             elif lm_type == "claude_sdk_agent":
-                from ask_claude_sdk_agent import create_claude_sdk_agent
+                from agents.ask_claude_sdk_agent import create_claude_sdk_agent
                 agent = await create_claude_sdk_agent(session_id)
             elif lm_type == "claude_cli_persistent":
-                from ask_claude_cli_persistent import create_claude_cli_persistent_agent
+                from agents.ask_claude_cli_persistent import create_claude_cli_persistent_agent
                 agent = await create_claude_cli_persistent_agent(session_id)
             elif lm_type == "fuse_ai":
-                from ask_fuse_agent import create_fuse_agent
+                from agents.ask_fuse_agent import create_fuse_agent
                 agent = await create_fuse_agent()
             elif lm_type == "github_copilot_cli_persistent":
-                from ask_githubcopilot_cli_persistent import create_gh_cli_persistent_agent
+                from agents.ask_githubcopilot_cli_persistent import create_gh_cli_persistent_agent
                 agent = await create_gh_cli_persistent_agent(session_id)
             else:
-                from ask_githubcopilot_sdk_agent import create_gh_agent
+                from agents.ask_githubcopilot_sdk_agent import create_gh_agent
                 agent = await create_gh_agent(session_id)
             agents[agent_key] = agent
         return agent
@@ -300,26 +300,26 @@ def _provider_event_stream(agent, user_message: str, lm_type: str, session_id: s
     get_agent(): only the selected provider should pay their import cost.
     """
     if lm_type == "dvt_llms":
-        from ask_agent import invoke_model_stream
+        from agents.ask_agent import invoke_model_stream
         return invoke_model_stream(agent, user_message, session_id)
     if lm_type == "claude_agent":
-        from ask_claude_agent import invoke_claude_model_stream
+        from agents.ask_claude_agent import invoke_claude_model_stream
         return invoke_claude_model_stream(agent, user_message, session_id)
     if lm_type == "claude_sdk_agent":
-        from ask_claude_sdk_agent import invoke_claude_sdk_model_stream
+        from agents.ask_claude_sdk_agent import invoke_claude_sdk_model_stream
         return invoke_claude_sdk_model_stream(agent, user_message, session_id)
     if lm_type == "claude_cli_persistent":
-        from ask_claude_cli_persistent import invoke_claude_cli_persistent_model_stream
+        from agents.ask_claude_cli_persistent import invoke_claude_cli_persistent_model_stream
         return invoke_claude_cli_persistent_model_stream(
             agent, user_message, session_id
         )
     if lm_type == "fuse_ai":
-        from ask_fuse_agent import invoke_fuse_model_stream
+        from agents.ask_fuse_agent import invoke_fuse_model_stream
         return invoke_fuse_model_stream(agent, user_message, session_id)
     if lm_type == "github_copilot_cli_persistent":
-        from ask_githubcopilot_cli_persistent import invoke_gh_cli_persistent_model_stream
+        from agents.ask_githubcopilot_cli_persistent import invoke_gh_cli_persistent_model_stream
         return invoke_gh_cli_persistent_model_stream(agent, user_message, session_id)
-    from ask_githubcopilot_sdk_agent import invoke_gh_model_stream
+    from agents.ask_githubcopilot_sdk_agent import invoke_gh_model_stream
     return invoke_gh_model_stream(agent, user_message, session_id)
 
 
@@ -450,13 +450,13 @@ def setup_backend(app: FastAPI) -> None:
         print(f"\033[32mInterrupt received for session:\033[0m {session_id}", flush=True)
         lm_type = _normalize_lm_type(body.get("lm_type", "dvt_llms"))
         if lm_type == "dvt_llms":
-            from ask_agent import cancel_stream as cancel_agent_stream
+            from agents.ask_agent import cancel_stream as cancel_agent_stream
             cancel_agent_stream(session_id)
         elif lm_type == "claude_agent":
-            from ask_claude_agent import cancel_claude_stream
+            from agents.ask_claude_agent import cancel_claude_stream
             cancel_claude_stream(session_id)
         elif lm_type == "claude_sdk_agent":
-            from ask_claude_sdk_agent import cancel_claude_sdk_stream
+            from agents.ask_claude_sdk_agent import cancel_claude_sdk_stream
             agent = agents.get(("claude_sdk_agent", session_id))
             cancel_claude_sdk_stream(session_id)
             if agent is not None:
@@ -465,20 +465,20 @@ def setup_backend(app: FastAPI) -> None:
                 except Exception as e:
                     print(f"[claude-sdk] interrupt() failed: {e}", flush=True)
         elif lm_type == "claude_cli_persistent":
-            from ask_claude_cli_persistent import cancel_claude_cli_persistent_stream
+            from agents.ask_claude_cli_persistent import cancel_claude_cli_persistent_stream
             agent = agents.get(("claude_cli_persistent", session_id))
             if agent:
                 await cancel_claude_cli_persistent_stream(agent)
         elif lm_type == "fuse_ai":
-            from ask_fuse_agent import cancel_fuse_stream
+            from agents.ask_fuse_agent import cancel_fuse_stream
             cancel_fuse_stream(session_id)
         elif lm_type == "github_copilot":
-            from ask_githubcopilot_sdk_agent import cancel_gh_stream
+            from agents.ask_githubcopilot_sdk_agent import cancel_gh_stream
             agent = agents.get(("github_copilot", session_id))
             if agent:
                 await cancel_gh_stream(agent)
         elif lm_type == "github_copilot_cli_persistent":
-            from ask_githubcopilot_cli_persistent import cancel_gh_cli_persistent_stream
+            from agents.ask_githubcopilot_cli_persistent import cancel_gh_cli_persistent_stream
             agent = agents.get(("github_copilot_cli_persistent", session_id))
             if agent:
                 await cancel_gh_cli_persistent_stream(agent)
@@ -497,7 +497,7 @@ def setup_backend(app: FastAPI) -> None:
         if not request_id or action not in ("approve_once", "approve_all", "deny"):
             return JSONResponse(status_code=400, content={"error": "request_id and a valid action are required"})
 
-        from ask_githubcopilot_sdk_agent import resolve_gh_permission
+        from agents.ask_githubcopilot_sdk_agent import resolve_gh_permission
         resolved = resolve_gh_permission(session_id, request_id, action, feedback)
         if not resolved:
             return JSONResponse(
@@ -518,16 +518,16 @@ def setup_backend(app: FastAPI) -> None:
             raw_source = None
             try:
                 if lm_type == "github_copilot_cli_persistent":
-                    from ask_githubcopilot_cli_persistent import invoke_gh_cli_persistent_resume_stream
+                    from agents.ask_githubcopilot_cli_persistent import invoke_gh_cli_persistent_resume_stream
                     raw_source = invoke_gh_cli_persistent_resume_stream(session_id)
                 elif lm_type == "claude_cli_persistent":
-                    from ask_claude_cli_persistent import invoke_claude_cli_persistent_resume_stream
+                    from agents.ask_claude_cli_persistent import invoke_claude_cli_persistent_resume_stream
                     raw_source = invoke_claude_cli_persistent_resume_stream(session_id)
                 elif lm_type == "claude_sdk_agent":
-                    from ask_claude_sdk_agent import invoke_claude_sdk_resume_stream
+                    from agents.ask_claude_sdk_agent import invoke_claude_sdk_resume_stream
                     raw_source = invoke_claude_sdk_resume_stream(session_id)
                 else:
-                    from ask_githubcopilot_sdk_agent import invoke_gh_resume_stream
+                    from agents.ask_githubcopilot_sdk_agent import invoke_gh_resume_stream
                     raw_source = invoke_gh_resume_stream(session_id)
                 source = _data_stream_protocol(raw_source)
                 async for event in source:
