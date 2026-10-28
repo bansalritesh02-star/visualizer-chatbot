@@ -236,6 +236,25 @@ class PersistentAcpAgent:
     ) -> dict[str, str]:
         return os.environ.copy()
 
+    def _skills_dirs(self) -> list[Path]:
+        """Skill trees for this provider. Default: Copilot ``.github/skills``."""
+        return config.get_skills_dirs()
+
+    def _mcp_config_files(self) -> list[Path]:
+        """MCP config paths for logging / argv. Default: ``.vscode/mcp.json``."""
+        return config.get_mcp_config_files()
+
+    def _load_mcp_servers(self) -> dict[str, dict[str, Any]]:
+        """Merged MCP servers for argv and ``session/new``.
+
+        Default loads Copilot's workspace ``.vscode/mcp.json``. Subclasses
+        for other providers must override this so they do not hard-require
+        the Copilot path.
+        """
+        return custom_agents.merge_agent_mcp_servers(
+            config.load_mcp_servers(), self.custom_agent
+        )
+
     def _transform_prompt(self, prompt: str) -> str:
         return prompt
 
@@ -260,7 +279,7 @@ class PersistentAcpAgent:
         """Arguments for ``session/new``. Subclasses can swap the MCP list."""
         return {
             "cwd": str(workspace),
-            "mcpServers": _mcp_servers_as_acp(self.custom_agent),
+            "mcpServers": _mcp_servers_as_acp(servers=self._load_mcp_servers()),
         }
 
     # -- Properties ----------------------------------------------------------
@@ -278,11 +297,9 @@ class PersistentAcpAgent:
             raise RuntimeError(f"Persistent {self.provider_label} session is closed")
 
         workspace = Path(config.get_workspace_cwd())
-        skills_dirs = config.get_skills_dirs()
-        mcp_config_files = config.get_mcp_config_files()
-        mcp_servers = custom_agents.merge_agent_mcp_servers(
-            config.load_mcp_servers(), self.custom_agent
-        )
+        skills_dirs = self._skills_dirs()
+        mcp_config_files = self._mcp_config_files()
+        mcp_servers = self._load_mcp_servers()
 
         argv = self._build_argv(workspace, mcp_servers, skills_dirs)
         env = self._build_env(workspace, skills_dirs)

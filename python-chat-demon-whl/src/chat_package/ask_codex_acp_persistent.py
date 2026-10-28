@@ -146,12 +146,24 @@ class PersistentCodexAcpAgent(PersistentAcpAgent):
         self.cli_path = cli_path
         self._custom_agent_turn_count = 0
 
+    def _skills_dirs(self) -> list[Path]:
+        return config.get_codex_skills_dirs()
+
+    def _mcp_config_files(self) -> list[Path]:
+        return config.get_codex_mcp_config_files()
+
+    def _load_mcp_servers(self) -> dict[str, dict[str, Any]]:
+        return custom_agents.merge_agent_mcp_servers(
+            config.load_codex_mcp_servers(), self.custom_agent
+        )
+
     def _build_argv(
         self,
         workspace: Path,
         mcp_servers: dict[str, dict[str, Any]],
         skills_dirs: list[Path],
     ) -> list[str]:
+        del mcp_servers, skills_dirs
         if self.cli_path.endswith("npx") or os.path.basename(self.cli_path) == "npx":
             return [self.cli_path, "-y", "@agentclientprotocol/codex-acp"]
         return [self.cli_path]

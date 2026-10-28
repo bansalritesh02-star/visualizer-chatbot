@@ -395,6 +395,24 @@ class PersistentCursorCliAgent(PersistentAcpAgent):
         self.model = model
         self._turn_count = 0
 
+    def _skills_dirs(self) -> list[Path]:
+        return config.get_cursor_skills_dirs()
+
+    def _mcp_config_files(self) -> list[Path]:
+        return config.get_cursor_mcp_config_files()
+
+    def _load_mcp_servers(self) -> dict[str, dict[str, Any]]:
+        """Load ``.cursor/mcp.json``; missing file continues without MCP."""
+        if _env_flag("CURSOR_CLI_SKIP_MCP"):
+            return {}
+        return {
+            name: server_config
+            for name, server_config in load_cursor_mcp_servers(
+                self.custom_agent
+            ).items()
+            if server_config.get("enabled") is not False
+        }
+
     def _build_argv(
         self,
         workspace: Path,
@@ -420,16 +438,10 @@ class PersistentCursorCliAgent(PersistentAcpAgent):
         return argv
 
     def _session_new_params(self, workspace: Path) -> dict[str, Any]:
-        if _env_flag("CURSOR_CLI_SKIP_MCP"):
-            servers: dict[str, dict[str, Any]] = {}
-        else:
-            servers = {
-                name: {**server_config, "type": _mcp_transport(name, server_config)}
-                for name, server_config in load_cursor_mcp_servers(
-                    self.custom_agent
-                ).items()
-                if server_config.get("enabled") is not False
-            }
+        servers = {
+            name: {**server_config, "type": _mcp_transport(name, server_config)}
+            for name, server_config in self._load_mcp_servers().items()
+        }
         return {
             "cwd": str(workspace),
             "mcpServers": _mcp_servers_as_acp(servers=servers),
