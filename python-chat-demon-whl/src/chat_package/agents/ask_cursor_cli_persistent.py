@@ -4,8 +4,14 @@ One ``agent acp`` process per GUI session. Cursor's print mode either
 auto-approves (``--force``) or auto-denies, so it cannot ask the UI.
 The hidden ``acp`` command speaks Agent Client Protocol and sends
 ``session/request_permission``, which this backend forwards through
-``permission_bridge``. MCP comes from ``<workspace>/.cursor/mcp.json``;
-skills are exposed through a local plugin directory.
+``permission_bridge``.
+
+MCP is owned by the Cursor CLI itself: it loads
+``<workspace>/.cursor/mcp.json``, plus any ``mcp.json`` bundled in the
+local ``--plugin-dir`` (used when the workspace file is missing, or for
+custom-agent server extras). ACP ``session/new`` must not re-pass those
+same servers — that spawns a second stdio MCP process (e.g. duplicate
+``mcp_server.py``). Skills are exposed through the same plugin directory.
 """
 
 from __future__ import annotations
@@ -26,7 +32,6 @@ from .. import permission_bridge as pb
 from .acp_agent import (
     PersistentAcpAgent,
     RPC_TIMEOUT_SECONDS,
-    _mcp_servers_as_acp,
     _permission_option,
     resume_acp_stream,
 )
@@ -438,13 +443,12 @@ class PersistentCursorCliAgent(PersistentAcpAgent):
         return argv
 
     def _session_new_params(self, workspace: Path) -> dict[str, Any]:
-        servers = {
-            name: {**server_config, "type": _mcp_transport(name, server_config)}
-            for name, server_config in self._load_mcp_servers().items()
-        }
+        # Do not pass workspace/plugin MCP here. ``agent acp`` already loads
+        # ``.cursor/mcp.json`` and ``--plugin-dir``/mcp.json; repeating them
+        # in session/new double-spawns stdio servers (e.g. mcp_server.py).
         return {
             "cwd": str(workspace),
-            "mcpServers": _mcp_servers_as_acp(servers=servers),
+            "mcpServers": [],
         }
 
     def _transform_prompt(self, prompt: str) -> str:
