@@ -678,4 +678,32 @@ def setup_backend(app: FastAPI) -> None:
 
     @app.get("/health")
     async def health():
-        return {"status": "ok"}
+        """Liveness plus workspace agent prefs (``.q1atk/config.yaml``).
+
+        ``coding_agent`` is included here so the UI can use the same path that
+        already works in Qt WebEngine / Vite proxy setups.
+        """
+        from . import config
+
+        coding_agent = config.get_q1atk_coding_agent()
+        return {"status": "ok", "coding_agent": coding_agent}
+
+    @app.get("/api/agent-prefs")
+    async def api_agent_prefs():
+        """UI prefs from the design workspace (``.q1atk/config.yaml``)."""
+        from . import config
+
+        coding_agent = config.get_q1atk_coding_agent()
+        workspace = config.get_workspace_cwd()
+        print(
+            f"[agent-prefs] GET /api/agent-prefs "
+            f"workspace={workspace} coding_agent={coding_agent!r} "
+            f"(from .q1atk/config.yaml; None => full agent dropdown)",
+            flush=True,
+        )
+        return {"coding_agent": coding_agent}
+
+    # Compat alias; prefer /api/agent-prefs or /health.
+    @app.get("/workspace/agent-prefs")
+    async def workspace_agent_prefs():
+        return await api_agent_prefs()

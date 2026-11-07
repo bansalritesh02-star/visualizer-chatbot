@@ -8,10 +8,17 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 # Default model IDs per provider.
 DEFAULT_CLAUDE_MODEL: str = "claude-opus-4-8"
 DEFAULT_GH_MODEL: str = "gpt-5.6-sol"
 DEFAULT_CURSOR_MODEL: str = "composer-2.5"
+
+# Values accepted in ``<workspace>/.q1atk/config.yaml`` ``coding_agent``.
+Q1ATK_CODING_AGENTS: frozenset[str] = frozenset(
+    {"cursor", "github-copilot", "claude-code", "codex"}
+)
 
 # MCP_CONFIG_FILE: Path = Path(__file__).with_name("mcp.json")
 
@@ -52,8 +59,10 @@ __all__ = [
     "get_mcp_config_files",
     "get_skills_dir",
     "get_skills_dirs",
+    "get_q1atk_coding_agent",
     "get_workspace_cwd",
     "get_workspace_root",
+    "Q1ATK_CODING_AGENTS",
     "load_mcp_servers",
     "load_mcp_servers_from_files",
     "load_claude_mcp_servers",
@@ -68,6 +77,82 @@ __all__ = [
     "workspace_agents_dir",
     "workspace_root",
 ]
+
+
+# Cache keyed by resolved config path + mtime so /health polling stays quiet.
+_Q1ATK_CODING_AGENT_CACHE: dict[str, Any] = {
+    "path": None,
+    "mtime": None,
+    "value": None,
+}
+
+
+def get_q1atk_coding_agent() -> str | None:
+    """Return ``coding_agent`` from ``<workspace>/.q1atk/config.yaml``, if set.
+
+    Recognized values: ``cursor``, ``github-copilot``, ``claude-code``, ``codex``.
+    Missing ``.q1atk`` / file / field, or an unknown value, returns ``None`` so
+    the UI keeps the unrestricted agent dropdown.
+    """
+    config_path = workspace_root() / ".q1atk" / "config.yaml"
+    resolved = str(config_path.resolve()) if config_path.exists() else str(config_path)
+    mtime: float | None = None
+    if config_path.is_file():
+        try:
+            mtime = config_path.stat().st_mtime
+        except OSError:
+            mtime = None
+
+    cached_path = _Q1ATK_CODING_AGENT_CACHE.get("path")
+    cached_mtime = _Q1ATK_CODING_AGENT_CACHE.get("mtime")
+    if cached_path == resolved and cached_mtime == mtime:
+        return _Q1ATK_CODING_AGENT_CACHE.get("value")  # type: ignore[return-value]
+
+    value: str | None = None
+    if not config_path.is_file():
+        print(
+            f"[agent-prefs] no file at {config_path}; coding_agent=None "
+            "(full agent dropdown)",
+            flush=True,
+        )
+    else:
+        try:
+            data = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+        except (OSError, yaml.YAMLError) as exc:
+            print(f"[agent-prefs] could not read {config_path}: {exc}", flush=True)
+            data = None
+        if isinstance(data, dict):
+            raw = data.get("coding_agent")
+            if isinstance(raw, str):
+                candidate = raw.strip().lower()
+                if candidate in Q1ATK_CODING_AGENTS:
+                    value = candidate
+                    print(
+                        f"[agent-prefs] loaded coding_agent={value!r} from {config_path}",
+                        flush=True,
+                    )
+                else:
+                    print(
+                        f"[agent-prefs] ignoring unknown coding_agent={raw!r} "
+                        f"in {config_path}",
+                        flush=True,
+                    )
+            else:
+                print(
+                    f"[agent-prefs] {config_path} has no string coding_agent "
+                    f"(got {raw!r}); coding_agent=None",
+                    flush=True,
+                )
+        elif data is not None:
+            print(
+                f"[agent-prefs] {config_path} is not a mapping; coding_agent=None",
+                flush=True,
+            )
+
+    _Q1ATK_CODING_AGENT_CACHE["path"] = resolved
+    _Q1ATK_CODING_AGENT_CACHE["mtime"] = mtime
+    _Q1ATK_CODING_AGENT_CACHE["value"] = value
+    return value
 
 
 def get_workspace_cwd() -> str:

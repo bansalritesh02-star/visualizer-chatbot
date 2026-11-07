@@ -21,6 +21,8 @@ RESERVED_PREFIXES = (
     "resume",
     "health",
     "assets",
+    "workspace",
+    "models",
 )
 
 

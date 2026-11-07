@@ -20,13 +20,20 @@ import {
   generateSessionId,
 } from './messageHelpers'
 import { consumeSseResponse } from './sseProtocol'
-import { agentDisplayName } from '@/components/AgentSelection'
+import {
+  agentDisplayName,
+  defaultAgentForCodingAgent,
+  DEFAULT_AGENT,
+  type CodingAgent,
+} from '@/components/AgentSelection'
+import { useWorkspaceAgentPrefs } from '@/hooks/useWorkspaceAgentPrefs'
 import type { AgentOption, PermissionAction, PermissionRequestPayload, StreamEvent } from './types'
 
 type ChatStoreContextValue = {
   sessionId: string
   selectedAgent: AgentOption
   setSelectedAgent: (agent: AgentOption) => void
+  codingAgent: CodingAgent | null
   isRunning: boolean
   permissionQueue: PermissionRequestPayload[]
   respondToPermission: (
@@ -57,15 +64,23 @@ type VisualizerChatProviderProps = {
 export function VisualizerChatProvider({ children }: VisualizerChatProviderProps) {
   const [messages, setMessages] = useState<readonly ThreadMessageLike[]>([createGreetingMessage()])
   const [isRunning, setIsRunning] = useState(false)
-  const [selectedAgent, setSelectedAgent] = useState<AgentOption>('github_copilot')
+  const [selectedAgent, setSelectedAgent] = useState<AgentOption>(DEFAULT_AGENT)
   const [permissionQueue, setPermissionQueue] = useState<PermissionRequestPayload[]>([])
   const sessionIdRef = useRef(generateSessionId())
   const selectedAgentRef = useRef(selectedAgent)
   const controllerRef = useRef<AbortController | null>(null)
   const pendingEventsRef = useRef<StreamEvent[]>([])
   const frameRef = useRef<number | null>(null)
+  const { codingAgent } = useWorkspaceAgentPrefs()
 
   selectedAgentRef.current = selectedAgent
+
+  useEffect(() => {
+    if (codingAgent === undefined) {
+      return
+    }
+    setSelectedAgent(defaultAgentForCodingAgent(codingAgent))
+  }, [codingAgent])
 
   const clearPendingEvents = useCallback(() => {
     pendingEventsRef.current = []
@@ -244,6 +259,7 @@ export function VisualizerChatProvider({ children }: VisualizerChatProviderProps
       sessionId: sessionIdRef.current,
       selectedAgent,
       setSelectedAgent,
+      codingAgent: codingAgent ?? null,
       isRunning,
       permissionQueue,
       respondToPermission,
@@ -253,6 +269,7 @@ export function VisualizerChatProvider({ children }: VisualizerChatProviderProps
     }),
     [
       selectedAgent,
+      codingAgent,
       isRunning,
       permissionQueue,
       respondToPermission,

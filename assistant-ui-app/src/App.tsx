@@ -161,6 +161,7 @@ function ChatShell() {
   const {
     selectedAgent,
     setSelectedAgent,
+    codingAgent,
     clearChat,
     isRunning,
     permissionQueue,
@@ -216,6 +217,7 @@ function ChatShell() {
         onClearChat={clearChat}
         isWaiting={isRunning}
         healthStatus={healthStatus}
+        codingAgent={codingAgent}
       />
       <div className="aui-main">
         <Thread />

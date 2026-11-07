@@ -1,6 +1,6 @@
 import type { ConnectionState } from './chatTypes'
 import { AgentSelection } from './AgentSelection'
-import type { AgentOption } from './AgentSelection'
+import type { AgentOption, CodingAgent } from './AgentSelection'
 import type { HealthStatus } from '../hooks/useHealthCheck'
 
 type ChatHeaderProps = {
@@ -11,6 +11,7 @@ type ChatHeaderProps = {
   onSelectAgent: (agent: AgentOption) => void
   isWaiting: boolean
   healthStatus: HealthStatus
+  codingAgent?: CodingAgent | null
 }
 
 const HEALTH_LABEL: Record<HealthStatus, string> = {
@@ -26,6 +27,7 @@ export function ChatHeader({
   onSelectAgent,
   isWaiting,
   healthStatus,
+  codingAgent = null,
 }: ChatHeaderProps) {
   return (
     <div className="chat-header">
@@ -44,6 +46,7 @@ export function ChatHeader({
           selectedAgent={selectedAgent}
           onSelectAgent={onSelectAgent}
           disabled={isWaiting}
+          codingAgent={codingAgent}
         />
         <button className="clear-chat-btn" onClick={onClearChat} title="Clear chat">
           Clear

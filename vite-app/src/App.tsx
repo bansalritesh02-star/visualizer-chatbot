@@ -4,10 +4,16 @@ import { MessageComposer } from './components/MessageComposer.tsx'
 import { MessageList } from './components/MessageList.tsx'
 import { PermissionPrompt } from './components/PermissionPrompt.tsx'
 import type { AssistantMessage, Message, MessageSegment, PermissionRequestPayload, StreamEvent, ToolCallSegment } from './components/chatTypes'
-import { agentDisplayName, type AgentOption } from './components/AgentSelection'
+import {
+  agentDisplayName,
+  defaultAgentForCodingAgent,
+  DEFAULT_AGENT,
+  type AgentOption,
+} from './components/AgentSelection'
 import { useChatStream } from './hooks/useChatStream'
 import { useChatSocket } from './hooks/useChatSocket'
 import { useHealthCheck } from './hooks/useHealthCheck'
+import { useWorkspaceAgentPrefs } from './hooks/useWorkspaceAgentPrefs'
 import './App.css'
 
 let nextMessageId = 0
@@ -394,7 +400,7 @@ function App() {
   const [messages, setMessages] = useState<Message[]>([
     createAssistantMessage({ segments: [createTextSegment('Hello! I am the Visualizer assistant. How can I help you today?')] }),
   ])
-  const [selectedAgent, setSelectedAgent] = useState<AgentOption>('github_copilot')
+  const [selectedAgent, setSelectedAgent] = useState<AgentOption>(DEFAULT_AGENT)
   const [streamMode] = useState(true)
   const [theme, setTheme] = useState<ThemeMode>(initialVisualizerTheme.mode)
   const [themeColors, setThemeColors] = useState<Record<string, string>>(initialVisualizerTheme.colors)
@@ -404,6 +410,14 @@ function App() {
   const pendingStreamEventsRef = useRef<StreamEvent[]>([])
   const streamFrameRef = useRef<number | null>(null)
   const [permissionQueue, setPermissionQueue] = useState<PermissionRequestPayload[]>([])
+  const { codingAgent } = useWorkspaceAgentPrefs()
+
+  useEffect(() => {
+    if (codingAgent === undefined) {
+      return
+    }
+    setSelectedAgent(defaultAgentForCodingAgent(codingAgent))
+  }, [codingAgent])
 
   useEffect(() => {
     const handleVisualizerThemeChange = (event: Event) => {
@@ -580,6 +594,7 @@ function App() {
         onSelectAgent={setSelectedAgent}
         isWaiting={isWaiting}
         healthStatus={healthStatus}
+        codingAgent={codingAgent ?? null}
       />
       <MessageList messages={messages} isWaiting={isWaiting} progressText={progressText} agentLabel={agentDisplayName(selectedAgent)} />
       {permissionQueue[0] && (

@@ -1,5 +1,5 @@
 import type { HealthStatus } from '@/hooks/useHealthCheck'
-import { AgentSelection } from '@/components/AgentSelection'
+import { AgentSelection, type CodingAgent } from '@/components/AgentSelection'
 import type { AgentOption } from '@/runtime/types'
 
 type ChatHeaderProps = {
@@ -8,6 +8,7 @@ type ChatHeaderProps = {
   onClearChat: () => void
   isWaiting: boolean
   healthStatus: HealthStatus
+  codingAgent?: CodingAgent | null
 }
 
 export function ChatHeader({
@@ -16,6 +17,7 @@ export function ChatHeader({
   onClearChat,
   isWaiting,
   healthStatus,
+  codingAgent = null,
 }: ChatHeaderProps) {
   return (
     <header className="aui-header">
@@ -28,7 +30,12 @@ export function ChatHeader({
         <h1 className="aui-header-title">Visualizer Chat (assistant-ui)</h1>
       </div>
       <div className="aui-header-right">
-        <AgentSelection selectedAgent={selectedAgent} onSelectAgent={onSelectAgent} disabled={isWaiting} />
+        <AgentSelection
+          selectedAgent={selectedAgent}
+          onSelectAgent={onSelectAgent}
+          disabled={isWaiting}
+          codingAgent={codingAgent}
+        />
         <button
           type="button"
           className="aui-header-btn"
