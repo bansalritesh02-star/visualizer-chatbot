@@ -36,7 +36,7 @@ def parse_args(argv=None):
     subparsers = parser.add_subparsers(dest="command", required=True)
     start_parser = subparsers.add_parser("start", help="Launch qsim with the Visualizer chatbot plugin.")
     start_parser.add_argument(
-        "-fresh",
+        "--fresh",
         action="store_true",
         help="Ignore cached design binary/wave database/simulator choices and prompt again.",
     )
@@ -191,12 +191,17 @@ def cmd_kill(argv=None):
 
 
 def main(argv=None):
-    args = parse_args(argv)
-    if args.command == "start":
-        return cmd_start(args)
-    if args.command == "kill":
-        return cmd_kill()
-    return 1
+    try:
+        args = parse_args(argv)
+        if args.command == "start":
+            return cmd_start(args)
+        if args.command == "kill":
+            return cmd_kill()
+        return 1
+    except KeyboardInterrupt:
+        print(RESET, end="", flush=True)
+        print("\nAborted.")
+        return 130
 
 
 if __name__ == "__main__":
