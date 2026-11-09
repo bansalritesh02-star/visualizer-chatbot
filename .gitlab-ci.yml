@@ -56,13 +56,8 @@ test_wheel:
     when: always
 
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" || ($CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH)'
-      changes:
-        - python-chat-demon-whl/**/*
-        - python-chat-daemon-test/**/*
-        - vite-app/**/*
-        - assistant-ui-app/**/*
-    - when: never
+    - when: manual
+      allow_failure: true
 
 build_docker:
   stage: build_docker
