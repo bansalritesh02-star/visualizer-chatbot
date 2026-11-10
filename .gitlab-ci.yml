@@ -3,6 +3,7 @@
 stages:
   - build_wheel
   - test_wheel
+  - publish_package
   - build_docker
 
 build_wheel:
@@ -58,6 +59,57 @@ test_wheel:
   rules:
     - when: manual
       allow_failure: true
+
+publish_python_package:
+  stage: publish_package
+  image: python:3.11-slim-bookworm
+
+  needs:
+    - job: build_wheel
+      artifacts: true
+
+  script:
+    - |
+      VERSION_CHANGED="$(python3 - <<'PY'
+      import os
+      import subprocess
+      import tomllib
+      from pathlib import Path
+
+      manifest = "python-chat-demon-whl/pyproject.toml"
+      current_version = tomllib.loads(Path(manifest).read_text())["project"]["version"]
+      before_sha = os.environ.get("CI_COMMIT_BEFORE_SHA", "")
+
+      if not before_sha or before_sha == "0" * len(before_sha):
+          print("false")
+      else:
+          previous_manifest = subprocess.run(
+              ["git", "show", f"{before_sha}:{manifest}"],
+              check=True,
+              capture_output=True,
+              text=True,
+          ).stdout
+          previous_version = tomllib.loads(previous_manifest)["project"]["version"]
+          print(str(current_version != previous_version).lower())
+      PY
+      )"
+      if [ "$VERSION_CHANGED" != "true" ]; then
+        echo "Package version is unchanged; skipping registry upload."
+        exit 0
+      fi
+
+      python3 -m pip install --no-cache-dir twine
+      TWINE_USERNAME=gitlab-ci-token \
+      TWINE_PASSWORD="$CI_JOB_TOKEN" \
+      python3 -m twine upload \
+        --non-interactive \
+        --repository-url "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/pypi" \
+        python-chat-demon-whl/dist/*
+
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      changes:
+        - python-chat-demon-whl/pyproject.toml
 
 build_docker:
   stage: build_docker
