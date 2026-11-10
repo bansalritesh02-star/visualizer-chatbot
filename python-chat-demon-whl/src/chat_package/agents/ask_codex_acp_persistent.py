@@ -142,7 +142,9 @@ class PersistentCodexAcpAgent(PersistentAcpAgent):
         cli_path: str,
         custom_agent: custom_agents.CustomAgentProfile | None = None,
     ) -> None:
-        super().__init__(session_id, custom_agent)
+        super().__init__(
+            session_id, custom_agent, lm_type="codex_acp_persistent"
+        )
         self.cli_path = cli_path
         self._custom_agent_turn_count = 0
 
@@ -306,4 +308,15 @@ def resolve_codex_acp_persistent_permission(
     action: str,
     feedback: str | None = None,
 ) -> bool:
-    return pb.resolve_permission(session_id, request_id, action, feedback)
+    return StreamingAgentBase.resolve_permission_for_session(
+        session_id, request_id, action, feedback
+    )
+
+
+from .agent_factory import register_agent_type
+
+async def create_agent(session_id: str) -> PersistentCodexAcpAgent:
+    return await create_codex_acp_persistent_agent(session_id)
+
+
+register_agent_type("codex_acp_persistent", create_agent)

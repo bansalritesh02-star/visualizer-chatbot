@@ -34,6 +34,7 @@ from claude_agent_sdk.types import StreamEvent
 from .. import permission_bridge as pb
 from .. import config
 from .. import custom_agents
+from .agent_base import AgentSession, StreamingAgentBase
 from ..tool_events import extract_tool_output, tool_call_event, tool_result_event
 
 load_dotenv(dotenv_path=Path(__file__).parent / ".env")
@@ -155,14 +156,14 @@ def _make_can_use_tool(session_id: str):
         # permission_bridge.EXEMPT_MCP_SERVERS. Deliberately no server_name
         # override here: only tools whose name matches the mcp__<server>__
         # convention should be exempted, not every tool.
-        if pb.is_exempt_tool(tool_name):
+        if StreamingAgentBase.is_exempt_tool(tool_name):
             return PermissionResultAllow()
 
         if tool_name == "AskUserQuestion":
             questions = tool_input.get("questions")
             if not isinstance(questions, list):
                 questions = []
-            decision = await pb.request_permission(
+            decision = await StreamingAgentBase.request_permission_for_session(
                 session_id,
                 {
                     "kind": "ask_user_question",
@@ -172,7 +173,7 @@ def _make_can_use_tool(session_id: str):
                     "intention": "Claude needs your input to continue",
                 },
             )
-            if not pb.is_approved(decision):
+            if not StreamingAgentBase.is_permission_approved(decision):
                 return PermissionResultDeny(
                     message=decision.get("feedback")
                     or "User dismissed the question."
@@ -195,8 +196,10 @@ def _make_can_use_tool(session_id: str):
         }
         if context.description:
             payload["description"] = context.description
-        decision = await pb.request_permission(session_id, payload)
-        if pb.is_approved(decision):
+        decision = await StreamingAgentBase.request_permission_for_session(
+            session_id, payload
+        )
+        if StreamingAgentBase.is_permission_approved(decision):
             return PermissionResultAllow(updated_input=tool_input)
         return PermissionResultDeny(message=decision.get("feedback") or "User denied the request.")
 
@@ -206,8 +209,8 @@ def _make_can_use_tool(session_id: str):
 async def create_claude_sdk_agent(
     session_id: str = "default",
     custom_agent: custom_agents.CustomAgentProfile | None = None,
-) -> ClaudeSDKClient:
-    """Create a ClaudeSDKClient session with MCP + progressive skills."""
+) -> ClaudeSdkAgent:
+    """Create a ClaudeSdkAgent wrapping a ClaudeSDKClient with MCP + progressive skills."""
     selected_agent = (
         custom_agent
         if custom_agent is not None
@@ -270,7 +273,11 @@ async def create_claude_sdk_agent(
 
     client = ClaudeSDKClient(options=options)
     await client.connect()
-    return client
+    return ClaudeSdkAgent(
+        client,
+        gui_session_id=session_id,
+        custom_agent=selected_agent,
+    )
 
 
 def _extract_stream_content(event: dict) -> tuple[str, str] | None:
@@ -306,48 +313,44 @@ def _tool_display(block: ToolUseBlock) -> str:
     return name
 
 
-# session_id -> {"queue", "task"} for a turn that was suspended (see
-# permission_bridge's "_stream_end" sentinel) while a permission decision was
-# pending. Resumed via invoke_claude_sdk_resume_stream.
-_suspended_claude_sdk_streams: dict[str, dict] = {}
+class ClaudeSdkAgent(StreamingAgentBase):
+    """Wrapper around ``ClaudeSDKClient`` conforming to ``StreamingAgentBase``."""
 
+    def __init__(
+        self,
+        client: ClaudeSDKClient,
+        *,
+        gui_session_id: str = "default",
+        custom_agent: custom_agents.CustomAgentProfile | None = None,
+    ) -> None:
+        session = AgentSession(
+            gui_session_id=gui_session_id,
+            lm_type="claude_sdk_agent",
+            custom_agent=custom_agent,
+        )
+        super().__init__(session)
+        self.client = client
+        self._cancel_event: asyncio.Event | None = None
 
-def _cleanup_suspended_claude_sdk_stream(session_id: str) -> None:
-    """Clean up any stale suspended stream state for a session."""
-    state = _suspended_claude_sdk_streams.pop(session_id, None)
-    if state is None:
-        return
-    queue = state.get("queue")
-    if queue is not None:
-        pb.unregister_stream_queue(session_id, queue)
+    async def _run_turn(self, prompt: str, done: asyncio.Future) -> None:
+        self.__class__.cleanup_suspended_stream(self.gui_session_id)
 
+        cancel_event = asyncio.Event()
+        self._cancel_event = cancel_event
+        _cancel_events[self.gui_session_id] = cancel_event
 
-async def _invoke_model_stream(client: ClaudeSDKClient, prompt: str, session_id: str):
-    _cleanup_suspended_claude_sdk_stream(session_id)
-
-    cancel_event = asyncio.Event()
-    _cancel_events[session_id] = cancel_event
-
-    # Bridge queue: the can_use_tool callback (registered per-session in
-    # create_claude_sdk_agent) pushes "permission_request" events into this
-    # queue so they interleave correctly with the SDK's own message stream
-    # regardless of which asyncio task the SDK invokes the callback from.
-    queue: asyncio.Queue = asyncio.Queue()
-    pb.register_stream_queue(session_id, queue)
-
-    async def _run() -> None:
         saw_text_delta = False
         saw_reasoning_delta = False
         try:
-            await client.query(prompt, session_id=session_id)
+            await self.client.query(prompt, session_id=self.gui_session_id)
 
-            async for message in client.receive_response():
+            async for message in self.client.receive_response():
                 if cancel_event.is_set():
                     try:
-                        await client.interrupt()
+                        await self.client.interrupt()
                     except Exception as exc:
                         print(f"[claude-sdk] interrupt() failed: {exc}", flush=True)
-                    await queue.put({"type": "interrupted", "content": ""})
+                    self.emit_interrupted()
                     return
 
                 if isinstance(message, StreamEvent):
@@ -356,28 +359,25 @@ async def _invoke_model_stream(client: ClaudeSDKClient, prompt: str, session_id:
                         kind, content = extracted
                         if kind == "text":
                             saw_text_delta = True
+                            self.emit_text(content)
                         else:
                             saw_reasoning_delta = True
-                        await queue.put({"type": kind, "content": content})
+                            self.emit_reasoning(content)
                     continue
 
                 if isinstance(message, AssistantMessage):
                     for block in message.content:
                         if isinstance(block, ToolUseBlock):
-                            await queue.put(
-                                tool_call_event(
-                                    tool_call_id=str(block.id),
-                                    name=str(block.name),
-                                    title=_tool_display(block),
-                                    arguments=block.input,
-                                )
+                            self.emit_tool_call(
+                                tool_call_id=str(block.id),
+                                name=str(block.name),
+                                title=_tool_display(block),
+                                arguments=block.input,
                             )
                         elif isinstance(block, ThinkingBlock) and not saw_reasoning_delta and block.thinking:
-                            # Fallback when partial stream events are unavailable.
-                            await queue.put({"type": "reasoning", "content": block.thinking})
+                            self.emit_reasoning(block.thinking)
                         elif isinstance(block, TextBlock) and not saw_text_delta and block.text:
-                            # Fallback when partial stream events are unavailable.
-                            await queue.put({"type": "text", "content": block.text})
+                            self.emit_text(block.text)
                     continue
 
                 if isinstance(message, UserMessage) and isinstance(message.content, list):
@@ -387,93 +387,64 @@ async def _invoke_model_stream(client: ClaudeSDKClient, prompt: str, session_id:
                                 block.content,
                                 getattr(message, "tool_use_result", None),
                             )
-                            await queue.put(
-                                tool_result_event(
-                                    tool_call_id=str(block.tool_use_id),
-                                    output=output,
-                                    error=output if block.is_error else None,
-                                )
+                            self.emit_tool_result(
+                                tool_call_id=str(block.tool_use_id),
+                                output=output,
+                                error=output if block.is_error else None,
                             )
                     continue
 
                 if isinstance(message, ResultMessage):
                     if message.is_error:
-                        await queue.put({
-                            "type": "error",
-                            "content": message.result or message.subtype or "SDK error",
-                        })
+                        self.emit_error(
+                            message.result or message.subtype or "SDK error"
+                        )
                     return
         except Exception as e:
-            await queue.put({"type": "error", "content": str(e)})
+            self.emit_error(str(e))
+            if not done.done():
+                done.set_exception(e)
         finally:
-            await queue.put(None)  # sentinel — signals the generator to stop
+            self._cancel_event = None
+            _cancel_events.pop(self.gui_session_id, None)
+            if not done.done():
+                done.set_result(None)
 
-    task = asyncio.create_task(_run())
-    suspended = False
-    try:
-        while True:
-            item = await queue.get()
-            if item is None:
-                break
-            if item.get("type") == "_stream_end":
-                suspended = True
-                _suspended_claude_sdk_streams[session_id] = {
-                    "queue": queue,
-                    "task": task,
-                }
-                print(
-                    f"[claude-sdk] stream suspended for permission approval "
-                    f"(session {session_id})",
-                    flush=True,
-                )
-                return
-            yield item
-    finally:
-        if not suspended:
-            pb.unregister_stream_queue(session_id, queue)
-            _cancel_events.pop(session_id, None)
-            if not task.done():
-                task.cancel()
-                try:
-                    await task
-                except (asyncio.CancelledError, Exception):
-                    pass
+    async def cancel(self) -> None:
+        if self._cancel_event is not None:
+            self._cancel_event.set()
+            print(
+                f"[claude-sdk] Interrupt requested for session "
+                f"'{self.gui_session_id}'",
+                flush=True,
+            )
+
+    async def close(self) -> None:
+        if not self.session.mark_closed():
+            return
+        try:
+            await self.client.disconnect()
+        except Exception as exc:
+            print(f"[claude-sdk] disconnect error: {exc}", flush=True)
 
 
-async def _resume_model_stream(session_id: str):
-    """Resume yielding events after a permission decision for the given session."""
-    state = _suspended_claude_sdk_streams.pop(session_id, None)
-    if state is None:
-        raise RuntimeError(f"No suspended stream found for session {session_id}")
-
-    queue: asyncio.Queue = state["queue"]
-    task: asyncio.Task = state["task"]
-    suspended = False
-    try:
-        while True:
-            item = await queue.get()
-            if item is None:
-                break
-            if item.get("type") == "_stream_end":
-                suspended = True
-                _suspended_claude_sdk_streams[session_id] = state
-                return
-            yield item
-    finally:
-        if not suspended:
-            pb.unregister_stream_queue(session_id, queue)
-            _cancel_events.pop(session_id, None)
-            if not task.done():
-                task.cancel()
-                try:
-                    await task
-                except (asyncio.CancelledError, Exception):
-                    pass
+def _cleanup_suspended_claude_sdk_stream(session_id: str) -> None:
+    StreamingAgentBase.cleanup_suspended_stream(session_id)
 
 
-async def _invoke_model(client: ClaudeSDKClient, prompt: str, session_id: str) -> str:
+async def invoke_claude_sdk_model_stream(agent: ClaudeSdkAgent, prompt: str, session_id: str):
+    async for event in agent.stream_prompt(prompt):
+        yield event
+
+
+async def invoke_claude_sdk_resume_stream(session_id: str):
+    async for event in StreamingAgentBase.resume_stream(session_id):
+        yield event
+
+
+async def _invoke_model(agent: ClaudeSdkAgent, prompt: str, session_id: str) -> str:
     parts: list[str] = []
-    async for event in _invoke_model_stream(client, prompt, session_id):
+    async for event in agent.stream_prompt(prompt):
         if event["type"] == "text":
             parts.append(event["content"])
         elif event["type"] == "error":
@@ -481,27 +452,15 @@ async def _invoke_model(client: ClaudeSDKClient, prompt: str, session_id: str) -
     return "".join(parts)
 
 
-
-async def invoke_claude_sdk_model_stream(agent, prompt: str, session_id: str):
-    async for token in _invoke_model_stream(agent, prompt, session_id):
-        yield token
-
-
-async def invoke_claude_sdk_resume_stream(session_id: str):
-    async for token in _resume_model_stream(session_id):
-        yield token
-
-
 async def invoke_claude_sdk_model_websocket(
-    websocket: WebSocket, agent, prompt: str, session_id: str
+    websocket: WebSocket, agent: ClaudeSdkAgent, prompt: str, session_id: str
 ):
     result = await _invoke_model(agent, prompt, session_id)
     await websocket.send_json({"type": "text", "content": result})
 
 
 async def main():
-    client = await create_claude_sdk_agent()
-    session_id = "cli-session"
+    agent = await create_claude_sdk_agent(session_id="cli-session")
     print("Claude Agent SDK with progressive skills. Type 'exit' to quit.")
     try:
         while True:
@@ -511,7 +470,7 @@ async def main():
             if prompt.lower() in {"exit", "quit"}:
                 break
             print("Assistant: ", end="", flush=True)
-            async for event in invoke_claude_sdk_model_stream(client, prompt, session_id):
+            async for event in agent.stream_prompt(prompt):
                 if event["type"] == "text":
                     print(event["content"], end="", flush=True)
                 elif event["type"] == "tool_call":
@@ -520,8 +479,17 @@ async def main():
                     print(f"\n[error: {event['content']}]", flush=True)
             print()
     finally:
-        await client.disconnect()
+        await agent.close()
 
 
 if __name__ == "__main__":
     asyncio.run(main())
+
+
+from .agent_factory import register_agent_type
+
+async def create_agent(session_id: str) -> ClaudeSdkAgent:
+    return await create_claude_sdk_agent(session_id)
+
+
+register_agent_type("claude_sdk_agent", create_agent)

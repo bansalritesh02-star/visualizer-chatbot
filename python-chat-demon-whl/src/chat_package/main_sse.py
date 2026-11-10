@@ -4,9 +4,10 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from .agents.agent_base import agent_log_lifespan
 from .backend import setup_backend
 
-app = FastAPI()
+app = FastAPI(lifespan=agent_log_lifespan)
 
 app.add_middleware(
     CORSMiddleware,

@@ -1,6 +1,7 @@
 import traceback
 import uvicorn
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from .agents.agent_base import agent_log_lifespan
 #from ask import invoke_model, invoke_model_stream
 #from ask_langraph import invoke_model_stream
 from .agents.ask_githubcopilot_sdk_agent import (
@@ -9,7 +10,7 @@ from .agents.ask_githubcopilot_sdk_agent import (
     register_gh_websocket,
     unregister_gh_websocket,
 )
-app = FastAPI()
+app = FastAPI(lifespan=agent_log_lifespan)
 
 @app.websocket("/chat/{session_id}")
 async def chat(websocket: WebSocket, session_id: str):

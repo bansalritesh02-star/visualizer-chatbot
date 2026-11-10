@@ -6,11 +6,13 @@ from collections import OrderedDict
 from fastapi import WebSocket
 from dotenv import load_dotenv
 from pathlib import Path
+from typing import Any
 from mcp.client.sse import sse_client
 from mcp import ClientSession
 
 from .. import permission_bridge as pb
 from .. import config
+from .agent_base import AgentSession, StreamingAgentBase
 
 load_dotenv(dotenv_path=Path(__file__).parent / ".env")
 
@@ -347,7 +349,7 @@ async def _run_tool_with_permission(
     since they're scoped to the running Visualizer app, not arbitrary shell/
     file access - see permission_bridge.EXEMPT_MCP_SERVERS.
     """
-    needs_permission = tool_name != "read_skill" and not pb.is_exempt_tool(
+    needs_permission = tool_name != "read_skill" and not StreamingAgentBase.is_exempt_tool(
         tool_name, server_name="questa-visualizer-service"
     )
     if needs_permission:
@@ -357,8 +359,10 @@ async def _run_tool_with_permission(
             "tool_input": tool_input,
             "intention": _tool_display_name(tool_name, tool_input),
         }
-        decision = await pb.request_permission(session_id, payload)
-        if not pb.is_approved(decision):
+        decision = await StreamingAgentBase.request_permission_for_session(
+            session_id, payload
+        )
+        if not StreamingAgentBase.is_permission_approved(decision):
             feedback = decision.get("feedback") or "User denied the request."
             return f"Permission denied: {feedback}"
 
@@ -389,7 +393,7 @@ async def _invoke_model_stream(client, prompt: str, session_id: str):
     queue: asyncio.Queue[dict | None] = asyncio.Queue()
     # Lets _run_tool_with_permission push "permission_request" events into
     # this same stream so the front-end can prompt for approval mid-turn.
-    pb.register_stream_queue(session_id, queue)
+    StreamingAgentBase.register_permission_stream_queue(session_id, queue)
 
     async def _run() -> None:
         try:
@@ -463,14 +467,37 @@ async def _invoke_model_stream(client, prompt: str, session_id: str):
                 break
             yield item
     finally:
-        pb.unregister_stream_queue(session_id, queue)
+        StreamingAgentBase.unregister_permission_stream_queue(session_id, queue)
         _cancel_events.pop(session_id, None)
-        if not task.done():
-            task.cancel()
-            try:
-                await task
-            except (asyncio.CancelledError, Exception):
-                pass
+
+
+class ClaudeAgent(StreamingAgentBase):
+    def __init__(self, client: anthropic.AsyncAnthropic, session_id: str) -> None:
+        super().__init__(AgentSession(gui_session_id=session_id, lm_type="claude_agent"))
+        self.client = client
+
+    async def _run_turn(self, prompt: str, done: asyncio.Future) -> None:
+        try:
+            async for event in _invoke_model_stream(
+                self.client, prompt, self.gui_session_id
+            ):
+                self._dispatch_event(event)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            self.emit_error(str(exc))
+        finally:
+            if not done.done():
+                done.set_result(None)
+
+    async def cancel(self) -> None:
+        cancel_claude_stream(self.gui_session_id)
+
+    async def close(self) -> None:
+        if not self.session.mark_closed():
+            return
+        cancel_claude_stream(self.gui_session_id)
+        self.cleanup_suspended_stream(self.gui_session_id)
 
 
 async def _invoke_model(client, prompt: str, session_id: str) -> str:
@@ -546,3 +573,13 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
+
+
+async def create_agent(session_id: str) -> ClaudeAgent:
+    client = await create_claude_agent()
+    return ClaudeAgent(client, session_id)
+
+
+from .agent_factory import register_agent_type
+
+register_agent_type("claude_agent", create_agent)

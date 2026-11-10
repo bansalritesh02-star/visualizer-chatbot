@@ -1,13 +1,13 @@
 import os
 import asyncio
-from typing import Literal
+from typing import Any, Literal
 from dotenv import load_dotenv
 from pathlib import Path
 
 from dataclasses import dataclass
 from collections import defaultdict
 
-from langchain.agents import create_agent
+from langchain.agents import create_agent as create_langchain_agent
 from langchain.chat_models import init_chat_model
 from langchain_core.messages import SystemMessage, HumanMessage
 from langchain_core.tools import StructuredTool
@@ -22,6 +22,7 @@ from fastapi import WebSocket
 
 from .. import permission_bridge as pb
 from .. import config
+from .agent_base import AgentSession, StreamingAgentBase
 
 # Per-session cancel events.  Set by cancel_stream() to interrupt an
 # in-flight _invoke_model_stream() call gracefully.
@@ -261,7 +262,7 @@ async def create_my_agent(session_id: str = "default"):
     workspace = config.get_workspace_cwd()
     print(f"[dvt-llms] cwd={workspace}; skills={skills_dir}", flush=True)
     backend = FilesystemBackend(root_dir=workspace, virtual_mode=False)
-    agent = create_agent(model=model,
+    agent = create_langchain_agent(model=model,
                         tools=tools,
                         system_prompt='''
                         You are an agent—keep going until the user's query is completely resolved before ending your turn. ONLY stop if solved or genuinely blocked.
@@ -397,6 +398,35 @@ async def invoke_model_stream(agent, prompt: str, session_id: str):
     async for token in _invoke_model_stream(agent, prompt, session_id):
         yield token
 
+
+class DvtLlmAgent(StreamingAgentBase):
+    def __init__(self, agent: Any, session_id: str) -> None:
+        super().__init__(AgentSession(gui_session_id=session_id, lm_type="dvt_llms"))
+        self.agent = agent
+
+    async def _run_turn(self, prompt: str, done: asyncio.Future) -> None:
+        try:
+            async for event in invoke_model_stream(
+                self.agent, prompt, self.gui_session_id
+            ):
+                self._dispatch_event(event)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            self.emit_error(str(exc))
+        finally:
+            if not done.done():
+                done.set_result(None)
+
+    async def cancel(self) -> None:
+        cancel_stream(self.gui_session_id)
+
+    async def close(self) -> None:
+        if not self.session.mark_closed():
+            return
+        cancel_stream(self.gui_session_id)
+        self.cleanup_suspended_stream(self.gui_session_id)
+
 # This function can be called with WebSockets (non-streaming — sends full response at once).
 async def invoke_model_websocket(websocket: WebSocket, agent, prompt: str, session_id: str):
     result = await _invoke_model(agent, prompt, session_id)
@@ -406,7 +436,7 @@ async def main():
     agent = await create_my_agent()
     session_id = "cli-session"
     # Auto-approve all tool calls in CLI mode (no transport to ask user)
-    pb._session_bypass_all[session_id] = True
+    StreamingAgentBase.set_permission_bypass(session_id, True)
     print("Chat started. Type 'exit' or 'quit' to stop.")
 
     while True:
@@ -423,3 +453,14 @@ async def main():
 if __name__ == "__main__":
     asyncio.run(main())
     print("Agent invoked successfully.")
+
+
+async def create_agent(session_id: str) -> DvtLlmAgent:
+    # this is a Langchain based Agent.
+    agent = await create_my_agent(session_id)
+    return DvtLlmAgent(agent, session_id)
+
+
+from .agent_factory import register_agent_type
+
+register_agent_type("dvt_llms", create_agent)

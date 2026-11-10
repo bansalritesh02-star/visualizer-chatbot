@@ -6,6 +6,7 @@ import argparse
 import httpx
 from collections import OrderedDict
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 from fastapi import WebSocket
 from langchain.chat_models import init_chat_model
@@ -16,6 +17,7 @@ from mcp import ClientSession
 
 from .. import permission_bridge as pb
 from .. import config
+from .agent_base import AgentSession, StreamingAgentBase
 
 load_dotenv(dotenv_path=Path(__file__).parent / ".env")
 
@@ -475,7 +477,7 @@ async def _run_tool_with_permission(
     Visualizer app, not arbitrary shell/file access - see
     permission_bridge.EXEMPT_MCP_SERVERS.
     """
-    needs_permission = tool_name != "read_skill" and not pb.is_exempt_tool(
+    needs_permission = tool_name != "read_skill" and not StreamingAgentBase.is_exempt_tool(
         tool_name, server_name="questa-visualizer-service"
     )
     if needs_permission:
@@ -485,8 +487,10 @@ async def _run_tool_with_permission(
             "tool_input": tool_input,
             "intention": _fuse_tool_display(tool_name, tool_input),
         }
-        decision = await pb.request_permission(session_id, payload)
-        if not pb.is_approved(decision):
+        decision = await StreamingAgentBase.request_permission_for_session(
+            session_id, payload
+        )
+        if not StreamingAgentBase.is_permission_approved(decision):
             feedback = decision.get("feedback") or "User denied the request."
             return f"Permission denied: {feedback}"
 
@@ -510,7 +514,7 @@ async def _invoke_fuse_stream(model, prompt: str, session_id: str):
     queue: asyncio.Queue[dict | None] = asyncio.Queue()
     # Lets _run_tool_with_permission push "permission_request" events into
     # this same stream so the front-end can prompt for approval mid-turn.
-    pb.register_stream_queue(session_id, queue)
+    StreamingAgentBase.register_permission_stream_queue(session_id, queue)
 
     async def _run() -> None:
         try:
@@ -571,7 +575,7 @@ async def _invoke_fuse_stream(model, prompt: str, session_id: str):
                 break
             yield item
     finally:
-        pb.unregister_stream_queue(session_id, queue)
+        StreamingAgentBase.unregister_permission_stream_queue(session_id, queue)
         _cancel_events.pop(session_id, None)
         if not task.done():
             task.cancel()
@@ -612,6 +616,35 @@ async def _invoke_fuse(model, prompt: str, session_id: str) -> str:
 async def invoke_fuse_model_stream(model, prompt: str, session_id: str):
     async for event in _invoke_fuse_stream(model, prompt, session_id):
         yield event
+
+
+class FuseAgent(StreamingAgentBase):
+    def __init__(self, model: Any, session_id: str) -> None:
+        super().__init__(AgentSession(gui_session_id=session_id, lm_type="fuse_ai"))
+        self.model = model
+
+    async def _run_turn(self, prompt: str, done: asyncio.Future) -> None:
+        try:
+            async for event in invoke_fuse_model_stream(
+                self.model, prompt, self.gui_session_id
+            ):
+                self._dispatch_event(event)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            self.emit_error(str(exc))
+        finally:
+            if not done.done():
+                done.set_result(None)
+
+    async def cancel(self) -> None:
+        cancel_fuse_stream(self.gui_session_id)
+
+    async def close(self) -> None:
+        if not self.session.mark_closed():
+            return
+        cancel_fuse_stream(self.gui_session_id)
+        self.cleanup_suspended_stream(self.gui_session_id)
 
 
 async def invoke_fuse_model_websocket(websocket: WebSocket, model, prompt: str, session_id: str):
@@ -660,3 +693,13 @@ if __name__ == "__main__":
         )
     else:
         asyncio.run(main())
+
+
+async def create_agent(session_id: str) -> FuseAgent:
+    model = await create_fuse_agent()
+    return FuseAgent(model, session_id)
+
+
+from .agent_factory import register_agent_type
+
+register_agent_type("fuse_ai", create_agent)
