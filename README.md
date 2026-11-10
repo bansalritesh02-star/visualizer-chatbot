@@ -15,6 +15,16 @@ the visualizer through natural language.
 | `skills/`            | Tcl-command skill definitions for Visualizer windows     |
 | `skills_server/`     | MCP execution/reporting skill docs                       |
 
+## Wheel package CI publishing
+
+The GitLab pipeline builds and publishes the wheel and source distribution from
+`python-chat-demon-whl/` to the GitLab PyPI Package Registry when the version
+in `python-chat-demon-whl/pyproject.toml` changes on a push to the default
+branch. A change to the manifest without a version change skips publishing.
+The job uses GitLab's predefined `CI_JOB_TOKEN`; no personal access token
+needs to be configured.
+
+
 ## Prerequisites
 
 - Set `MTI_HOME` in your environment — it is required by the Visualizer/QSIM tooling.

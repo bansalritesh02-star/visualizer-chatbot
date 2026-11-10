@@ -123,6 +123,10 @@ The built wheel/sdist in `dist/` can be published to this project's GitLab
 PyPI Package Registry (project ID `34565` on `dvt-gitlab.wv.mentorg.com`)
 using `twine` (already included as a dependency, see `pyproject.toml`).
 
+The GitLab pipeline automatically builds and publishes the wheel and sdist
+when the `version` in `pyproject.toml` changes on the default branch. It uses
+`CI_JOB_TOKEN`; no personal access token needs to be configured for the pipeline.
+
 1. Build the wheel/sdist first (see [Building the Wheel](#building-the-wheel) above), so `dist/` is populated.
 
 2. Create a GitLab personal access token with the `api` scope (or use a
