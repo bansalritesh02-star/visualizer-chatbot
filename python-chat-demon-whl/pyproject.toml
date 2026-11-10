@@ -1,6 +1,6 @@
 [project]
 name = "chat_package"
-version = "0.2.0"
+version = "0.2.1"
 authors = [
     { name="ritesh bansal", email="ritesh.bansal@siemens.com" },
     { name="amarpal singh", email="amarpal.singh@siemens.com" }
