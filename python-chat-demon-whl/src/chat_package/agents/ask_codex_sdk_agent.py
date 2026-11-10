@@ -47,16 +47,11 @@ from .. import config
 from .. import custom_agents
 from .. import permission_bridge as pb
 from .. import user_question_prompts as uq
+from .agent_base import AgentSession, StreamingAgentBase
 from .ask_codex_cli_persistent import SYSTEM_PROMPT, _mcp_servers_for_codex
-from ..tool_events import extract_tool_output, parse_json_arguments, tool_call_event, tool_result_event
+from ..tool_events import extract_tool_output, parse_json_arguments
 
-_PROMPT_TIMEOUT_SECONDS = 1800.0
 _APPROVAL_TIMEOUT_SECONDS = 600.0
-
-# session_id -> {"agent", "queue", "turn_task", "done"} while a permission
-# decision is pending. Resumed via invoke_codex_sdk_resume_stream.
-_suspended_codex_sdk_streams: dict[str, dict[str, Any]] = {}
-
 
 def _resolve_model(
     custom_agent: custom_agents.CustomAgentProfile | None,
@@ -120,18 +115,10 @@ def _approval_decision(action: str) -> str:
 
 
 def _cleanup_suspended_codex_sdk_stream(session_id: str) -> None:
-    state = _suspended_codex_sdk_streams.pop(session_id, None)
-    if state is None:
-        return
-    queue = state.get("queue")
-    if queue is not None:
-        pb.unregister_stream_queue(session_id, queue)
-    agent: PersistentCodexSdkAgent | None = state.get("agent")
-    if agent is not None and agent._prompt_lock.locked():
-        agent._prompt_lock.release()
+    StreamingAgentBase.cleanup_suspended_stream(session_id)
 
 
-class PersistentCodexSdkAgent:
+class PersistentCodexSdkAgent(StreamingAgentBase):
     """Owns an ``AsyncCodex`` client and one conversation thread."""
 
     def __init__(
@@ -142,27 +129,21 @@ class PersistentCodexSdkAgent:
         gui_session_id: str,
         custom_agent: custom_agents.CustomAgentProfile | None = None,
     ) -> None:
+        session = AgentSession(
+            gui_session_id=gui_session_id,
+            lm_type="codex_sdk_agent",
+            custom_agent=custom_agent,
+        )
+        super().__init__(session)
         self.codex = codex
         self.thread = thread
-        self.gui_session_id = gui_session_id
-        self.custom_agent = custom_agent
-        self._closed = False
-        self._prompt_lock = asyncio.Lock()
         self._active_turn: AsyncTurnHandle | None = None
         self._custom_agent_turn_count = 0
-        self._event_queue: asyncio.Queue[dict[str, Any] | None] | None = None
         self._turn_done: asyncio.Future[dict[str, Any]] | None = None
         self._tool_items: dict[str, dict[str, Any]] = {}
-        # Codex can emit multiple agentMessage items per turn (commentary /
-        # partial_answer / final_answer). Track which one we stream so the UI
-        # does not concatenate duplicate drafts.
         self._active_agent_message_id: str | None = None
         self._agent_message_delta_ids: set[str] = set()
         self._agent_message_phases: dict[str, str | None] = {}
-
-    @property
-    def running(self) -> bool:
-        return not self._closed
 
     def _prepare_prompt(self, prompt: str) -> str:
         if self.custom_agent is None:
@@ -214,9 +195,24 @@ class PersistentCodexSdkAgent:
         return self._active_agent_message_id == item_id
 
     def _queue_event(self, event: dict[str, Any]) -> None:
-        queue = self._event_queue
-        if queue is not None:
-            queue.put_nowait(event)
+        event_type = event.get("type", "")
+        content = event.get("content", "")
+        if event_type == "text":
+            self.emit_text(content)
+        elif event_type == "reasoning":
+            self.emit_reasoning(content)
+        elif event_type == "interrupted":
+            self.emit_interrupted(content)
+        elif event_type == "error":
+            self.emit_error(content)
+        elif event_type == "tool_progress":
+            self.emit_tool_progress(
+                tool_call_id=event.get("tool_call_id", ""),
+                content=content,
+            )
+        else:
+            if self._event_queue is not None:
+                self._event_queue.put_nowait(event)
 
     def _emit_tool_from_item(self, item: Any, *, status: str) -> None:
         data = _item_as_dict(item)
@@ -262,14 +258,12 @@ class PersistentCodexSdkAgent:
             return
         if item_id:
             self._tool_items[item_id] = data
-        self._queue_event(
-            tool_call_event(
-                tool_call_id=item_id,
-                name=name,
-                title=title,
-                arguments=arguments,
-                status=status,
-            )
+        self.emit_tool_call(
+            tool_call_id=item_id,
+            name=name,
+            title=title,
+            arguments=arguments,
+            status=status,
         )
 
     def _emit_tool_result_from_item(self, item: Any) -> None:
@@ -308,13 +302,11 @@ class PersistentCodexSdkAgent:
             output = {"query": data.get("query"), "action": data.get("action")}
         else:
             return
-        self._queue_event(
-            tool_result_event(
-                tool_call_id=item_id,
-                output=output,
-                error=output if status == "error" else None,
-                status=status,
-            )
+        self.emit_tool_result(
+            tool_call_id=item_id,
+            output=output,
+            error=output if status == "error" else None,
+            status=status,
         )
         if status in {"completed", "error"} and item_id:
             self._tool_items.pop(item_id, None)
@@ -421,7 +413,7 @@ class PersistentCodexSdkAgent:
                 )
                 self._queue_event({"type": "error", "content": str(message)})
             elif status == "interrupted":
-                self._queue_event({"type": "interrupted", "content": ""})
+                self.emit_interrupted()
             done = self._turn_done
             if done is not None and not done.done():
                 done.set_result({"status": status})
@@ -442,98 +434,30 @@ class PersistentCodexSdkAgent:
         if isinstance(payload, UnknownNotification) and method.startswith("warning"):
             print(f"[codex-sdk] {method}: {payload.params}", flush=True)
 
-    async def _drain_turn(
-        self,
-        queue: asyncio.Queue[dict[str, Any] | None],
-        done: asyncio.Future[dict[str, Any]],
-    ):
-        while not done.done() or not queue.empty():
-            if not queue.empty():
-                item = queue.get_nowait()
-                if item is not None:
-                    yield item
-                continue
-            queue_task = asyncio.create_task(queue.get())
-            completed, _ = await asyncio.wait(
-                (done, queue_task),
-                return_when=asyncio.FIRST_COMPLETED,
-            )
-            if queue_task in completed:
-                item = queue_task.result()
-                if item is not None:
-                    yield item
-            else:
-                queue_task.cancel()
-                with suppress(asyncio.CancelledError):
-                    await queue_task
-
-    async def stream_prompt(self, prompt: str):
-        if self._closed:
+    async def _run_turn(self, prompt: str, done: asyncio.Future) -> None:
+        if not self.running:
             raise RuntimeError("Persistent Codex SDK session is closed")
 
-        _cleanup_suspended_codex_sdk_stream(self.gui_session_id)
+        self.__class__.cleanup_suspended_stream(self.gui_session_id)
         effective_prompt = self._prepare_prompt(prompt)
-
-        await self._prompt_lock.acquire()
-        queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
-        self._event_queue = queue
-        self._turn_done = asyncio.get_running_loop().create_future()
         self._reset_agent_message_stream_state()
         self._tool_items.clear()
-        pb.register_stream_queue(self.gui_session_id, queue)
-        done = self._turn_done
-        suspended = False
+        self._turn_done = done
 
-        async def _consume_turn() -> None:
-            try:
-                turn = await self.thread.turn(effective_prompt)
-                self._active_turn = turn
-                async for event in turn.stream():
-                    self._handle_notification(event)
-            except Exception as exc:
-                self._queue_event({"type": "error", "content": str(exc)})
-                if not done.done():
-                    done.set_exception(exc)
-            finally:
-                self._active_turn = None
-                if not done.done():
-                    done.set_result({"status": "completed"})
-                queue.put_nowait(None)
-
-        turn_task = asyncio.create_task(_consume_turn())
         try:
-            async with asyncio.timeout(_PROMPT_TIMEOUT_SECONDS):
-                async for event in self._drain_turn(queue, done):
-                    if event.get("type") == "_stream_end":
-                        suspended = True
-                        _suspended_codex_sdk_streams[self.gui_session_id] = {
-                            "agent": self,
-                            "queue": queue,
-                            "done": done,
-                            "turn_task": turn_task,
-                        }
-                        print(
-                            "[codex-sdk] stream suspended for permission "
-                            f"approval (session {self.gui_session_id})",
-                            flush=True,
-                        )
-                        return
-                    yield event
+            turn = await self.thread.turn(effective_prompt)
+            self._active_turn = turn
+            async for event in turn.stream():
+                self._handle_notification(event)
+        except Exception as exc:
+            self._queue_event({"type": "error", "content": str(exc)})
             if not done.done():
-                await done
+                done.set_exception(exc)
         finally:
-            if not suspended:
-                if not turn_task.done():
-                    with suppress(Exception):
-                        await self.cancel()
-                    turn_task.cancel()
-                    with suppress(asyncio.CancelledError, Exception):
-                        await turn_task
-                pb.unregister_stream_queue(self.gui_session_id, queue)
-                if self._event_queue is queue:
-                    self._event_queue = None
-                self._turn_done = None
-                self._prompt_lock.release()
+            self._active_turn = None
+            self._turn_done = None
+            if not done.done():
+                done.set_result(None)
 
     async def cancel(self) -> None:
         turn = self._active_turn
@@ -544,13 +468,12 @@ class PersistentCodexSdkAgent:
         done = self._turn_done
         if done is not None and not done.done():
             done.set_result({"status": "interrupted"})
-        self._queue_event({"type": "interrupted", "content": ""})
+        self.emit_interrupted()
         print("[codex-sdk] turn interrupted; thread remains open", flush=True)
 
     async def close(self) -> None:
-        if self._closed:
+        if not self.session.mark_closed():
             return
-        self._closed = True
         with suppress(Exception):
             await self.cancel()
         with suppress(Exception):
@@ -583,7 +506,7 @@ def _make_approval_handler(
         else:
             title = command_text or "Codex command"
             kind = "shell"
-        decision = await pb.request_permission(
+        decision = await StreamingAgentBase.request_permission_for_session(
             session_id,
             {
                 "kind": kind,
@@ -599,7 +522,7 @@ def _make_approval_handler(
 
     async def _file_change_approval(params: dict[str, Any]) -> dict[str, Any]:
         title = str(params.get("reason") or "Apply file changes")
-        decision = await pb.request_permission(
+        decision = await StreamingAgentBase.request_permission_for_session(
             session_id,
             {
                 "kind": "write",
@@ -616,7 +539,7 @@ def _make_approval_handler(
         requested = params.get("permissions")
         if not isinstance(requested, dict):
             requested = {}
-        decision = await pb.request_permission(
+        decision = await StreamingAgentBase.request_permission_for_session(
             session_id,
             {
                 "kind": "permissions",
@@ -650,7 +573,7 @@ def _make_approval_handler(
         converted = uq.questions_from_elicitation_schema(message, schema)
         if converted is not None:
             questions, field_by_question = converted
-            decision = await pb.request_permission(
+            decision = await StreamingAgentBase.request_permission_for_session(
                 session_id,
                 {
                     "kind": "ask_user_question",
@@ -670,7 +593,7 @@ def _make_approval_handler(
             )
             return {"action": "accept", "content": content}
 
-        decision = await pb.request_permission(
+        decision = await StreamingAgentBase.request_permission_for_session(
             session_id,
             {
                 "kind": "mcp_elicitation",
@@ -886,43 +809,8 @@ async def invoke_codex_sdk_model_stream(
         yield event
 
 
-async def _resume_codex_sdk_stream(session_id: str):
-    state = _suspended_codex_sdk_streams.pop(session_id, None)
-    if state is None:
-        raise RuntimeError(f"No suspended stream found for session {session_id}")
-
-    agent: PersistentCodexSdkAgent = state["agent"]
-    queue = state["queue"]
-    done = state["done"]
-    turn_task = state["turn_task"]
-    suspended = False
-    try:
-        async with asyncio.timeout(_PROMPT_TIMEOUT_SECONDS):
-            async for event in agent._drain_turn(queue, done):
-                if event.get("type") == "_stream_end":
-                    suspended = True
-                    _suspended_codex_sdk_streams[session_id] = state
-                    return
-                yield event
-        if not done.done():
-            await done
-    finally:
-        if not suspended:
-            if not turn_task.done():
-                with suppress(Exception):
-                    await agent.cancel()
-                turn_task.cancel()
-                with suppress(asyncio.CancelledError, Exception):
-                    await turn_task
-            pb.unregister_stream_queue(session_id, queue)
-            if agent._event_queue is queue:
-                agent._event_queue = None
-            agent._turn_done = None
-            agent._prompt_lock.release()
-
-
 async def invoke_codex_sdk_resume_stream(session_id: str):
-    async for event in _resume_codex_sdk_stream(session_id):
+    async for event in StreamingAgentBase.resume_stream(session_id):
         yield event
 
 
@@ -950,4 +838,15 @@ def resolve_codex_sdk_permission(
     action: str,
     feedback: str | None = None,
 ) -> bool:
-    return pb.resolve_permission(session_id, request_id, action, feedback)
+    return StreamingAgentBase.resolve_permission_for_session(
+        session_id, request_id, action, feedback
+    )
+
+
+from .agent_factory import register_agent_type
+
+async def create_agent(session_id: str) -> PersistentCodexSdkAgent:
+    return await create_codex_sdk_agent(session_id)
+
+
+register_agent_type("codex_sdk_agent", create_agent)

@@ -8,6 +8,9 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.responses import StreamingResponse, JSONResponse
 
+from .agents.agent_factory import agent_factory
+from .agents.agent_base import StreamingAgentBase
+
 # NOTE: The provider agent modules (ask_githubcopilot_sdk_agent, ask_claude_agent,
 # ask_claude_sdk_agent, ask_fuse_agent) each pull in heavyweight SDKs
 # (anthropic, mcp, langchain, jsonschema, opentelemetry, ...) that together
@@ -17,7 +20,7 @@ from fastapi.responses import StreamingResponse, JSONResponse
 # user never selects. They are now imported lazily, on first use, per
 # lm_type, inside the functions below.
 
-agents: dict[tuple[str, str], Any] = {}
+agent_sessions: dict[tuple[str, str], StreamingAgentBase] = {}
 
 # --- Stream delivery tuning ---------------------------------------------------
 # How often the client-disconnect check runs while a stream is flowing.
@@ -189,36 +192,18 @@ async def _get_session_lock(session_id: str) -> asyncio.Lock:
         return _session_locks[session_id]
 
 
-def _cached_agent_is_alive(agent: Any) -> bool:
-    """Persistent CLI agents expose ``running``; other providers are always kept."""
-    running = getattr(agent, "running", None)
-    if running is None:
-        return True
-    return bool(running)
+def _cached_agent_session_is_alive(agent_session: StreamingAgentBase) -> bool:
+    return agent_session.running
 
 
-async def _close_cached_agent(agent: Any) -> None:
-    """Best-effort teardown for CLI ``close()`` or SDK ``disconnect()``.
-
-    Copilot Session.close() is a canvas API that requires extra arguments.
-    Fall through to ``disconnect()`` when a no-arg ``close()`` raises TypeError.
-    """
-    close = getattr(agent, "close", None)
-    if callable(close):
-        try:
-            await close()
-            return
-        except TypeError:
-            pass
-        except Exception:
-            return
-    disconnect = getattr(agent, "disconnect", None)
-    if callable(disconnect):
-        with suppress(Exception):
-            await disconnect()
+async def _close_cached_agent_session(
+    agent_session: StreamingAgentBase,
+) -> None:
+    with suppress(Exception):
+        await agent_session.close()
 
 
-async def _retire_other_session_agents(session_id: str, keep_lm_type: str) -> None:
+async def _retire_other_agent_sessions(session_id: str, keep_lm_type: str) -> None:
     """Close cached agents for *session_id* that are not the selected provider.
 
     The GUI keeps one session id when the user changes the agent dropdown.
@@ -227,28 +212,30 @@ async def _retire_other_session_agents(session_id: str, keep_lm_type: str) -> No
     """
     stale_keys = [
         key
-        for key in tuple(agents)
+        for key in tuple(agent_sessions)
         if key[1] == session_id and key[0] != keep_lm_type
     ]
     for key in stale_keys:
-        agent = agents.pop(key, None)
-        if agent is None:
+        agent_session = agent_sessions.pop(key, None)
+        if agent_session is None:
             continue
         print(
             f"[backend] closing {key[0]!r} after switch to {keep_lm_type!r} "
             f"for session {session_id!r}",
             flush=True,
         )
-        await _close_cached_agent(agent)
+        await _close_cached_agent_session(agent_session)
 
 
-async def get_agent(lm_type: str, session_id: str) -> Any:
-    agent_key = (lm_type, session_id)
+async def get_agent_session(
+    lm_type: str, session_id: str
+) -> StreamingAgentBase:
+    agent_session_key = (lm_type, session_id)
 
-    # Fast path: a live agent already exists — no locking needed.
-    agent = agents.get(agent_key)
-    if agent is not None and _cached_agent_is_alive(agent):
-        return agent
+    # Fast path: a live agent session already exists — no locking needed.
+    agent_session = agent_sessions.get(agent_session_key)
+    if agent_session is not None and _cached_agent_session_is_alive(agent_session):
+        return agent_session
 
     # Slow path: first request for this session/provider, a dead child, or an
     # agent switch.  The session lock makes switch+create atomic.
@@ -256,121 +243,35 @@ async def get_agent(lm_type: str, session_id: str) -> Any:
     async with session_lock:
         # Re-check after acquiring the lock (another coroutine may have created
         # the agent while we were waiting).
-        agent = agents.get(agent_key)
-        if agent is not None and _cached_agent_is_alive(agent):
-            return agent
-        await _retire_other_session_agents(session_id, lm_type)
-        if agent is not None:
+        agent_session = agent_sessions.get(agent_session_key)
+        if agent_session is not None and _cached_agent_session_is_alive(agent_session):
+            return agent_session
+        await _retire_other_agent_sessions(session_id, lm_type)
+        if agent_session is not None:
             print(
                 f"[backend] replacing dead {lm_type!r} agent for session {session_id!r}",
                 flush=True,
             )
-            await _close_cached_agent(agent)
-            agents.pop(agent_key, None)
-        if agent is None or not _cached_agent_is_alive(agent):
-            if lm_type == "dvt_llms":
-                from .agents.ask_agent import create_my_agent
-                agent = await create_my_agent(session_id)
-            elif lm_type == "claude_agent":
-                from .agents.ask_claude_agent import create_claude_agent
-                agent = await create_claude_agent()
-            elif lm_type == "claude_sdk_agent":
-                from .agents.ask_claude_sdk_agent import create_claude_sdk_agent
-                agent = await create_claude_sdk_agent(session_id)
-            elif lm_type == "codex_sdk_agent":
-                from .agents.ask_codex_sdk_agent import create_codex_sdk_agent
-                agent = await create_codex_sdk_agent(session_id)
-            elif lm_type == "cursor_sdk_agent":
-                from .agents.ask_cursor_sdk_agent import create_cursor_sdk_agent
-                agent = await create_cursor_sdk_agent(session_id)
-            elif lm_type == "claude_cli_persistent":
-                from .agents.ask_claude_cli_persistent import create_claude_cli_persistent_agent
-                agent = await create_claude_cli_persistent_agent(session_id)
-            elif lm_type == "codex_cli_persistent":
-                from .agents.ask_codex_cli_persistent import create_codex_cli_persistent_agent
-                agent = await create_codex_cli_persistent_agent(session_id)
-            elif lm_type == "cursor_cli_persistent":
-                from .agents.ask_cursor_cli_persistent import create_cursor_cli_persistent_agent
-                agent = await create_cursor_cli_persistent_agent(session_id)
-            elif lm_type == "codex_acp_persistent":
-                from .agents.ask_codex_acp_persistent import create_codex_acp_persistent_agent
-                agent = await create_codex_acp_persistent_agent(session_id)
-            elif lm_type == "fuse_ai":
-                from .agents.ask_fuse_agent import create_fuse_agent
-                agent = await create_fuse_agent()
-            elif lm_type == "github_copilot_cli_persistent":
-                from .agents.ask_githubcopilot_cli_persistent import create_gh_cli_persistent_agent
-                agent = await create_gh_cli_persistent_agent(session_id)
-            elif lm_type == "github_copilot_acp_persistent":
-                from .agents.ask_githubcopilot_acp_persistent import create_gh_acp_persistent_agent
-                agent = await create_gh_acp_persistent_agent(session_id)
-            else:
-                from .agents.ask_githubcopilot_sdk_agent import create_gh_agent
-                agent = await create_gh_agent(session_id)
-            agents[agent_key] = agent
-        return agent
+            await _close_cached_agent_session(agent_session)
+            agent_sessions.pop(agent_session_key, None)
+        if agent_session is None or not _cached_agent_session_is_alive(agent_session):
+            agent_session = await agent_factory.create(lm_type, session_id)
+            agent_sessions[agent_session_key] = agent_session
+        return agent_session
 
 
-def _provider_event_stream(agent, user_message: str, lm_type: str, session_id: str):
-    """Return the provider-specific event generator for *lm_type*.
-
-    The SDK imports stay inside the branches for the same reason as in
-    get_agent(): only the selected provider should pay their import cost.
-    """
-    if lm_type == "dvt_llms":
-        from .agents.ask_agent import invoke_model_stream
-        return invoke_model_stream(agent, user_message, session_id)
-    if lm_type == "claude_agent":
-        from .agents.ask_claude_agent import invoke_claude_model_stream
-        return invoke_claude_model_stream(agent, user_message, session_id)
-    if lm_type == "claude_sdk_agent":
-        from .agents.ask_claude_sdk_agent import invoke_claude_sdk_model_stream
-        return invoke_claude_sdk_model_stream(agent, user_message, session_id)
-    if lm_type == "codex_sdk_agent":
-        from .agents.ask_codex_sdk_agent import invoke_codex_sdk_model_stream
-        return invoke_codex_sdk_model_stream(agent, user_message, session_id)
-    if lm_type == "cursor_sdk_agent":
-        from .agents.ask_cursor_sdk_agent import invoke_cursor_sdk_model_stream
-        return invoke_cursor_sdk_model_stream(agent, user_message, session_id)
-    if lm_type == "claude_cli_persistent":
-        from .agents.ask_claude_cli_persistent import invoke_claude_cli_persistent_model_stream
-        return invoke_claude_cli_persistent_model_stream(
-            agent, user_message, session_id
-        )
-    if lm_type == "codex_cli_persistent":
-        from .agents.ask_codex_cli_persistent import invoke_codex_cli_persistent_model_stream
-        return invoke_codex_cli_persistent_model_stream(
-            agent, user_message, session_id
-        )
-    if lm_type == "cursor_cli_persistent":
-        from .agents.ask_cursor_cli_persistent import invoke_cursor_cli_persistent_model_stream
-        return invoke_cursor_cli_persistent_model_stream(
-            agent, user_message, session_id
-        )
-    if lm_type == "codex_acp_persistent":
-        from .agents.ask_codex_acp_persistent import invoke_codex_acp_persistent_model_stream
-        return invoke_codex_acp_persistent_model_stream(
-            agent, user_message, session_id
-        )
-    if lm_type == "fuse_ai":
-        from .agents.ask_fuse_agent import invoke_fuse_model_stream
-        return invoke_fuse_model_stream(agent, user_message, session_id)
-    if lm_type == "github_copilot_cli_persistent":
-        from .agents.ask_githubcopilot_cli_persistent import invoke_gh_cli_persistent_model_stream
-        return invoke_gh_cli_persistent_model_stream(agent, user_message, session_id)
-    if lm_type == "github_copilot_acp_persistent":
-        from .agents.ask_githubcopilot_acp_persistent import invoke_gh_acp_persistent_model_stream
-        return invoke_gh_acp_persistent_model_stream(agent, user_message, session_id)
-    from .agents.ask_githubcopilot_sdk_agent import invoke_gh_model_stream
-    return invoke_gh_model_stream(agent, user_message, session_id)
-
-
-async def sse_token_stream(request: Request, agent, user_message: str, lm_type: str, session_id: str):
+async def sse_token_stream(
+    request: Request,
+    agent_session: StreamingAgentBase,
+    user_message: str,
+    lm_type: str,
+    session_id: str,
+):
     loop = asyncio.get_running_loop()
     next_disconnect_check = 0.0
     raw_source = None
     try:
-        raw_source = _provider_event_stream(agent, user_message, lm_type, session_id)
+        raw_source = agent_session.stream_prompt(user_message)
         source = _data_stream_protocol(raw_source)
         async for event in source:
             _debug_stream("dsp-event", event)
@@ -424,7 +325,7 @@ async def _stream_chat_response(
         flush=True,
     )
     try:
-        agent = await get_agent(lm_type, session_id)
+        agent_session = await get_agent_session(lm_type, session_id)
     except Exception as e:
         detail = str(e).strip() or f"{type(e).__name__} (no message)"
         print(
@@ -438,7 +339,7 @@ async def _stream_chat_response(
         )
 
     return StreamingResponse(
-        sse_token_stream(request, agent, user_message, lm_type, session_id),
+        sse_token_stream(request, agent_session, user_message, lm_type, session_id),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache, no-transform",
@@ -456,9 +357,9 @@ def setup_backend(app: FastAPI) -> None:
         Best effort only: a stdio ACP server also exits on its own once its
         stdin pipe closes with the parent process.
         """
-        persistent_agents = [
-            agent
-            for (lm_type, _session_id), agent in tuple(agents.items())
+        persistent_agent_sessions = [
+            agent_session
+            for (lm_type, _session_id), agent_session in tuple(agent_sessions.items())
             if lm_type in {
                 "github_copilot",
                 "github_copilot_cli_persistent",
@@ -471,9 +372,12 @@ def setup_backend(app: FastAPI) -> None:
                 "cursor_sdk_agent",
             }
         ]
-        if persistent_agents:
+        if persistent_agent_sessions:
             await asyncio.gather(
-                *(_close_cached_agent(agent) for agent in persistent_agents),
+                *(
+                    _close_cached_agent_session(agent_session)
+                    for agent_session in persistent_agent_sessions
+                ),
                 return_exceptions=True,
             )
 
@@ -502,69 +406,31 @@ def setup_backend(app: FastAPI) -> None:
         body = await request.json()
         print(f"\033[32mInterrupt received for session:\033[0m {session_id}", flush=True)
         lm_type = _normalize_lm_type(body.get("lm_type", "dvt_llms"))
-        if lm_type == "dvt_llms":
+        agent_session = agent_sessions.get((lm_type, session_id))
+        if isinstance(agent_session, StreamingAgentBase):
+            await agent_session.cancel()
+        elif lm_type == "dvt_llms":
             from .agents.ask_agent import cancel_stream as cancel_agent_stream
             cancel_agent_stream(session_id)
         elif lm_type == "claude_agent":
             from .agents.ask_claude_agent import cancel_claude_stream
             cancel_claude_stream(session_id)
-        elif lm_type == "claude_sdk_agent":
-            from .agents.ask_claude_sdk_agent import cancel_claude_sdk_stream
-            agent = agents.get(("claude_sdk_agent", session_id))
-            cancel_claude_sdk_stream(session_id)
-            if agent is not None:
-                try:
-                    await agent.interrupt()
-                except Exception as e:
-                    print(f"[claude-sdk] interrupt() failed: {e}", flush=True)
-        elif lm_type == "codex_sdk_agent":
-            from .agents.ask_codex_sdk_agent import cancel_codex_sdk_stream
-            agent = agents.get(("codex_sdk_agent", session_id))
-            if agent:
-                await cancel_codex_sdk_stream(agent)
-        elif lm_type == "cursor_sdk_agent":
-            from .agents.ask_cursor_sdk_agent import cancel_cursor_sdk_stream
-            agent = agents.get(("cursor_sdk_agent", session_id))
-            if agent:
-                await cancel_cursor_sdk_stream(agent)
         elif lm_type == "claude_cli_persistent":
             from .agents.ask_claude_cli_persistent import cancel_claude_cli_persistent_stream
-            agent = agents.get(("claude_cli_persistent", session_id))
-            if agent:
-                await cancel_claude_cli_persistent_stream(agent)
-        elif lm_type == "codex_cli_persistent":
-            from .agents.ask_codex_cli_persistent import cancel_codex_cli_persistent_stream
-            agent = agents.get(("codex_cli_persistent", session_id))
-            if agent:
-                await cancel_codex_cli_persistent_stream(agent)
-        elif lm_type == "cursor_cli_persistent":
-            from .agents.ask_cursor_cli_persistent import cancel_cursor_cli_persistent_stream
-            agent = agents.get(("cursor_cli_persistent", session_id))
-            if agent:
-                await cancel_cursor_cli_persistent_stream(agent)
-        elif lm_type == "codex_acp_persistent":
-            from .agents.ask_codex_acp_persistent import cancel_codex_acp_persistent_stream
-            agent = agents.get(("codex_acp_persistent", session_id))
-            if agent:
-                await cancel_codex_acp_persistent_stream(agent)
+            agent_session = agent_sessions.get(("claude_cli_persistent", session_id))
+            if agent_session:
+                await cancel_claude_cli_persistent_stream(agent_session)
         elif lm_type == "fuse_ai":
             from .agents.ask_fuse_agent import cancel_fuse_stream
             cancel_fuse_stream(session_id)
-        elif lm_type == "github_copilot":
-            from .agents.ask_githubcopilot_sdk_agent import cancel_gh_stream
-            agent = agents.get(("github_copilot", session_id))
-            if agent:
-                await cancel_gh_stream(agent)
-        elif lm_type == "github_copilot_cli_persistent":
-            from .agents.ask_githubcopilot_cli_persistent import cancel_gh_cli_persistent_stream
-            agent = agents.get(("github_copilot_cli_persistent", session_id))
-            if agent:
-                await cancel_gh_cli_persistent_stream(agent)
-        elif lm_type == "github_copilot_acp_persistent":
-            from .agents.ask_githubcopilot_acp_persistent import cancel_gh_acp_persistent_stream
-            agent = agents.get(("github_copilot_acp_persistent", session_id))
-            if agent:
-                await cancel_gh_acp_persistent_stream(agent)
+        elif lm_type == "github_copilot_cli":
+            from .agents.ask_githubcopilot_cli import cancel_gh_cli_stream
+            agent_session = agent_sessions.get(("github_copilot_cli", session_id))
+            if agent_session:
+                await cancel_gh_cli_stream(agent_session)
+        elif lm_type in ("cursor_sdk_agent", "cursor_cli_persistent"):
+            if agent_session and hasattr(agent_session, "cancel"):
+                await agent_session.cancel()
         return {"status": "interrupted", "session_id": session_id}
 
     @app.post("/permission/{session_id}")
@@ -610,33 +476,15 @@ def setup_backend(app: FastAPI) -> None:
             next_disconnect_check = 0.0
             raw_source = None
             try:
-                if lm_type == "github_copilot_cli_persistent":
-                    from .agents.ask_githubcopilot_cli_persistent import invoke_gh_cli_persistent_resume_stream
-                    raw_source = invoke_gh_cli_persistent_resume_stream(session_id)
-                elif lm_type == "github_copilot_acp_persistent":
-                    from .agents.ask_githubcopilot_acp_persistent import invoke_gh_acp_persistent_resume_stream
-                    raw_source = invoke_gh_acp_persistent_resume_stream(session_id)
+                agent_session = agent_sessions.get((lm_type, session_id))
+                if (
+                    isinstance(agent_session, StreamingAgentBase)
+                    or session_id in StreamingAgentBase._suspended
+                ):
+                    raw_source = StreamingAgentBase.resume_stream(session_id)
                 elif lm_type == "claude_cli_persistent":
                     from .agents.ask_claude_cli_persistent import invoke_claude_cli_persistent_resume_stream
                     raw_source = invoke_claude_cli_persistent_resume_stream(session_id)
-                elif lm_type == "codex_cli_persistent":
-                    from .agents.ask_codex_cli_persistent import invoke_codex_cli_persistent_resume_stream
-                    raw_source = invoke_codex_cli_persistent_resume_stream(session_id)
-                elif lm_type == "cursor_cli_persistent":
-                    from .agents.ask_cursor_cli_persistent import invoke_cursor_cli_persistent_resume_stream
-                    raw_source = invoke_cursor_cli_persistent_resume_stream(session_id)
-                elif lm_type == "codex_acp_persistent":
-                    from .agents.ask_codex_acp_persistent import invoke_codex_acp_persistent_resume_stream
-                    raw_source = invoke_codex_acp_persistent_resume_stream(session_id)
-                elif lm_type == "claude_sdk_agent":
-                    from .agents.ask_claude_sdk_agent import invoke_claude_sdk_resume_stream
-                    raw_source = invoke_claude_sdk_resume_stream(session_id)
-                elif lm_type == "codex_sdk_agent":
-                    from .agents.ask_codex_sdk_agent import invoke_codex_sdk_resume_stream
-                    raw_source = invoke_codex_sdk_resume_stream(session_id)
-                elif lm_type == "cursor_sdk_agent":
-                    from .agents.ask_cursor_sdk_agent import invoke_cursor_sdk_resume_stream
-                    raw_source = invoke_cursor_sdk_resume_stream(session_id)
                 else:
                     from .agents.ask_githubcopilot_sdk_agent import invoke_gh_resume_stream
                     raw_source = invoke_gh_resume_stream(session_id)

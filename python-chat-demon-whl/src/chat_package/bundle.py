@@ -10,6 +10,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 import uvicorn
+from .agents.agent_base import agent_log_lifespan
 from .backend import setup_backend
 from . import config
 from .frontend import setup_frontend
@@ -50,7 +51,7 @@ def main(
             flush=True,
         )
 
-    app = FastAPI()
+    app = FastAPI(lifespan=agent_log_lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[

@@ -100,7 +100,11 @@ class PersistentCopilotAcpAgent(PersistentAcpAgent):
         model: str,
         custom_agent: custom_agents.CustomAgentProfile | None = None,
     ) -> None:
-        super().__init__(session_id, custom_agent)
+        super().__init__(
+            session_id,
+            custom_agent,
+            lm_type="github_copilot_acp_persistent",
+        )
         self.cli_path = cli_path
         self.model = model
         self._custom_agent_turn_count = 0
@@ -248,4 +252,15 @@ def resolve_gh_acp_persistent_permission(
     action: str,
     feedback: str | None = None,
 ) -> bool:
-    return pb.resolve_permission(session_id, request_id, action, feedback)
+    return StreamingAgentBase.resolve_permission_for_session(
+        session_id, request_id, action, feedback
+    )
+
+
+from .agent_factory import register_agent_type
+
+async def create_agent(session_id: str) -> PersistentCopilotAcpAgent:
+    return await create_gh_acp_persistent_agent(session_id)
+
+
+register_agent_type("github_copilot_acp_persistent", create_agent)

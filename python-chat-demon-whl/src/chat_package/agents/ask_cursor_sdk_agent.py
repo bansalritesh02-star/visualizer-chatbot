@@ -21,6 +21,7 @@ from fastapi import WebSocket
 from .. import config
 from .. import custom_agents
 from .. import permission_bridge as pb
+from .agent_base import AgentSession, StreamingAgentBase
 from .ask_cursor_cli_persistent import (
     cursor_sdk_mcp_servers,
     ensure_cursor_plugin,
@@ -37,11 +38,6 @@ _bridge_lock = asyncio.Lock()
 _bridge_cm: Any = None
 _bridge_client: Any = None
 _bridge_users = 0
-
-# session_id -> {"agent", "queue", "task", "done"} while a permission decision
-# is pending. The current SDK has no pre-tool callback, so this is only used
-# if a turn explicitly suspends through permission_bridge.
-_suspended_cursor_sdk_streams: dict[str, dict[str, Any]] = {}
 
 
 def _sdk():
@@ -120,19 +116,7 @@ def _field(value: Any, name: str, default: Any = None) -> Any:
     return getattr(value, name, default)
 
 
-def _cleanup_suspended_cursor_sdk_stream(session_id: str) -> None:
-    state = _suspended_cursor_sdk_streams.pop(session_id, None)
-    if state is None:
-        return
-    queue = state.get("queue")
-    if queue is not None:
-        pb.unregister_stream_queue(session_id, queue)
-    agent: PersistentCursorSdkAgent | None = state.get("agent")
-    if agent is not None and agent._prompt_lock.locked():
-        agent._prompt_lock.release()
-
-
-class PersistentCursorSdkAgent:
+class PersistentCursorSdkAgent(StreamingAgentBase):
     """Owns one async Cursor agent and its bridge reference."""
 
     def __init__(
@@ -143,21 +127,19 @@ class PersistentCursorSdkAgent:
         custom_agent: custom_agents.CustomAgentProfile | None = None,
         agent_cm: Any = None,
     ) -> None:
+        session = AgentSession(
+            gui_session_id=gui_session_id,
+            lm_type="cursor_sdk_agent",
+            custom_agent=custom_agent,
+        )
+        super().__init__(session)
         self.agent = agent
-        self.gui_session_id = gui_session_id
-        self.custom_agent = custom_agent
         self._agent_cm = agent_cm if agent_cm is not None else agent
-        self._closed = False
         self._bridge_held = True
-        self._prompt_lock = asyncio.Lock()
         self._cancel_event = asyncio.Event()
         self._active_run: Any = None
         self._turn_count = 0
         self._seen_tool_ids: set[str] = set()
-
-    @property
-    def running(self) -> bool:
-        return not self._closed
 
     @property
     def agent_id(self) -> str | None:
@@ -171,55 +153,11 @@ class PersistentCursorSdkAgent:
             custom_agent=self.custom_agent,
         )
 
-    async def stream_prompt(self, prompt: str):
-        if self._closed:
-            raise RuntimeError("Cursor SDK session is closed")
-        _cleanup_suspended_cursor_sdk_stream(self.gui_session_id)
-        await self._prompt_lock.acquire()
+    async def _run_turn(self, prompt: str, done: asyncio.Future) -> None:
+        self.__class__.cleanup_suspended_stream(self.gui_session_id)
         self._cancel_event.clear()
         self._seen_tool_ids.clear()
-        queue: asyncio.Queue = asyncio.Queue()
-        pb.register_stream_queue(self.gui_session_id, queue)
-        loop = asyncio.get_running_loop()
-        done: asyncio.Future = loop.create_future()
-        task = asyncio.create_task(self._produce(prompt, queue, done))
-        suspended = False
-        try:
-            while True:
-                item = await queue.get()
-                if item is None:
-                    break
-                if isinstance(item, dict) and item.get("type") == "_stream_end":
-                    suspended = True
-                    _suspended_cursor_sdk_streams[self.gui_session_id] = {
-                        "agent": self,
-                        "queue": queue,
-                        "task": task,
-                        "done": done,
-                    }
-                    print(
-                        "[cursor-sdk] stream suspended for permission approval "
-                        f"(session {self.gui_session_id})",
-                        flush=True,
-                    )
-                    return
-                yield item
-            if not done.done():
-                await done
-        finally:
-            if not suspended:
-                pb.unregister_stream_queue(self.gui_session_id, queue)
-                if not task.done():
-                    await self.cancel()
-                    task.cancel()
-                    with suppress(asyncio.CancelledError, Exception):
-                        await task
-                if self._prompt_lock.locked():
-                    self._prompt_lock.release()
 
-    async def _produce(
-        self, prompt: str, queue: asyncio.Queue, done: asyncio.Future
-    ) -> None:
         _, _, CursorAgentError, _, SendOptions = _sdk()
         saw_text = False
         saw_reasoning = False
@@ -233,10 +171,10 @@ class PersistentCursorSdkAgent:
                 return
             if kind == "text-delta":
                 saw_text = True
-                await queue.put({"type": "text", "content": text})
+                self.emit_text(text)
             elif kind == "thinking-delta":
                 saw_reasoning = True
-                await queue.put({"type": "reasoning", "content": text})
+                self.emit_reasoning(text)
 
         try:
             prepared = self._prepare_prompt(prompt)
@@ -254,88 +192,67 @@ class PersistentCursorSdkAgent:
                     async for message in run.messages():
                         if self._cancel_event.is_set():
                             await self._cancel_run(run)
-                            await queue.put({"type": "interrupted", "content": ""})
+                            self.emit_interrupted()
                             return
-                        for event in self._map_message(
+                        self._process_message(
                             message,
                             saw_text=saw_text,
                             saw_reasoning=saw_reasoning,
-                        ):
-                            if event.get("type") == "error":
-                                saw_error = True
-                            await queue.put(event)
+                        )
                     result = await run.wait()
                     status = getattr(result, "status", None)
                     if status == "error" and not saw_error:
-                        await queue.put(
-                            {
-                                "type": "error",
-                                "content": _run_failure_text(result, run),
-                            }
-                        )
+                        self.emit_error(_run_failure_text(result, run))
                     elif status == "cancelled" and not self._cancel_event.is_set():
-                        await queue.put({"type": "interrupted", "content": ""})
+                        self.emit_interrupted()
                     elif status not in {None, "finished", "cancelled"}:
-                        await queue.put(
-                            {
-                                "type": "error",
-                                "content": _run_failure_text(result, run)
-                                or f"Cursor SDK run ended with status {status}",
-                            }
+                        self.emit_error(
+                            _run_failure_text(result, run)
+                            or f"Cursor SDK run ended with status {status}"
                         )
             except TimeoutError:
-                await queue.put(
-                    {
-                        "type": "error",
-                        "content": "Cursor SDK timed out waiting for the turn to finish",
-                    }
+                self.emit_error(
+                    "Cursor SDK timed out waiting for the turn to finish"
                 )
             except CursorAgentError as exc:
                 retryable = getattr(exc, "is_retryable", None)
-                await queue.put(
-                    {
-                        "type": "error",
-                        "content": (
-                            f"{exc}"
-                            if retryable is None
-                            else f"{exc} (retryable={retryable})"
-                        ),
-                    }
+                self.emit_error(
+                    f"{exc}"
+                    if retryable is None
+                    else f"{exc} (retryable={retryable})"
                 )
         except Exception as exc:
-            await queue.put({"type": "error", "content": str(exc)})
+            self.emit_error(str(exc))
         finally:
             self._active_run = None
-            await queue.put(None)
             if not done.done():
                 done.set_result(None)
 
-    def _map_message(
+    def _process_message(
         self, message: Any, *, saw_text: bool, saw_reasoning: bool
-    ) -> list[dict[str, Any]]:
+    ) -> None:
         kind = _message_type(message)
         if kind == "assistant" and not saw_text:
             content = _field(_field(message, "message"), "content") or []
-            events: list[dict[str, Any]] = []
             for block in content:
                 if _message_type(block) == "text":
                     text = _field(block, "text") or ""
                     if isinstance(text, str) and text:
-                        events.append({"type": "text", "content": text})
-            return events
+                        self.emit_text(text)
+            return
         if kind == "thinking" and not saw_reasoning:
             text = _field(message, "text") or ""
             if isinstance(text, str) and text:
-                return [{"type": "reasoning", "content": text}]
-            return []
+                self.emit_reasoning(text)
+            return
         if kind == "tool_call":
-            return self._map_tool_message(message)
+            self._process_tool_message(message)
+            return
         if kind == "error":
             text = _field(message, "message") or _field(message, "text") or "Cursor SDK error"
-            return [{"type": "error", "content": str(text)}]
-        return []
+            self.emit_error(str(text))
 
-    def _map_tool_message(self, message: Any) -> list[dict[str, Any]]:
+    def _process_tool_message(self, message: Any) -> None:
         call_id = str(_field(message, "call_id") or _field(message, "tool_call_id") or "")
         name = str(_field(message, "name") or "tool")
         if not call_id:
@@ -352,33 +269,36 @@ class PersistentCursorSdkAgent:
                 title = f"{name} ({command})"
             elif isinstance(path, str) and path:
                 title = f"{name} ({path})"
-        started = tool_call_event(
-            tool_call_id=call_id,
-            name=name,
-            title=title,
-            arguments=arguments,
-        )
+
         if status in {"completed", "error", "failed"}:
             result = _field(message, "result")
             failure = result if status in {"error", "failed"} else None
             if isinstance(result, dict) and result.get("error") not in (None, "", False):
                 failure = result.get("error")
-            events: list[dict[str, Any]] = []
             if call_id not in self._seen_tool_ids:
-                events.append(started)
-            self._seen_tool_ids.add(call_id)
-            events.append(
-                tool_result_event(
+                self.emit_tool_call(
                     tool_call_id=call_id,
-                    output=extract_tool_output(result),
-                    error=failure,
+                    name=name,
+                    title=title,
+                    arguments=arguments,
                 )
+            self._seen_tool_ids.add(call_id)
+            self.emit_tool_result(
+                tool_call_id=call_id,
+                output=extract_tool_output(result),
+                error=failure,
             )
-            return events
+            return
+
         if call_id in self._seen_tool_ids:
-            return []
+            return
         self._seen_tool_ids.add(call_id)
-        return [started]
+        self.emit_tool_call(
+            tool_call_id=call_id,
+            name=name,
+            title=title,
+            arguments=arguments,
+        )
 
     async def _cancel_run(self, run: Any) -> None:
         status = getattr(run, "status", None)
@@ -401,9 +321,8 @@ class PersistentCursorSdkAgent:
             await self._cancel_run(run)
 
     async def close(self) -> None:
-        if self._closed:
+        if not self.session.mark_closed():
             return
-        self._closed = True
         await self.cancel()
         exit_agent = getattr(self._agent_cm, "__aexit__", None)
         if callable(exit_agent):
@@ -417,39 +336,6 @@ class PersistentCursorSdkAgent:
         if self._bridge_held:
             self._bridge_held = False
             await _release_bridge()
-
-
-async def _resume_cursor_sdk_stream(session_id: str):
-    state = _suspended_cursor_sdk_streams.pop(session_id, None)
-    if state is None:
-        raise RuntimeError(f"No suspended stream found for session {session_id}")
-    queue: asyncio.Queue = state["queue"]
-    task: asyncio.Task = state["task"]
-    done: asyncio.Future = state["done"]
-    agent: PersistentCursorSdkAgent = state["agent"]
-    suspended = False
-    try:
-        while True:
-            item = await queue.get()
-            if item is None:
-                break
-            if isinstance(item, dict) and item.get("type") == "_stream_end":
-                suspended = True
-                _suspended_cursor_sdk_streams[session_id] = state
-                return
-            yield item
-        if not done.done():
-            await done
-    finally:
-        if not suspended:
-            pb.unregister_stream_queue(session_id, queue)
-            if not task.done():
-                await agent.cancel()
-                task.cancel()
-                with suppress(asyncio.CancelledError, Exception):
-                    await task
-            if agent._prompt_lock.locked():
-                agent._prompt_lock.release()
 
 
 def _local_options(LocalAgentOptions: Any, plugin_root: Path | None) -> Any:
@@ -565,7 +451,7 @@ async def invoke_cursor_sdk_model_stream(agent: PersistentCursorSdkAgent, prompt
 
 
 async def invoke_cursor_sdk_resume_stream(session_id: str):
-    async for event in _resume_cursor_sdk_stream(session_id):
+    async for event in StreamingAgentBase.resume_stream(session_id):
         yield event
 
 
@@ -593,3 +479,11 @@ def resolve_cursor_sdk_permission(
     return pb.resolve_permission(
         session_id, request_id, action, feedback, answers=answers
     )
+
+
+from .agent_factory import register_agent_type
+
+async def _create_agent(session_id: str) -> PersistentCursorSdkAgent:
+    return await create_cursor_sdk_agent(session_id)
+
+register_agent_type("cursor_sdk_agent", _create_agent)

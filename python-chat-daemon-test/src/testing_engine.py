@@ -20,12 +20,11 @@ import yaml
 from .validators import ValidationContext, Validator, has_stream_data
 
 from chat_package.backend import (
-    _cached_agent_is_alive,
-    _close_cached_agent,
+    _cached_agent_session_is_alive as _cached_agent_is_alive,
+    _close_cached_agent_session as _close_cached_agent,
     _normalize_lm_type,
-    _provider_event_stream,
-    agents,
-    get_agent,
+    agent_sessions as agents,
+    get_agent_session as get_agent,
 )
 
 DEFAULT_LM_TYPE = "github_copilot"
@@ -223,7 +222,7 @@ async def post_query(session_id: str, query: str) -> list[dict[str, Any]]:
     if not _cached_agent_is_alive(agent):
         raise RuntimeError(f"Session is no longer active: {session_id!r}")
     events: list[dict[str, Any]] = []
-    async for event in _provider_event_stream(agent, query, provider, session_id):
+    async for event in agent.stream_prompt(query):
         if (
             events
             and event.get("type") == "text"

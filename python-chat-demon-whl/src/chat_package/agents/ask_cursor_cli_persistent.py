@@ -395,7 +395,7 @@ class PersistentCursorCliAgent(PersistentAcpAgent):
         model: str,
         custom_agent: custom_agents.CustomAgentProfile | None = None,
     ) -> None:
-        super().__init__(session_id, custom_agent)
+        super().__init__(session_id, custom_agent, lm_type="cursor_cli_persistent")
         self.cli_path = cli_path
         self.model = model
         self._turn_count = 0
@@ -591,3 +591,9 @@ def resolve_cursor_cli_persistent_permission(
     )
 
 
+from .agent_factory import register_agent_type
+
+async def _create_agent(session_id: str) -> PersistentCursorCliAgent:
+    return await create_cursor_cli_persistent_agent(session_id)
+
+register_agent_type("cursor_cli_persistent", _create_agent)
