@@ -24,6 +24,11 @@ branch. A change to the manifest without a version change skips publishing.
 The job uses GitLab's predefined `CI_JOB_TOKEN`; no personal access token
 needs to be configured.
 
+For a manual release, create a pipeline for the default branch using GitLab's
+**Run pipeline** action. The existing `build_wheel` job builds the package;
+then play `manual_publish_python_package` to upload its artifacts without
+checking whether the version changed. The registry may reject the upload if
+that version is already published.
 
 ## Prerequisites
 

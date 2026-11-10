@@ -29,6 +29,7 @@ build_wheel:
         - python-chat-demon-whl/**/*
         - vite-app/**/*
         - assistant-ui-app/**/*
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
     - when: manual
       allow_failure: true
 
@@ -63,6 +64,9 @@ test_wheel:
 publish_python_package:
   stage: publish_package
   image: python:3.11-slim-bookworm
+
+  before_script:
+    - apt-get update && apt-get install -y --no-install-recommends git
 
   needs:
     - job: build_wheel
@@ -110,6 +114,31 @@ publish_python_package:
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
       changes:
         - python-chat-demon-whl/pyproject.toml
+
+manual_publish_python_package:
+  stage: publish_package
+  image: python:3.11-slim-bookworm
+
+  needs:
+    - job: build_wheel
+      artifacts: true
+
+  before_script:
+    - python3 -m pip install --no-cache-dir twine
+
+  script:
+    - |
+      TWINE_USERNAME=gitlab-ci-token \
+      TWINE_PASSWORD="$CI_JOB_TOKEN" \
+      python3 -m twine upload \
+        --non-interactive \
+        --repository-url "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/pypi" \
+        python-chat-demon-whl/dist/*
+
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      when: manual
+      allow_failure: true
 
 build_docker:
   stage: build_docker

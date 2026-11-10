@@ -127,6 +127,11 @@ The GitLab pipeline automatically builds and publishes the wheel and sdist
 when the `version` in `pyproject.toml` changes on the default branch. It uses
 `CI_JOB_TOKEN`; no personal access token needs to be configured for the pipeline.
 
+For a manual release, start a pipeline for the default branch with GitLab's
+**Run pipeline** action. The `build_wheel` job builds the package; then play
+`manual_publish_python_package` to upload its artifacts without checking for a
+version change. The registry may reject a version that has already been published.
+
 1. Build the wheel/sdist first (see [Building the Wheel](#building-the-wheel) above), so `dist/` is populated.
 
 2. Create a GitLab personal access token with the `api` scope (or use a
