@@ -121,7 +121,7 @@ publish_python_package:
 
 release_package:
   stage: release
-  image: alpine:latest
+  image: registry.gitlab.com/gitlab-org/release-cli:latest
 
   needs:
     - job: build_wheel
@@ -137,7 +137,7 @@ release_package:
     - cp python-chat-demon-whl/dist/*.whl "package-${VERSION}/"
     - tar -czf "package-${VERSION}.tar.gz" "package-${VERSION}"
     - |
-      curl -k --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+      curl --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
            --upload-file "package-${VERSION}.tar.gz" \
            "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/release/${VERSION}/package-${VERSION}.tar.gz"
 
