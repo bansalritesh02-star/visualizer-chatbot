@@ -78,8 +78,34 @@ def copy_skills(design_path, metadata_path):
     return updated
 
 
+def _create_agent_files(design_path, agent_content, source_agent):
+    """Copy the template agent file into each coding-agent agents/ directory."""
+    source_name = os.path.basename(source_agent)
+    updated = []
+    for name in CODING_AGENT_DIRS:
+        agents_dir = os.path.join(design_path, name, "agents")
+        if not os.path.isdir(agents_dir):
+            continue
+        target_file = os.path.join(agents_dir, source_name)
+        if os.path.realpath(target_file) == os.path.realpath(source_agent):
+            logger.info("Skipping source file itself: %s", target_file)
+            continue
+        try:
+            with open(target_file, "w", encoding="utf-8") as f:
+                f.write(agent_content)
+            updated.append(target_file)
+            print(f"Created agent file: {target_file}")
+        except OSError as error:
+            print(f"Skipping {target_file}: {error}", file=sys.stderr)
+    return updated
+
+
 def patch_agents(design_path, metadata_path):
-    """Overwrite agent files matching the search string with metadata content."""
+    """Overwrite agent files matching the search string with metadata content.
+
+    If .q1atk does not exist in the design directory, copy the template agent
+    file into every coding-agent agents/ directory instead.
+    """
     source_agent = os.path.join(metadata_path, "agents", f"{AGENT_SEARCH_STRING}.agent.md")
     if not os.path.isfile(source_agent):
         print(f"Error: metadata agent file not found: {source_agent}", file=sys.stderr)
@@ -87,6 +113,11 @@ def patch_agents(design_path, metadata_path):
 
     with open(source_agent, encoding="utf-8") as f:
         agent_content = f.read()
+
+    q1atk_dir = os.path.join(design_path, ".q1atk")
+    if not os.path.isdir(q1atk_dir):
+        print(".q1atk not found; copying template agent file into coding-agent folders.")
+        return _create_agent_files(design_path, agent_content, source_agent)
 
     targets = _find_agent_files(design_path)
     if not targets:
