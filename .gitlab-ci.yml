@@ -25,6 +25,7 @@ build_wheel:
     expire_in: 7 days
 
   rules:
+    - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+(-[a-zA-Z0-9.]+)?$/'
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" || ($CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH)'
       changes:
         - python-chat-demon-whl/**/*
@@ -122,9 +123,16 @@ release_package:
   stage: release
   image: registry.gitlab.com/gitlab-org/release-cli:latest
 
+  needs:
+    - job: build_wheel
+      artifacts: true
+
   script:
     - VERSION="${CI_COMMIT_TAG#v}"
-    - tar -czh -f "package-${VERSION}.tar.gz" -C releases "package-${VERSION}"
+    - mkdir -p "package-${VERSION}"
+    - cp releases/package-0.2.1/*.py releases/package-0.2.1/*.json "package-${VERSION}/"
+    - cp python-chat-demon-whl/dist/*.whl "package-${VERSION}/"
+    - tar -czf "package-${VERSION}.tar.gz" "package-${VERSION}"
 
   release:
     tag_name: $CI_COMMIT_TAG
