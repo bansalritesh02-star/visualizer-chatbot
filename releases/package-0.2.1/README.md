@@ -17,6 +17,7 @@ Self-contained release package for installing and running the Visualizer Chatbot
 | `chatbot_init.py` | Interactive setup wizard — writes session config to `.chatbot/config.json` |
 | `invoke_vis.py` | Launches the Visualizer with the chatbot agent attached |
 | `patch_mcp.py` | Merges MCP server entries into IDE config files (VS Code, Cursor, Codex) |
+| `patch_skills_agents.py` | Copies skills and agent definitions into coding-agent folders |
 | `mcp.json` | MCP server template for the `questa_visualizer_service` |
 | `chat_package-0.2.1-py3-none-any.whl` | Python wheel with the chatbot backend |
 
@@ -69,7 +70,18 @@ patch_mcp.py /path/to/design
 
 This merges the `questa_visualizer_service` entry into existing `.mcp.json`, `.vscode/mcp.json`, and `.cursor/mcp.json` files. If none exist, it creates defaults.
 
-### 5. Launch
+### 5. Patch skills and agents (optional)
+
+After patching MCP configs, copy the bundled skills and agent definitions into your coding-agent folders:
+
+```bash
+cd /path/to/design
+patch_skills_agents.py
+```
+
+This copies skills from `$VISAGENT_HOME/metadata/skills/` into existing `.github/skills/`, `.claude/skills/`, `.cursor/skills/`, etc. directories, and updates any agent files matching `q1-debug-agent` with the latest agent definition from `$VISAGENT_HOME/metadata/agents/`.
+
+### 6. Launch
 
 ```bash
 cd /path/to/design

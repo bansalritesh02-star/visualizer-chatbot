@@ -46,7 +46,7 @@ def symlink_bundled_scripts(target_dir):
     bin_dir = os.path.join(target_dir, "bin")
     os.makedirs(bin_dir, exist_ok=True)
 
-    bundled = ["chatbot_init.py", "invoke_vis.py", "patch_mcp.py"]
+    bundled = ["chatbot_init.py", "invoke_vis.py", "patch_mcp.py", "patch_skills_agents.py"]
     for name in bundled:
         src = os.path.join(script_dir, name)
         dst = os.path.join(bin_dir, name)
