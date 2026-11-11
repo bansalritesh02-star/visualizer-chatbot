@@ -1,0 +1,44 @@
+created_at: '2026-11-10T20:46:41'
+updated_at: '2026-11-10T20:46:41'
+coding_agent: github-copilot
+transport: stdio
+version: 2026.3_rc4
+mcp_servers:
+- name: debugagent
+  transport: stdio
+- name: gateway
+  transport: stdio
+mcp_bin_dir: /bata/asingh/q1atk_installation/QuestaOneAgenticToolkit-2026.3_rc4-linux_x86_64/bin
+mcp_env_overrides:
+  SALT_LICENSE_SERVER: 1700@licsvr3:1700@licsvr4:/export/home/mgcld/nl/license.dat:1717@wv-lic-03:1717@wv-lic-01:1717@wv-lic-02:1717@wv-lic-04:1717@wv-lic-05
+solutions:
+- name: Context
+  mcp_servers:
+  - gateway
+  skills:
+  - q1-context-admin
+  - q1-context-questa-option-query
+  - q1-context-visual-extract-document
+  - q1-context-extract-visual-pages
+  rules:
+  - q1-context
+- name: QDC
+- name: Debug
+  mcp_servers:
+  - debugagent
+  skills:
+  - q1-debug-agent
+  - q1-debug-qwavedb
+  - q1-visualizer-gui-skills
+  agents:
+  - q1-debug-agent
+- name: Knowledge Graph
+  mcp_servers:
+  - gateway
+  skills:
+  - q1-kg-augment
+  - q1-kg-enrich-design
+  - q1-kg-extract-document
+  - q1-kg-ingest-design
+  - q1-kg-ingest-document
+  - q1-kg-query
